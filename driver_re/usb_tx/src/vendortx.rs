@@ -1,11 +1,11 @@
 // vendortx.rs - Replica la secuencia EXACTA observada en la captura USBPcap del
 // driver vendor netr28ux (dev 30, vendor_tx.pcap):
 //
-//   1. read  0x308c                     -> 0x00001100 (estado MCU listo)
-//   2. write 0x308c = 0x111c, 0x308e=1  (comando MCU + doorbell)
+//   1. read  MCU_CMD_REG                     -> 0x00001100 (estado MCU listo)
+//   2. write MCU_CMD_REG = MCU_CMD_ENABLE, MCU_KICK_REG=1  (comando MCU + doorbell)
 //   3. bloque BBP/RF: write 0x3090=val, 0x3092=0x94xx ; read 0x3090 -> 0x14xxxxxx
-//   4. write 0x308c = 0x3e04, 0x308e=1  (comando MCU + doorbell)
-//   5. write 0x308c = 0x111c, 0x308e=1
+//   4. write MCU_CMD_REG = MCU_CMD_MODE, MCU_KICK_REG=1  (comando MCU + doorbell)
+//   5. write MCU_CMD_REG = MCU_CMD_ENABLE, MCU_KICK_REG=1
 //   6. bulk OUT EP 0x01 con  | TXINFO(4) | TXWI(20) | frame |  (SIN padding)
 //      TXINFO del vendor: PKT_LEN en bits 16-31 = longitud del frame 802.11,
 //      bits 0-15 = 0x0002 (flags).  URB = 4 + 20 + frame_len exactos.
@@ -68,7 +68,7 @@ fn main() {
 
     println!(
         "estado inicial: 308c=0x{:08x} 3070=0x{:08x} mac=0x{:08x} dma=0x{:08x}",
-        reg_read(&h, 0x308c).unwrap_or(0),
+        reg_read(&h, MCU_CMD_REG).unwrap_or(0),
         reg_read(&h, 0x3070).unwrap_or(0),
         reg_read(&h, MAC_SYS_CTRL).unwrap_or(0),
         reg_read(&h, USB_DMA_CFG).unwrap_or(0)
@@ -94,7 +94,7 @@ fn main() {
             channel_from_rf(n, rfcsr_read(&h, 3).unwrap_or(0) as u8 & 0x0f, rfcsr_read(&h, 6).unwrap_or(0) as u8 & 0x03),
             reg_read(&h, TX_PIN_CFG).unwrap_or(0)
         );
-        // RT3070 vivo (vendor): RFCSR1 = 0xf1 -> RF_BLOCK_EN=1 (bit0),
+        // RT3070 vivo (vendor): RFCSR1 = RFCSR1_VIVO -> RF_BLOCK_EN=1 (bit0),
         // PLL_PD=0 (bit1), bits 7:4 = 0xf. Nuestro tune preserva el bit0 leido
         // que tras rebind puede venir a 0 -> RF apagada.
         let _ = rfcsr_write(&h, 1, RFCSR1_VIVO);
@@ -176,7 +176,7 @@ fn main() {
         }
         println!(
             "  [{i}] 308c=0x{:08x} 3070=0x{:08x}",
-            reg_read(&h, 0x308c).unwrap_or(0),
+            reg_read(&h, MCU_CMD_REG).unwrap_or(0),
             reg_read(&h, 0x3070).unwrap_or(0)
         );
         for l in drain_tx_status(&h, 4) {

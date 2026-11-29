@@ -100,7 +100,7 @@ fn main() {
         let _ = reg_write(&h, USB_DMA_CFG, USB_DMA_CFG_SANO);
         std::thread::sleep(std::time::Duration::from_millis(10));
         let _ = reg_write(&h, MAC_SYS_CTRL, 0x0000_000c); // TX_EN | RX_EN
-        // RF_BLOCK_EN=1 (bit0) + PLL_PD=0 (bit1): valor vivo del vendor 0xf1.
+        // RF_BLOCK_EN=1 (bit0) + PLL_PD=0 (bit1): valor vivo del vendor RFCSR1_VIVO.
         let _ = rfcsr_write(&h, 1, RFCSR1_VIVO);
     }
 
