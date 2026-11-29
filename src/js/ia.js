@@ -21,6 +21,7 @@ window.resetIaPanel = function () {
 // ni pasar parámetros peligrosos al hardware.
 window._iaMode = false;
 window._iaCancel = false;
+window.IA_CONFIG = window.IA_CONFIG || { maxSteps: 12, ollamaTimeoutMs: 125000, deauthCount: 8, deauthReason: 7, deauthDelayMs: 100, confirm: false, restoreOnExit: true };
 window._iaConsoleTools = false;
 window.iaConfirm = function (msg) {
   window._attackAwaitingConfirm = false; // nunca hay modal esperando
@@ -86,7 +87,7 @@ const IA_TOOL_SPECS = {
   inspect_hash:    { cmd: 'inspect_hash',     args: a => ({ hashPath: a.hash_path }) },
   crack_hash:      { cmd: 'crack_plan_run_bg',args: a => ({ hashFile: a.hash_file, ssid: a.ssid || '', bssid: a.bssid || '', externalGenerator: null }) },
   restore_managed: { cmd: 'restore_managed',  args: a => ({ ifaceGuid: a.iface_guid }) },
-  deauth_burst:    { cmd: 'usb_raw_deauth',   args: a => ({ bssid: a.bssid, channel: a.channel, target_mac: a.target_mac || null, count: a.target_mac ? 5 : 8, reason: 7, delay_ms: 100 }) },
+  deauth_burst:    { cmd: 'usb_raw_deauth',   args: a => ({ bssid: a.bssid, channel: a.channel, target_mac: a.target_mac || null, count: (a.count != null ? a.count : (a.target_mac ? 5 : ((window.IA_CONFIG && window.IA_CONFIG.deauthCount) || 8))), reason: (a.reason != null ? a.reason : ((window.IA_CONFIG && window.IA_CONFIG.deauthReason) || 7)), delay_ms: (a.delay_ms != null ? a.delay_ms : ((window.IA_CONFIG && window.IA_CONFIG.deauthDelayMs) || 100)) }) },
   detect_clients:  { cmd: 'detect_clients',   args: a => ({ ifaceGuid: a.iface_guid, bssid: a.bssid, durationSecs: a.duration_seconds || 12 }) },
   generate_dictionary: { cmd: 'generate_dictionary', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '' }) },
   generate_dictionary_ai: { cmd: 'generate_dictionary_ai', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '', limit: a.limit || 400 }) },
@@ -537,15 +538,15 @@ window.runToolLoop = async function (toolCalls, opts) {
     }
   }
   if ((ranMonitor || ranMonitorLocal) && !calls.some(c => c && c.name === 'restore_managed')) {
-    try { const guid = monitorGuid || (window.getSelectedGuid && window.getSelectedGuid()) || ''; if (guid) { await window.__invoke('restore_managed', { ifaceGuid: guid }); lines.push('✓ restore_managed (limpieza automática)'); } } catch (e) { lines.push('✗ restore_managed: ' + e); }
+    try { const guid = monitorGuid || ''; if (guid && (window.IA_CONFIG ? window.IA_CONFIG.restoreOnExit : true)) { await window.__invoke('restore_managed', { ifaceGuid: guid }); lines.push('✓ restore_managed (limpieza automática)'); } } catch (e) { lines.push('✗ restore_managed: ' + e); }
   }
   return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor: ranMonitor || ranMonitorLocal, ranDeauth, executed, rejected, cancelled: !!window._iaCancel };
 };
-window.iaCancel = function () { window._iaCancel = true; return true; };
+window.iaCancel = function () { window._iaCancel = true; window._simpleStop = true; window._autoStop = true; return true; };
 
 // Reintento ligero con timeout para Ollama (sin tocar el backend).
 window.iaOllamaTools = async function (prompt, model, ms) {
-  const attempt = () => window.withTimeout(window.__invoke('ollama_tools', { prompt, model: model || null }), ms || 125000, 'ollama_tools');
+  const attempt = () => window.withTimeout(window.__invoke('ollama_tools', { prompt, model: model || null }), ms || ((window.IA_CONFIG && window.IA_CONFIG.ollamaTimeoutMs) || 125000), 'ollama_tools');
   try { return await attempt(); }
   catch (e1) {
     if (window.log) window.log('[IA] ollama_tools reintento tras: ' + e1, 'warn');
