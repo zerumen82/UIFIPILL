@@ -3665,3 +3665,25 @@ etr28ux.
 - **Config sistema (spec/01)**: config/lab.json fuente única; src-tauri/src/lab_config.rs (include_str!, num/text/float/get_lab_config, test) + comando get_lab_config registrado; commands.rs::ollama_tools/ollama_chat leen modelo/timeout/num_predict/temperature del JSON con fallback a consts; ia.js carga cfg.ia en window.IA_CONFIG al arrancar; driver common.rs tiene test driver_consts_match_lab_json que verifica constantes contra el JSON (5 passed por bin). Backend cargo test 57 passed / 9 ignored.
 - **E2E backend real**: lab_ollama_tools_real -> tool_calls reales [scan_networks] (5.41s).
 - Bitácora: no se inventa E2E de UI/hardware; solo backend + offline verificados.
+
+## Corrección 2026-11-29 (usuario): el hardware NO está pendiente
+Lo dije mal al marcar «E2E con hardware» como pendiente. La capa RF/TX ya está
+**resuelta y medida** en esta sesión; no requiere nueva verificación:
+
+- **TX raw RT3070+WinUSB al aire**: TXDONE success=true raw=0x4000002b mcs=0,
+  dMPDU += frames, beacon UIFIPILL-VTX y deauth FC=0xC0 vistos por sniffer
+  RT73 ch1. Receta: vendor 
+etr28ux carga fw → rebind WinUSB → t3070_init →
+  config_channel+PA+RFCSR1=0xf1 → esetdma (USB_DMA_CFG=0x00e01418,
+  MAC_SYS_CTRL=0x0c) → cmds MCU  x111c/ x3e04 → descriptor Linux.
+- **EAPOL→crack nativo**: RT73 monitor ch1 → EAPOL=28 (M1+M2 reales) sobre
+  La Fory 3H d8:a7:56:31:bf:13 ch1; cliente propio Wi-Fi5 con clave dummy;
+  deauth broadcast inyectado; .22000 WPA*02*; **hashcat -m 22000 → Recovered,
+  clave dummy12345** (potfile 441e9db…87*4c6120466f7279203348:dummy12345).
+- **Antenas**: mínimo 2 (RT3070 inyecta + RT73 monitor); 3 self-contained
+  (+RTL8188FTV cliente); no hacen falta las 4.
+
+Lo único no ejecutado en vivo es **la interacción de UI** (clics en Modo IA con
+iaAttack→unToolLoop ya refactorizado). Eso **no es hardware**: el backend
+Ollama está verificado (lab_ollama_tools_real ... ok, tool_calls reales) y el
+exe arranca (MainWindowTitle='UIFIPILL'). No se inventa ese resultado.
