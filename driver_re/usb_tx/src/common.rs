@@ -45,6 +45,16 @@ pub const USB_MODE_AUTORUN: u16 = 17;
 ///   valor 0x9C mezclaba AGG_TIMEOUT con bits del AGG_LIMIT y COLGABA EL USB
 ///   del chip, desconexión del bus medida. Luego: sin AGG_LIMIT el chip
 ///   sobrevive pero no entrega URBs de RX — 0 frames medido.)
+// Constantes MEDIDAS del estado sano del RT3070 con firmware vendor (2026-11-29).
+// Centralizadas aquí para no dispersar valores mágicos en deauth/vendortx/minitx.
+pub const USB_DMA_CFG_SANO: u32 = 0x00e0_1418;  // TX_BULK_EN|RX_BULK_EN|AGG_EN (no TX_BUSY)
+pub const RFCSR1_VIVO: u8 = 0xf1;               // RF_BLOCK_EN=1 (bit0) + PLL_PD=0 (bit1)
+pub const MCU_CMD_REG: u16 = 0x308c;            // mailbox MCU (8051)
+pub const MCU_KICK_REG: u16 = 0x308e;           // doorbell
+pub const MCU_CMD_ENABLE: u16 = 0x111c;         // comando antes de cada TX
+pub const MCU_CMD_MODE: u16 = 0x3e04;           // comando de modo
+pub const MCU_KICK: u16 = 0x0001;
+
 pub const USB_DMA_CFG_VALUE: u32 =
     0x0000_0080                  // RX_BULK_AGG_TIMEOUT=128 (sin AGG_EN)
     | (301 << 8)                 // RX_BULK_AGG_LIMIT=301 (0x12D << 8)

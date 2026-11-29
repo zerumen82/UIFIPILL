@@ -45,8 +45,8 @@ fn cnt(h: &rusb::DeviceHandle<rusb::Context>) -> (u32, u32, u32) {
 }
 
 fn mcu_cmd(h: &rusb::DeviceHandle<rusb::Context>, word: u16) {
-    let _ = reg_write16(h, 0x308c, word);
-    let _ = reg_write16(h, 0x308e, 0x0001);
+    let _ = reg_write16(h, MCU_CMD_REG, word);
+    let _ = reg_write16(h, MCU_KICK_REG, MCU_KICK);
 }
 
 fn main() {
@@ -97,7 +97,7 @@ fn main() {
         // RT3070 vivo (vendor): RFCSR1 = 0xf1 -> RF_BLOCK_EN=1 (bit0),
         // PLL_PD=0 (bit1), bits 7:4 = 0xf. Nuestro tune preserva el bit0 leido
         // que tras rebind puede venir a 0 -> RF apagada.
-        let _ = rfcsr_write(&h, 1, 0xf1);
+        let _ = rfcsr_write(&h, 1, RFCSR1_VIVO);
         println!("  RFCSR1 forzado -> 0x{:02x}", rfcsr_read(&h, 1).unwrap_or(0));
     }
 
@@ -107,7 +107,7 @@ fn main() {
         let cur = reg_read(&h, USB_DMA_CFG).unwrap_or(0);
         let _ = reg_write(&h, USB_DMA_CFG, (cur | 0x0008_0000 | 0x0001_0000) & !0x8000_0000);
         std::thread::sleep(Duration::from_millis(10));
-        let _ = reg_write(&h, USB_DMA_CFG, 0x00e0_1418);
+        let _ = reg_write(&h, USB_DMA_CFG, USB_DMA_CFG_SANO);
         std::thread::sleep(Duration::from_millis(10));
         let _ = reg_write(&h, MAC_SYS_CTRL, 0x0c);
         println!(
@@ -163,11 +163,11 @@ fn main() {
     let mut ok = 0u32;
     for i in 0..count {
         if !nocmd {
-            mcu_cmd(&h, 0x111c);
+            mcu_cmd(&h, MCU_CMD_ENABLE);
             std::thread::sleep(Duration::from_millis(2));
-            mcu_cmd(&h, 0x3e04);
+            mcu_cmd(&h, MCU_CMD_MODE);
             std::thread::sleep(Duration::from_millis(2));
-            mcu_cmd(&h, 0x111c);
+            mcu_cmd(&h, MCU_CMD_ENABLE);
             std::thread::sleep(Duration::from_millis(2));
         }
         match h.write_bulk(0x01, &urb, Duration::from_millis(300)) {

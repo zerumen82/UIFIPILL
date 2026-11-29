@@ -97,20 +97,20 @@ fn main() {
         let cur = reg_read(&h, USB_DMA_CFG).unwrap_or(0);
         let _ = reg_write(&h, USB_DMA_CFG, (cur | 0x0008_0000 | 0x0001_0000) & !0x8000_0000);
         std::thread::sleep(std::time::Duration::from_millis(10));
-        let _ = reg_write(&h, USB_DMA_CFG, 0x00e0_1418);
+        let _ = reg_write(&h, USB_DMA_CFG, USB_DMA_CFG_SANO);
         std::thread::sleep(std::time::Duration::from_millis(10));
         let _ = reg_write(&h, MAC_SYS_CTRL, 0x0000_000c); // TX_EN | RX_EN
         // RF_BLOCK_EN=1 (bit0) + PLL_PD=0 (bit1): valor vivo del vendor 0xf1.
-        let _ = rfcsr_write(&h, 1, 0xf1);
+        let _ = rfcsr_write(&h, 1, RFCSR1_VIVO);
     }
 
     const EP_TX: u8 = 0x01;
     let mut ok = 0;
     for i in 0..count {
         // Comando MCU medido en la captura del vendor antes de cada TX.
-        let _ = reg_write16(&h, 0x308c, 0x111c); let _ = reg_write16(&h, 0x308e, 0x0001);
-        let _ = reg_write16(&h, 0x308c, 0x3e04); let _ = reg_write16(&h, 0x308e, 0x0001);
-        let _ = reg_write16(&h, 0x308c, 0x111c); let _ = reg_write16(&h, 0x308e, 0x0001);
+        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_ENABLE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
+        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_MODE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
+        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_ENABLE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
         match h.write_bulk(EP_TX, &frame, std::time::Duration::from_millis(1000)) {
             Ok(_) => {
                 ok += 1;
