@@ -491,7 +491,11 @@ function _iaSanitizeArgsShallow(args) {
 // sustitución de salidas reales (lastPcap/lastHash) + honestidad. NO inventa.
 window.runToolLoop = async function (toolCalls, opts) {
   opts = opts || {};
-  window._iaCancel = false;
+  // `_iaCancelRequested` permite cancelar ANTES de que arranque el bucle
+  // (bug medido por scripts/test-ia.js: al resetear `_iaCancel` aquí se
+  // perdía la cancelación previa de window.iaCancel()).
+  window._iaCancel = !!window._iaCancelRequested;
+  window._iaCancelRequested = false;
   const maxSteps = opts.maxSteps || window.IA_MAX_STEPS || 12;
   const list = Array.isArray(toolCalls) ? toolCalls : [];
   const calls = list.slice(0, maxSteps);
@@ -542,7 +546,7 @@ window.runToolLoop = async function (toolCalls, opts) {
   }
   return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor: ranMonitor || ranMonitorLocal, ranDeauth, executed, rejected, cancelled: !!window._iaCancel };
 };
-window.iaCancel = function () { window._iaCancel = true; window._simpleStop = true; window._autoStop = true; return true; };
+window.iaCancel = function () { window._iaCancel = true; window._iaCancelRequested = true; window._simpleStop = true; window._autoStop = true; return true; };
 
 // Reintento ligero con timeout para Ollama (sin tocar el backend).
 window.iaOllamaTools = async function (prompt, model, ms) {
