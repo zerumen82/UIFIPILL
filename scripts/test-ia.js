@@ -13,6 +13,7 @@ global.window = {
   __invoke: async (cmd, args) => {
     invoked.push([cmd, args]);
     if (cmd === 'ollama_check') return { available: false, models: [] };
+    if (cmd === 'get_lab_config') return { ia: { maxSteps: 12, ollamaTimeoutMs: 125000, deauthCount: 8, deauthReason: 7, deauthDelayMs: 100, restoreOnExit: true } };
     return { ok: true, cmd, args };
   },
   log: () => {},

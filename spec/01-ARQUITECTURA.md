@@ -50,3 +50,8 @@ WinUSB ──restore_netr28ux.ps1──▶ netr28ux (managed)
 - Canal: path **rf3xxx** (N→RFCSR2, K→RFCSR3[3:0], R→RFCSR6[1:0]); no rf53xx.
 - MCU: `MCU_CURRENT=0x36`; BBP preferido por MCU (`MCU_BBP_SIGNAL=0x80`) con
   fallback directo `BBP_CSR_CFG` (`bbp_probe_transport`); nunca kick con MCU vivo.
+## Configuración única (2026-11-29)
+config/lab.json es la fuente única de constantes de laboratorio. Backend Tauri
+(lab_config, comando get_lab_config), frontend (IA_CONFIG) y driver RT3070
+(test driver_consts_match_lab_json) la consumen/verifican. iaAttack delega la
+ejecución del plan en window.runToolLoop con hooks (P0-b full).

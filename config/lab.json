@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "note": "Fuente única de constantes de laboratorio (medidas). Consumida por backend Tauri, frontend IA y verificada contra el driver RT3070 en tests. Lab-only.",
+  "ollama": {
+    "model": "hermes3:8b",
+    "timeoutSecs": 180,
+    "chatTimeoutSecs": 60,
+    "numPredict": 256,
+    "temperature": 0.1
+  },
+  "ia": {
+    "maxSteps": 12,
+    "ollamaTimeoutMs": 125000,
+    "ollamaChatTimeoutMs": 60000,
+    "deauthCount": 8,
+    "deauthReason": 7,
+    "deauthDelayMs": 100,
+    "targetedDeauthCount": 5,
+    "durationSeconds": 60,
+    "captureSeconds": 15,
+    "usbRxSeconds": 15,
+    "usbRxMaxSeconds": 120,
+    "detectClientsSeconds": 12,
+    "pmkidChannel": 11,
+    "triggerSeconds": 15,
+    "generateLimit": 400,
+    "reasonDefault": 7,
+    "confirm": false,
+    "restoreOnExit": true
+  },
+  "driver": {
+    "usbDmaCfgSano": 14685208,
+    "rfcsr1Vivo": 241,
+    "mcuCmdReg": 12428,
+    "mcuKickReg": 12430,
+    "mcuCmdEnable": 4380,
+    "mcuCmdMode": 15876,
+    "mcuKick": 1
+  }
+}

@@ -33,6 +33,13 @@ window.iaConfirm = function (msg) {
 
 // ── IA real: sondeo de Ollama al cargar ──────────────────────────────────────
 (async () => {
+  // Config única de laboratorio (spec/01): el backend expone config/lab.json.
+  try {
+    const cfg = await window.__invoke('get_lab_config');
+    if (cfg && cfg.ia && typeof cfg.ia === 'object') {
+      window.IA_CONFIG = Object.assign({}, window.IA_CONFIG || {}, cfg.ia);
+    }
+  } catch (e) { /* fallback: valores por defecto de IA_CONFIG */ }
   try {
     const st = await window.__invoke('ollama_check');
     const sel = document.getElementById('ia-model');
@@ -501,15 +508,23 @@ window.runToolLoop = async function (toolCalls, opts) {
   const calls = list.slice(0, maxSteps);
   const lines = [];
   let lastPcap = null, lastHash = null;
-  let ranMonitor = false, ranDeauth = false, executed = 0, rejected = 0;
+  let ranMonitor = false, ranDeauth = false, executed = 0, rejected = 0, skipped = 0;
 
   if (list.length > calls.length) lines.push('… ' + (list.length - calls.length) + ' paso(s) descartado(s): presupuesto IA_MAX_STEPS=' + maxSteps);
 
   let ranMonitorLocal = false; let monitorGuid = null;
-  for (const tc of calls) {
+  for (let stepIdx = 0; stepIdx < calls.length; stepIdx++) {
+    const tc = calls[stepIdx];
     if (window._iaCancel) { lines.push('✗ cancelado por el usuario'); break; }
     const name = (tc && typeof tc.name === 'string') ? tc.name.trim() : '';
     let args = (tc && tc.arguments && typeof tc.arguments === 'object' && !Array.isArray(tc.arguments)) ? tc.arguments : {};
+    // P0-b: hook de enriquecimiento/omisión (iaAttack inyecta GUID/ctx y decide
+    // qué pasos no tiene sentido ejecutar). null/false = omitir sin contar fallo.
+    if (typeof opts.mapArgs === 'function') {
+      const mapped = await opts.mapArgs(name, args, stepIdx, calls.length);
+      if (mapped === null || mapped === false) { skipped++; continue; }
+      if (mapped && typeof mapped === 'object') args = mapped;
+    }
     args = _iaSanitizeArgsShallow(args);
     if (name === 'convert_pcap' && lastPcap && !args.pcap_path) args.pcap_path = lastPcap;
     if (name === 'inspect_hash' && lastHash && !args.hash_path) args.hash_path = lastHash;
@@ -521,11 +536,18 @@ window.runToolLoop = async function (toolCalls, opts) {
     const v = window.iaValidateTool(name, args);
     if (v.ok && v.experimental) { lines.push('… ' + name + ' (experimental: ' + (v.note || 'manual') + ')'); if (window.log) window.log('[IA] ' + name + ' experimental', 'warn'); }
     if (!v.ok) { rejected++; lines.push('✗ ' + name + ': ' + v.error); if (window.log) window.log('[IA] ' + name + ': ' + v.error, 'warn'); continue; }
-    const ok = await window.iaConfirm('Ejecutar ' + name + ' ' + _iaSafeJson(v.invokeArgs));
+    const msg = (typeof opts.confirmMessage === 'function')
+      ? await opts.confirmMessage(name, args, stepIdx, calls.length)
+      : 'Ejecutar ' + name + ' ' + _iaSafeJson(v.invokeArgs);
+    const ok = await window.iaConfirm(msg);
     if (!ok) { lines.push('Cancelado ' + name); if (window.log) window.log('[IA] ' + name + ' cancelado.', 'warn'); continue; }
     try {
+      if (typeof opts.onProgress === 'function') opts.onProgress(stepIdx, calls.length, name);
       if (window.setIaStatus) window.setIaStatus('IA: ejecutando ' + name + '…');
-      const res = await window.iaExecuteTool(name, args);
+      if (typeof opts.beforeExecute === 'function') await opts.beforeExecute(name, args, stepIdx, calls.length);
+      const res = (typeof opts.execute === 'function')
+        ? await opts.execute(name, args, stepIdx, calls.length)
+        : await window.iaExecuteTool(name, args);
       executed++;
       lines.push('✓ ' + name + ' → ' + _iaSafeJson(res).slice(0, 300));
       if (window.log) window.log('[IA] ' + name + ' → ' + _iaSafeJson(res).slice(0, 300), 'ok');
@@ -536,7 +558,9 @@ window.runToolLoop = async function (toolCalls, opts) {
       }
       if (name === 'activate_monitor') { ranMonitor = true; ranMonitorLocal = true; monitorGuid = args.iface_guid || args.ifaceGuid || null; }
       if (name === 'deauth_burst') ranDeauth = true;
+      if (typeof opts.onSuccess === 'function') await opts.onSuccess(name, res, args, stepIdx, calls.length);
     } catch (e) {
+      rejected++;
       lines.push('✗ ' + name + ': ' + e);
       if (window.log) window.log('[IA] ' + name + ' error: ' + e, 'error');
     }
@@ -544,7 +568,7 @@ window.runToolLoop = async function (toolCalls, opts) {
   if ((ranMonitor || ranMonitorLocal) && !calls.some(c => c && c.name === 'restore_managed')) {
     try { const guid = monitorGuid || ''; if (guid && (window.IA_CONFIG ? window.IA_CONFIG.restoreOnExit : true)) { await window.__invoke('restore_managed', { ifaceGuid: guid }); lines.push('✓ restore_managed (limpieza automática)'); } } catch (e) { lines.push('✗ restore_managed: ' + e); }
   }
-  return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor: ranMonitor || ranMonitorLocal, ranDeauth, executed, rejected, cancelled: !!window._iaCancel };
+  return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor: ranMonitor || ranMonitorLocal, ranDeauth, executed, rejected, skipped, cancelled: !!window._iaCancel };
 };
 window.iaCancel = function () { window._iaCancel = true; window._iaCancelRequested = true; window._simpleStop = true; window._autoStop = true; return true; };
 

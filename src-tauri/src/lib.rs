@@ -22,6 +22,7 @@ mod wpa3;
 mod wsl;
 mod usb_raw;
 mod usb_raw_rx;
+mod lab_config;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -142,6 +143,7 @@ pub fn run() {
             commands::wps_pixiedust_bg,
             commands::cleanup_temp_files,
             commands::ollama_check,
+            lab_config::get_lab_config,
             commands::ollama_chat,
             commands::ollama_tools,
             // puente WSL2/Kali (motor RF dual, ROADMAP_WSL2 Fase 5)

@@ -1276,3 +1276,31 @@ mod tests {
     }
 }
 pub const RT73_PHY_CSR4: u16 = 0x3090;
+
+#[cfg(test)]
+mod lab_config_tests {
+    use super::*;
+
+    /// `config/lab.json` es la fuente única: verifica que las constantes del
+    /// driver no se hayan desincronizado de ella.
+    #[test]
+    fn driver_consts_match_lab_json() {
+        let raw = include_str!("../../../config/lab.json");
+        let get = |key: &str| -> u64 {
+            let pat = format!("\"{}\"", key);
+            let i = raw.find(&pat).unwrap_or_else(|| panic!("falta clave {key}"));
+            let tail = &raw[i + pat.len()..];
+            let c = tail.find(':').unwrap() + 1;
+            tail[c..].trim_start()
+                .split(|x: char| !x.is_ascii_digit())
+                .next().unwrap().parse().unwrap()
+        };
+        assert_eq!(get("usbDmaCfgSano"), USB_DMA_CFG_SANO as u64);
+        assert_eq!(get("rfcsr1Vivo"), RFCSR1_VIVO as u64);
+        assert_eq!(get("mcuCmdReg"), MCU_CMD_REG as u64);
+        assert_eq!(get("mcuKickReg"), MCU_KICK_REG as u64);
+        assert_eq!(get("mcuCmdEnable"), MCU_CMD_ENABLE as u64);
+        assert_eq!(get("mcuCmdMode"), MCU_CMD_MODE as u64);
+        assert_eq!(get("mcuKick"), MCU_KICK as u64);
+    }
+}

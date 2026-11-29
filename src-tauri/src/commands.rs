@@ -1698,11 +1698,11 @@ pub struct OllamaChatResult {
 
 #[tauri::command]
 pub async fn ollama_chat(prompt: String, model: Option<String>) -> OllamaChatResult {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(OLLAMA_CHAT_TIMEOUT_SECS)).build() {
+    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(crate::lab_config::num("ollama.chatTimeoutSecs", OLLAMA_CHAT_TIMEOUT_SECS))).build() {
         Ok(c) => c,
         Err(e) => return OllamaChatResult { success: false, response: String::new(), error: Some(e.to_string()) },
     };
-    let model = model.unwrap_or_else(|| OLLAMA_DEFAULT_MODEL.to_string());
+    let model = model.unwrap_or_else(|| crate::lab_config::text("ollama.model", OLLAMA_DEFAULT_MODEL));
     let body = serde_json::json!({
         "model": model,
         "prompt": prompt,
@@ -1747,11 +1747,11 @@ const OLLAMA_CHAT_TIMEOUT_SECS: u64 = 60;
 
 #[tauri::command]
 pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsResult {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(OLLAMA_TIMEOUT_SECS)).build() {
+    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(crate::lab_config::num("ollama.timeoutSecs", OLLAMA_TIMEOUT_SECS))).build() {
         Ok(c) => c,
         Err(e) => return OllamaToolsResult { success: false, response: String::new(), tool_calls: vec![], error: Some(e.to_string()) },
     };
-    let model = model.unwrap_or_else(|| OLLAMA_DEFAULT_MODEL.to_string());
+    let model = model.unwrap_or_else(|| crate::lab_config::text("ollama.model", OLLAMA_DEFAULT_MODEL));
 
     // Lista blanca de herramientas del Modo IA (E0-18). Solo pasos del pipeline
     // que pueden ejecutarse de verdad en Windows. NO incluir `deauth` ni
@@ -1798,7 +1798,7 @@ pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsR
         ],
         "tools": tools,
         "stream": false,
-        "options": { "num_predict": OLLAMA_NUM_PREDICT, "temperature": OLLAMA_TEMPERATURE }
+        "options": { "num_predict": crate::lab_config::num("ollama.numPredict", OLLAMA_NUM_PREDICT as u64) as u32, "temperature": crate::lab_config::float("ollama.temperature", OLLAMA_TEMPERATURE) }
     });
 
     match client.post("http://localhost:11434/api/chat").json(&body).send().await {
