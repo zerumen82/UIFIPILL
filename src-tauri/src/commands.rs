@@ -1698,11 +1698,11 @@ pub struct OllamaChatResult {
 
 #[tauri::command]
 pub async fn ollama_chat(prompt: String, model: Option<String>) -> OllamaChatResult {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).build() {
+    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(OLLAMA_CHAT_TIMEOUT_SECS)).build() {
         Ok(c) => c,
         Err(e) => return OllamaChatResult { success: false, response: String::new(), error: Some(e.to_string()) },
     };
-    let model = model.unwrap_or_else(|| "hermes3:8b".to_string());
+    let model = model.unwrap_or_else(|| OLLAMA_DEFAULT_MODEL.to_string());
     let body = serde_json::json!({
         "model": model,
         "prompt": prompt,
@@ -1735,13 +1735,23 @@ pub struct OllamaToolsResult {
     pub error: Option<String>,
 }
 
+/// Config local del orquestador Ollama (lab). Valores MEDIDOS: 180 s de timeout
+/// y num_predict=256 permiten tool_calls reales en qwen2.5:7b; hermes3:8b es el
+/// default usado por `ollama_tools`. (NOTA: sin sistema de config en Rust; cuando
+/// se añada `spec/01`, mover estos valores a él.)
+const OLLAMA_DEFAULT_MODEL: &str = "hermes3:8b";
+const OLLAMA_TIMEOUT_SECS: u64 = 180;
+const OLLAMA_NUM_PREDICT: u32 = 256;
+const OLLAMA_TEMPERATURE: f64 = 0.1;
+const OLLAMA_CHAT_TIMEOUT_SECS: u64 = 60;
+
 #[tauri::command]
 pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsResult {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(180)).build() {
+    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(OLLAMA_TIMEOUT_SECS)).build() {
         Ok(c) => c,
         Err(e) => return OllamaToolsResult { success: false, response: String::new(), tool_calls: vec![], error: Some(e.to_string()) },
     };
-    let model = model.unwrap_or_else(|| "hermes3:8b".to_string());
+    let model = model.unwrap_or_else(|| OLLAMA_DEFAULT_MODEL.to_string());
 
     // Lista blanca de herramientas del Modo IA (E0-18). Solo pasos del pipeline
     // que pueden ejecutarse de verdad en Windows. NO incluir `deauth` ni
@@ -1788,7 +1798,7 @@ pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsR
         ],
         "tools": tools,
         "stream": false,
-        "options": { "num_predict": 256, "temperature": 0.1 }
+        "options": { "num_predict": OLLAMA_NUM_PREDICT, "temperature": OLLAMA_TEMPERATURE }
     });
 
     match client.post("http://localhost:11434/api/chat").json(&body).send().await {

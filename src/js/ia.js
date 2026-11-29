@@ -21,7 +21,7 @@ window.resetIaPanel = function () {
 // ni pasar parámetros peligrosos al hardware.
 window._iaMode = false;
 window._iaCancel = false;
-window.IA_CONFIG = window.IA_CONFIG || { maxSteps: 12, ollamaTimeoutMs: 125000, deauthCount: 8, deauthReason: 7, deauthDelayMs: 100, confirm: false, restoreOnExit: true };
+window.IA_CONFIG = window.IA_CONFIG || { maxSteps: 12, ollamaTimeoutMs: 125000, ollamaChatTimeoutMs: 60000, deauthCount: 8, deauthReason: 7, deauthDelayMs: 100, targetedDeauthCount: 5, durationSeconds: 60, captureSeconds: 15, usbRxSeconds: 15, usbRxMaxSeconds: 120, detectClientsSeconds: 12, pmkidChannel: 11, triggerSeconds: 15, generateLimit: 400, reasonDefault: 7, confirm: false, restoreOnExit: true };
 window._iaConsoleTools = false;
 window.iaConfirm = function (msg) {
   window._attackAwaitingConfirm = false; // nunca hay modal esperando
@@ -82,21 +82,21 @@ const IA_TOOL_SPECS = {
   keygen_detect:   { cmd: 'keygen_detect',    args: a => ({ ssid: a.ssid }) },
   detect_adapters: { cmd: 'detect_adapters',  args: () => ({}) },
   activate_monitor:{ cmd: 'activate_monitor', args: a => ({ ifaceGuid: a.iface_guid, channel: a.channel || null }) },
-  capture_packets: { cmd: 'native_capture',   args: a => ({ ifaceGuid: a.iface_guid, durationSecs: a.duration_seconds || 60 }) },
+  capture_packets: { cmd: 'native_capture',   args: a => ({ ifaceGuid: a.iface_guid, durationSecs: a.duration_seconds || ((window.IA_CONFIG && window.IA_CONFIG.durationSeconds) || 60) }) },
   convert_pcap:    { cmd: 'pcap_to_22000',    args: a => ({ pcapPath: a.pcap_path }) },
   inspect_hash:    { cmd: 'inspect_hash',     args: a => ({ hashPath: a.hash_path }) },
   crack_hash:      { cmd: 'crack_plan_run_bg',args: a => ({ hashFile: a.hash_file, ssid: a.ssid || '', bssid: a.bssid || '', externalGenerator: null }) },
   restore_managed: { cmd: 'restore_managed',  args: a => ({ ifaceGuid: a.iface_guid }) },
-  deauth_burst:    { cmd: 'usb_raw_deauth',   args: a => ({ bssid: a.bssid, channel: a.channel, target_mac: a.target_mac || null, count: (a.count != null ? a.count : (a.target_mac ? 5 : ((window.IA_CONFIG && window.IA_CONFIG.deauthCount) || 8))), reason: (a.reason != null ? a.reason : ((window.IA_CONFIG && window.IA_CONFIG.deauthReason) || 7)), delay_ms: (a.delay_ms != null ? a.delay_ms : ((window.IA_CONFIG && window.IA_CONFIG.deauthDelayMs) || 100)) }) },
-  detect_clients:  { cmd: 'detect_clients',   args: a => ({ ifaceGuid: a.iface_guid, bssid: a.bssid, durationSecs: a.duration_seconds || 12 }) },
+  deauth_burst:    { cmd: 'usb_raw_deauth',   args: a => ({ bssid: a.bssid, channel: a.channel, target_mac: a.target_mac || null, count: (a.count != null ? a.count : (a.target_mac ? ((window.IA_CONFIG && window.IA_CONFIG.targetedDeauthCount) || 5) : ((window.IA_CONFIG && window.IA_CONFIG.deauthCount) || 8))), reason: (a.reason != null ? a.reason : ((window.IA_CONFIG && (window.IA_CONFIG.deauthReason != null ? window.IA_CONFIG.deauthReason : window.IA_CONFIG.reasonDefault)) || 7)), delay_ms: (a.delay_ms != null ? a.delay_ms : ((window.IA_CONFIG && window.IA_CONFIG.deauthDelayMs) || 100)) }) },
+  detect_clients:  { cmd: 'detect_clients',   args: a => ({ ifaceGuid: a.iface_guid, bssid: a.bssid, durationSecs: a.duration_seconds || ((window.IA_CONFIG && window.IA_CONFIG.detectClientsSeconds) || 12) }) },
   generate_dictionary: { cmd: 'generate_dictionary', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '' }) },
-  generate_dictionary_ai: { cmd: 'generate_dictionary_ai', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '', limit: a.limit || 400 }) },
-  trigger_handshake:  { cmd: 'wifi_probe_trigger', experimental: true, note: 'fabrica cliente con clave inventada; su M2 no es crackeable', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || null, duration_seconds: 15 }) },
-  pmkid_probe:        { cmd: 'usb_raw_assoc', experimental: true, note: 'provocar PMKID; verifica material real', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || 11 }) },
+  generate_dictionary_ai: { cmd: 'generate_dictionary_ai', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '', limit: a.limit || ((window.IA_CONFIG && window.IA_CONFIG.generateLimit) || 400) }) },
+  trigger_handshake:  { cmd: 'wifi_probe_trigger', experimental: true, note: 'fabrica cliente con clave inventada; su M2 no es crackeable', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || null, duration_seconds: ((window.IA_CONFIG && window.IA_CONFIG.triggerSeconds) || 15) }) },
+  pmkid_probe:        { cmd: 'usb_raw_assoc', experimental: true, note: 'provocar PMKID; verifica material real', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || ((window.IA_CONFIG && window.IA_CONFIG.pmkidChannel) || 11) }) },
   // P0 (2026-11-26): diagnóstico reactivo — herramientas de SOLO LECTURA (salvo rx).
   verify_channel_rf:  { cmd: 'verify_channel_rf', args: a => ({ guid: a.guid, secs: a.secs || 3, bssid: a.bssid }) },
   usb_raw_status:     { cmd: 'usb_raw_status', args: () => ({}) },
-  usb_raw_rx:         { cmd: 'usb_raw_rx', args: a => ({ duration_secs: a.duration_secs || 15 }) },
+  usb_raw_rx:         { cmd: 'usb_raw_rx', args: a => ({ duration_secs: a.duration_secs || ((window.IA_CONFIG && window.IA_CONFIG.usbRxSeconds) || 15) }) },
   convert_ethernet_eapol: { cmd: 'convert_ethernet_eapol', args: a => ({ pcap_path: a.pcap_path, ssid: a.ssid, bssid: a.bssid }) },
 };
 
@@ -218,7 +218,7 @@ window.iaConsult = async function () {
   try {
     const modelSel = document.getElementById('ia-model');
     const model = (modelSel && modelSel.value) ? modelSel.value : null;
-    const r = await window.iaOllamaTools(prompt, model, 125000);
+    const r = await window.iaOllamaTools(prompt, model, ((window.IA_CONFIG && window.IA_CONFIG.ollamaTimeoutMs) || 125000));
     if (r && r.success) {
       let txt = r.response || '';
       if (r.tool_calls && r.tool_calls.length) {
@@ -455,7 +455,7 @@ window.iaConsoleAskCommand = async function (q) {
 window.IA_MAX_STEPS = (function () {
   if (typeof window.IA_MAX_STEPS === 'number' && window.IA_MAX_STEPS > 0) return window.IA_MAX_STEPS;
   try { if (typeof IA_MAX_STEPS === 'number' && IA_MAX_STEPS > 0) return IA_MAX_STEPS; } catch (e) {}
-  return 12;
+  return (window.IA_CONFIG && window.IA_CONFIG.maxSteps) || 12;
 })();
 
 window.withTimeout = function (promise, ms, label) {

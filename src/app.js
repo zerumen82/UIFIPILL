@@ -1637,7 +1637,7 @@ window.iaAttack = async function () {
       'genera_dictionary_ai y crack_hash también son universales: si no hay clave en wordlists conocidas, pide candidatas a Ollama y crackea con crack_custom manual.',
     ].join('\n') + (window.iaMemoryContext ? await window.iaMemoryContext() : '');
     const model = valOrEmpty($('ia-model')?.value) || null;
-    let plan = await window.iaOllamaTools(prompt, model, 125000);
+    let plan = await window.iaOllamaTools(prompt, model, ((window.IA_CONFIG && window.IA_CONFIG.ollamaTimeoutMs) || 125000));
     if (!(plan && plan.success)) throw new Error('ollama_tools falló: ' + ((plan && plan.error) || 'sin respuesta'));
     let steps = Array.isArray(plan.tool_calls) ? plan.tool_calls : [];
     const ACTION_TOOLS = ['activate_monitor', 'capture_packets', 'deauth_burst', 'crack_hash']; // sin trigger_handshake (experimental; no produce M2 crackeable)
@@ -1695,7 +1695,7 @@ window.iaAttack = async function () {
       channel: ch || null,
     };
     let okCount = 0, failCount = 0;
-    const total = Math.min(steps.length, IA_MAX_STEPS);
+    const total = Math.min(steps.length, (window.IA_CONFIG && window.IA_CONFIG.maxSteps) || IA_MAX_STEPS);
     for (let i = 0; i < total; i++) {
       if (window._simpleStop) throw new Error('cancelado');
       const raw = steps[i] || {};
