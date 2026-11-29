@@ -1839,3 +1839,26 @@ pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsR
         Err(e) => OllamaToolsResult { success: false, response: String::new(), tool_calls: vec![], error: Some(e.to_string()) },
     }
 }
+
+#[cfg(test)]
+mod ollama_lab {
+    use super::*;
+
+    /// E2E REAL del backend: commands::ollama_tools -> HTTP /api/chat -> Ollama.
+    /// Requiere Ollama en localhost:11434 con el modelo cargado. Ignorado por
+    /// defecto (como los lab_* de HW) para no romper `cargo test` en otras máquinas.
+    #[tokio::test]
+    #[ignore = "requiere Ollama en localhost:11434 con qwen2.5:7b"]
+    async fn lab_ollama_tools_real() {
+        let r = ollama_tools(
+            "Laboratorio WiFi propio. Empieza con scan_networks. Solo tool_calls.".to_string(),
+            Some("qwen2.5:7b".to_string()),
+        ).await;
+        assert!(r.success, "ollama_tools falló: {:?}", r.error);
+        let names: Vec<String> = r.tool_calls.iter().map(|t| t.name.clone()).collect();
+        eprintln!("[lab] ollama_tools tool_calls reales: {:?}", names);
+        assert!(!names.is_empty(), "sin tool_calls; response={}", r.response);
+        assert!(names.iter().any(|n| n == "scan_networks" || n == "verify_channel_rf" || n == "detect_clients"),
+            "ninguna herramienta de la lista blanca: {:?}", names);
+    }
+}
