@@ -217,7 +217,7 @@ window.iaConsult = async function () {
   try {
     const modelSel = document.getElementById('ia-model');
     const model = (modelSel && modelSel.value) ? modelSel.value : null;
-    const r = await window.iaOllamaTools(prompt, model, 60000);
+    const r = await window.iaOllamaTools(prompt, model, 125000);
     if (r && r.success) {
       let txt = r.response || '';
       if (r.tool_calls && r.tool_calls.length) {
@@ -545,7 +545,7 @@ window.iaCancel = function () { window._iaCancel = true; return true; };
 
 // Reintento ligero con timeout para Ollama (sin tocar el backend).
 window.iaOllamaTools = async function (prompt, model, ms) {
-  const attempt = () => window.withTimeout(window.__invoke('ollama_tools', { prompt, model: model || null }), ms || 60000, 'ollama_tools');
+  const attempt = () => window.withTimeout(window.__invoke('ollama_tools', { prompt, model: model || null }), ms || 125000, 'ollama_tools');
   try { return await attempt(); }
   catch (e1) {
     if (window.log) window.log('[IA] ollama_tools reintento tras: ' + e1, 'warn');

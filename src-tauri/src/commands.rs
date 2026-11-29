@@ -1737,7 +1737,7 @@ pub struct OllamaToolsResult {
 
 #[tauri::command]
 pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsResult {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build() {
+    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(180)).build() {
         Ok(c) => c,
         Err(e) => return OllamaToolsResult { success: false, response: String::new(), tool_calls: vec![], error: Some(e.to_string()) },
     };
@@ -1787,7 +1787,8 @@ pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsR
             {"role":"user","content":prompt}
         ],
         "tools": tools,
-        "stream": false
+        "stream": false,
+        "options": { "num_predict": 256, "temperature": 0.1 }
     });
 
     match client.post("http://localhost:11434/api/chat").json(&body).send().await {
