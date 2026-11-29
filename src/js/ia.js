@@ -19,22 +19,15 @@ window.resetIaPanel = function () {
 // con [IA-CONFIRM] para que el paso quede registrado). La lista blanca y la
 // validación de argumentos SIGUEN ACTIVAS: el modelo no puede inventar comandos
 // ni pasar parámetros peligrosos al hardware.
-window.__iaPending = null;
 window._iaMode = false;
+window._iaCancel = false;
 window._iaConsoleTools = false;
 window.iaConfirm = function (msg) {
   window._attackAwaitingConfirm = false; // nunca hay modal esperando
   if (window.log) window.log('[IA-CONFIRM] ' + msg + ' → AUTO (sin confirmación).', 'warn');
   return Promise.resolve(true);
 };
-window.iaAnswer = function (ok) {
-  const r = window.__iaResolve;
-  window.__iaResolve = null;
-  const ui = document.getElementById('ia-confirm-ui');
-  if (ui) ui.style.display = 'none';
-  window.__iaPending = null;
-  if (r) r(!!ok);
-};
+// confirmación simplificada: sin modal; ver iaConfirm
 
 
 // ── IA real: sondeo de Ollama al cargar ──────────────────────────────────────
@@ -97,8 +90,8 @@ const IA_TOOL_SPECS = {
   detect_clients:  { cmd: 'detect_clients',   args: a => ({ ifaceGuid: a.iface_guid, bssid: a.bssid, durationSecs: a.duration_seconds || 12 }) },
   generate_dictionary: { cmd: 'generate_dictionary', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '' }) },
   generate_dictionary_ai: { cmd: 'generate_dictionary_ai', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '', limit: a.limit || 400 }) },
-  trigger_handshake:  { cmd: 'wifi_probe_trigger', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || null, duration_seconds: 15 }) },
-  pmkid_probe:        { cmd: 'usb_raw_assoc', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || 11 }) },
+  trigger_handshake:  { cmd: 'wifi_probe_trigger', experimental: true, note: 'fabrica cliente con clave inventada; su M2 no es crackeable', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || null, duration_seconds: 15 }) },
+  pmkid_probe:        { cmd: 'usb_raw_assoc', experimental: true, note: 'provocar PMKID; verifica material real', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || 11 }) },
   // P0 (2026-11-26): diagnóstico reactivo — herramientas de SOLO LECTURA (salvo rx).
   verify_channel_rf:  { cmd: 'verify_channel_rf', args: a => ({ guid: a.guid, secs: a.secs || 3, bssid: a.bssid }) },
   usb_raw_status:     { cmd: 'usb_raw_status', args: () => ({}) },
@@ -204,7 +197,7 @@ window.iaValidateTool = function (name, args) {
     if (a.ssid != null && (typeof a.ssid !== 'string' || a.ssid.length > 32)) return { ok: false, error: 'SSID inválido' };
     if (a.bssid != null && !reBssid.test(a.bssid)) return { ok: false, error: 'BSSID inválido' };
   }
-  return { ok: true, cmd: spec.cmd, invokeArgs: spec.args(a) };
+  return { ok: true, cmd: spec.cmd, invokeArgs: spec.args(a), experimental: !!spec.experimental, note: spec.note || null };
 };
 
 window.iaExecuteTool = async function (name, args) {
@@ -224,7 +217,7 @@ window.iaConsult = async function () {
   try {
     const modelSel = document.getElementById('ia-model');
     const model = (modelSel && modelSel.value) ? modelSel.value : null;
-    const r = await window.__invoke('ollama_tools', { prompt, model });
+    const r = await window.iaOllamaTools(prompt, model, 60000);
     if (r && r.success) {
       let txt = r.response || '';
       if (r.tool_calls && r.tool_calls.length) {
@@ -497,6 +490,7 @@ function _iaSanitizeArgsShallow(args) {
 // sustitución de salidas reales (lastPcap/lastHash) + honestidad. NO inventa.
 window.runToolLoop = async function (toolCalls, opts) {
   opts = opts || {};
+  window._iaCancel = false;
   const maxSteps = opts.maxSteps || window.IA_MAX_STEPS || 12;
   const list = Array.isArray(toolCalls) ? toolCalls : [];
   const calls = list.slice(0, maxSteps);
@@ -506,7 +500,9 @@ window.runToolLoop = async function (toolCalls, opts) {
 
   if (list.length > calls.length) lines.push('… ' + (list.length - calls.length) + ' paso(s) descartado(s): presupuesto IA_MAX_STEPS=' + maxSteps);
 
+  let ranMonitorLocal = false; let monitorGuid = null;
   for (const tc of calls) {
+    if (window._iaCancel) { lines.push('✗ cancelado por el usuario'); break; }
     const name = (tc && typeof tc.name === 'string') ? tc.name.trim() : '';
     let args = (tc && tc.arguments && typeof tc.arguments === 'object' && !Array.isArray(tc.arguments)) ? tc.arguments : {};
     args = _iaSanitizeArgsShallow(args);
@@ -518,6 +514,7 @@ window.runToolLoop = async function (toolCalls, opts) {
     if (name === 'crack_hash' && lastHash) args.hash_file = lastHash;
 
     const v = window.iaValidateTool(name, args);
+    if (v.ok && v.experimental) { lines.push('… ' + name + ' (experimental: ' + (v.note || 'manual') + ')'); if (window.log) window.log('[IA] ' + name + ' experimental', 'warn'); }
     if (!v.ok) { rejected++; lines.push('✗ ' + name + ': ' + v.error); if (window.log) window.log('[IA] ' + name + ': ' + v.error, 'warn'); continue; }
     const ok = await window.iaConfirm('Ejecutar ' + name + ' ' + _iaSafeJson(v.invokeArgs));
     if (!ok) { lines.push('Cancelado ' + name); if (window.log) window.log('[IA] ' + name + ' cancelado.', 'warn'); continue; }
@@ -532,15 +529,19 @@ window.runToolLoop = async function (toolCalls, opts) {
         if (/\.22000$/i.test(out)) lastHash = out;
         else if (/\.pcap(ng)?$/i.test(out)) lastPcap = out;
       }
-      if (name === 'activate_monitor') ranMonitor = true;
+      if (name === 'activate_monitor') { ranMonitor = true; ranMonitorLocal = true; monitorGuid = args.iface_guid || args.ifaceGuid || null; }
       if (name === 'deauth_burst') ranDeauth = true;
     } catch (e) {
       lines.push('✗ ' + name + ': ' + e);
       if (window.log) window.log('[IA] ' + name + ' error: ' + e, 'error');
     }
   }
-  return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor, ranDeauth, executed, rejected };
+  if ((ranMonitor || ranMonitorLocal) && !calls.some(c => c && c.name === 'restore_managed')) {
+    try { const guid = monitorGuid || (window.getSelectedGuid && window.getSelectedGuid()) || ''; if (guid) { await window.__invoke('restore_managed', { ifaceGuid: guid }); lines.push('✓ restore_managed (limpieza automática)'); } } catch (e) { lines.push('✗ restore_managed: ' + e); }
+  }
+  return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor: ranMonitor || ranMonitorLocal, ranDeauth, executed, rejected, cancelled: !!window._iaCancel };
 };
+window.iaCancel = function () { window._iaCancel = true; return true; };
 
 // Reintento ligero con timeout para Ollama (sin tocar el backend).
 window.iaOllamaTools = async function (prompt, model, ms) {

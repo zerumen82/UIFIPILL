@@ -762,7 +762,9 @@ window.showTab = function (id) {
       if (attackIsBusy()) {
         window.__invoke('list_attack_processes').then(r => {
           const out = (r?.output || '') + ' ' + (r?.stderr || '');
-          const vivos = /PID|\d{3,}/.test(out) && !/no hay|none|0 procesos|no running/i.test(out);
+          let vivos;
+        try { const j = JSON.parse(out.trim()); const arr = Array.isArray(j) ? j : (j.processes || j.attacks || j.running || null); vivos = Array.isArray(arr) ? arr.length > 0 : (typeof j.count === 'number' ? j.count > 0 : null); } catch (e) { vivos = null; }
+        if (vivos === null) vivos = /PID|\d{3,}/.test(out) && !/no hay|none|0 procesos|no running/i.test(out);
           if (!vivos && !window._autoStop) {
             log('Lock de ataque liberado automáticamente (no quedan procesos vivos).', 'info');
             setAttackRunning(false);
@@ -1635,10 +1637,10 @@ window.iaAttack = async function () {
       'genera_dictionary_ai y crack_hash también son universales: si no hay clave en wordlists conocidas, pide candidatas a Ollama y crackea con crack_custom manual.',
     ].join('\n') + (window.iaMemoryContext ? await window.iaMemoryContext() : '');
     const model = valOrEmpty($('ia-model')?.value) || null;
-    let plan = await window.__invoke('ollama_tools', { prompt, model });
+    let plan = await window.iaOllamaTools(prompt, model, 90000);
     if (!(plan && plan.success)) throw new Error('ollama_tools falló: ' + ((plan && plan.error) || 'sin respuesta'));
     let steps = Array.isArray(plan.tool_calls) ? plan.tool_calls : [];
-    const ACTION_TOOLS = ['activate_monitor', 'capture_packets', 'deauth_burst', 'trigger_handshake', 'crack_hash'];
+    const ACTION_TOOLS = ['activate_monitor', 'capture_packets', 'deauth_burst', 'crack_hash']; // sin trigger_handshake (experimental; no produce M2 crackeable)
     const hasAction = () => steps.some(s => ACTION_TOOLS.includes(String((s && s.name) || '')));
     // M-15: herramienta generadora de tráfico ÚTIL en este HW. La vía
     // universal es trigger_handshake (dos radios, sin clientes, sin deauth);
@@ -3069,7 +3071,9 @@ window.simpleAttack = async function () {
     try {
       const r = await window.__invoke('list_attack_processes');
       const out = (r?.output || '') + ' ' + (r?.stderr || '');
-      const vivos = /PID|\d{3,}/.test(out) && !/no hay|none|0 procesos|no running/i.test(out);
+      let vivos;
+        try { const j = JSON.parse(out.trim()); const arr = Array.isArray(j) ? j : (j.processes || j.attacks || j.running || null); vivos = Array.isArray(arr) ? arr.length > 0 : (typeof j.count === 'number' ? j.count > 0 : null); } catch (e) { vivos = null; }
+        if (vivos === null) vivos = /PID|\d{3,}/.test(out) && !/no hay|none|0 procesos|no running/i.test(out);
       if (!vivos) {
         log('Lock de ataque liberado automaticamente (no quedan procesos vivos).', 'info');
         setAttackRunning(false);
@@ -3083,14 +3087,15 @@ window.simpleAttack = async function () {
       return;
     }
   }
+  // E0-18: con el Modo IA activo, Atacar NO ejecuta el pipeline determinista.
+  // Es un modo exclusivo: si la IA falla, se informa y para (sin fallback).
+  // MEJORA: se redirige ANTES de pausa+PMF; `iaAttack` hace pausa+PMF una vez.
+  if (window._iaMode) return window.iaAttack();
+
   pauseHunterForAttack();
   // E0-20 fase 1: gate PMF antes de cualquier ataque con objetivo RF.
   const pmfBssid = ($('attack-bssid')?.value || '').trim() || valOrEmpty($('ultra-bssid')?.value) || '';
   if (pmfBssid && !(await window.checkPmfGate(pmfBssid, selectedChannel()))) return;
-
-  // E0-18: con el Modo IA activo, Atacar NO ejecuta el pipeline determinista.
-  // Es un modo exclusivo: si la IA falla, se informa y para (sin fallback).
-  if (window._iaMode) return window.iaAttack();
 
   window.setIaStatus('IA: analizando objetivo…');
   if (!claimAttack('simple_attack')) return;
