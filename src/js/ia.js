@@ -107,9 +107,44 @@ const IA_TOOL_SPECS = {
 };
 
 window.iaValidateTool = function (name, args) {
+  // --- Anti-inyección / prototype pollution ---------------------------------
+  if (typeof name !== 'string') return { ok: false, error: 'Nombre de herramienta inválido' };
+  name = name.trim();
+  // Lista blanca con comprobación de propiedad PROPIA (no __proto__/constructor).
+  if (!Object.prototype.hasOwnProperty.call(IA_TOOL_SPECS, name)) {
+    return { ok: false, error: 'Herramienta no permitida: ' + name };
+  }
   const spec = IA_TOOL_SPECS[name];
-  if (!spec) return { ok: false, error: 'Herramienta no permitida: ' + name };
-  const a = args || {};
+  if (args !== null && (typeof args !== 'object' || Array.isArray(args))) {
+    return { ok: false, error: 'Argumentos inválidos (se espera objeto JSON)' };
+  }
+  const raw = args || {};
+  // Rechaza claves peligrosas y de prototipo; sanitiza recursivamente.
+  const BADKEYS = { __proto__: 1, constructor: 1, prototype: 1 };
+  const clean = (v, depth) => {
+    if (depth > 6) throw new Error('profundidad');
+    if (v == null) return v;
+    if (typeof v === 'number') { if (!isFinite(v)) throw new Error('número no finito'); return v; }
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'string') {
+      if (v.length > 4096) throw new Error('string demasiado largo');
+      if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)) throw new Error('caracteres de control');
+      return v;
+    }
+    if (Array.isArray(v)) return v.slice(0, 256).map(x => clean(x, depth + 1));
+    if (typeof v === 'object') {
+      const o = {};
+      for (const k of Object.keys(v)) {
+        if (BADKEYS[k]) throw new Error('clave prohibida: ' + k);
+        o[k] = clean(v[k], depth + 1);
+      }
+      return o;
+    }
+    throw new Error('tipo no permitido');
+  };
+  let a;
+  try { a = clean(raw, 0); } catch (e) { return { ok: false, error: 'Argumento inseguro: ' + e.message }; }
+  const str = (v) => (v == null ? '' : String(v)).trim();
   const reBssid = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
   const reGuid = /^\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}?$/;
   const pathOk = (v) => typeof v === 'string' && v.length > 0 && v.length < 600 &&
@@ -135,6 +170,10 @@ window.iaValidateTool = function (name, args) {
   if (name === 'deauth_burst') {
     if (!Number.isInteger(a.channel) || a.channel < 1 || a.channel > 14) return { ok: false, error: 'Canal inválido (1..14)' };
     if (a.target_mac && !reBssid.test(a.target_mac)) return { ok: false, error: 'MAC de cliente inválida' };
+    // MEJORA: validar count/reason/delay en cliente (el backend también lo hace).
+    if (a.count != null && (!Number.isInteger(a.count) || a.count < 1 || a.count > 500)) return { ok: false, error: 'count fuera de rango (1..500)' };
+    if (a.reason != null && (!Number.isInteger(a.reason) || a.reason < 1 || a.reason > 255)) return { ok: false, error: 'reason fuera de rango (1..255)' };
+    if (a.delay_ms != null && (!Number.isInteger(a.delay_ms) || a.delay_ms < 20 || a.delay_ms > 1000)) return { ok: false, error: 'delay_ms fuera de rango (20..1000)' };
   }
   if ((name === 'keygen_detect') && (typeof a.ssid !== 'string' || a.ssid.length > 32 || /[\x00-\x1f]/.test(a.ssid))) return { ok: false, error: 'SSID inválido' };
   if (name === 'detect_clients') {
@@ -192,17 +231,8 @@ window.iaConsult = async function () {
         txt += '\n\nHerramientas propuestas:\n' + r.tool_calls.map(t => '- ' + t.name + ' ' + JSON.stringify(t.arguments)).join('\n');
         if (resp) resp.textContent = txt;
         window.setIaStatus('IA: ' + r.tool_calls.length + ' herramienta(s) propuesta(s).');
-        window.setIaPlan('Ejecutando automáticamente (sin confirmación)…');
-        for (const tc of r.tool_calls) {
-          const ok = await window.iaConfirm('IA quiere ejecutar ' + tc.name + ' ' + JSON.stringify(tc.arguments) + ' — ¿ejecutar?');
-          if (!ok) { log('[IA] ' + tc.name + ' cancelado por el usuario.', 'warn'); continue; }
-          try {
-            const res = await window.iaExecuteTool(tc.name, tc.arguments);
-            log('[IA] ' + tc.name + ' → ' + JSON.stringify(res).slice(0, 300), 'ok');
-          } catch (e) {
-            log('[IA] ' + tc.name + ' error: ' + e, 'error');
-          }
-        }
+        window.setIaPlan('Ejecutando automáticamente (sin confirmación).');
+        await window.runToolLoop(r.tool_calls, { source: 'iaConsult' });
         window.setIaStatus('IA: ciclo completado.');
       } else {
         if (resp) resp.textContent = txt || '(sin respuesta)';
@@ -278,7 +308,7 @@ window.iaConsoleAsk = async function (q) {
         var lines = [];
         var lastPcap = null, lastHash = null;
         try {
-          for (var i = 0; i < Math.min(calls.length, 12); i++) {
+          for (var i = 0; i < Math.min(calls.length, (window.IA_MAX_STEPS || 12)); i++) {
             var tc = calls[i] || {};
             var name = String(tc.name || '');
             var args = (tc.arguments && typeof tc.arguments === 'object') ? tc.arguments : {};
@@ -420,3 +450,105 @@ window.iaConsoleAskCommand = async function (q) {
     window.setIaStatus("IA: lista para atacar.");
   });
 })();
+
+// ===========================================================================
+// MEJORA MODO IA (1.0.37): bucle de herramientas robusto, presupuesto, seguridad
+// ---------------------------------------------------------------------------
+// No añade comandos de backend; reutiliza ollama_* + la lista blanca IA_TOOL_SPECS.
+// Mantiene la decisión del usuario 2026-11-27 (sin confirmación) PERO con
+// validación estricta + log [IA] + presupuesto + honestidad de errores.
+// ===========================================================================
+window.IA_MAX_STEPS = (function () {
+  if (typeof window.IA_MAX_STEPS === 'number' && window.IA_MAX_STEPS > 0) return window.IA_MAX_STEPS;
+  try { if (typeof IA_MAX_STEPS === 'number' && IA_MAX_STEPS > 0) return IA_MAX_STEPS; } catch (e) {}
+  return 12;
+})();
+
+window.withTimeout = function (promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout ' + (label || '') + ' (' + ms + 'ms)')), ms);
+    Promise.resolve(promise).then(
+      v => { clearTimeout(t); resolve(v); },
+      e => { clearTimeout(t); reject(e); }
+    );
+  });
+};
+
+function _iaSafeJson(v) { try { return JSON.stringify(v); } catch (e) { return String(v); } }
+
+function _iaSanitizeArgsShallow(args) {
+  const o = {};
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return o;
+  for (const k of Object.keys(args)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    const v = args[k];
+    if (v == null) { o[k] = v; continue; }
+    if (typeof v === 'string') {
+      o[k] = v.slice(0, 2048).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+    } else if (typeof v === 'number') { if (isFinite(v)) o[k] = v; }
+    else if (typeof v === 'boolean') { o[k] = v; }
+    else if (Array.isArray(v)) { o[k] = v.slice(0, 128); }
+    else if (typeof v === 'object') { o[k] = v; }
+  }
+  return o;
+}
+
+// Ejecuta una lista de tool_calls del modelo con validación + presupuesto +
+// sustitución de salidas reales (lastPcap/lastHash) + honestidad. NO inventa.
+window.runToolLoop = async function (toolCalls, opts) {
+  opts = opts || {};
+  const maxSteps = opts.maxSteps || window.IA_MAX_STEPS || 12;
+  const list = Array.isArray(toolCalls) ? toolCalls : [];
+  const calls = list.slice(0, maxSteps);
+  const lines = [];
+  let lastPcap = null, lastHash = null;
+  let ranMonitor = false, ranDeauth = false, executed = 0, rejected = 0;
+
+  if (list.length > calls.length) lines.push('… ' + (list.length - calls.length) + ' paso(s) descartado(s): presupuesto IA_MAX_STEPS=' + maxSteps);
+
+  for (const tc of calls) {
+    const name = (tc && typeof tc.name === 'string') ? tc.name.trim() : '';
+    let args = (tc && tc.arguments && typeof tc.arguments === 'object' && !Array.isArray(tc.arguments)) ? tc.arguments : {};
+    args = _iaSanitizeArgsShallow(args);
+    if (name === 'convert_pcap' && lastPcap && !args.pcap_path) args.pcap_path = lastPcap;
+    if (name === 'inspect_hash' && lastHash && !args.hash_path) args.hash_path = lastHash;
+    if (name === 'crack_hash' && lastHash && !args.hash_file) args.hash_file = lastHash;
+    if (name === 'convert_pcap' && lastPcap) args.pcap_path = lastPcap;
+    if (name === 'inspect_hash' && lastHash) args.hash_path = lastHash;
+    if (name === 'crack_hash' && lastHash) args.hash_file = lastHash;
+
+    const v = window.iaValidateTool(name, args);
+    if (!v.ok) { rejected++; lines.push('✗ ' + name + ': ' + v.error); if (window.log) window.log('[IA] ' + name + ': ' + v.error, 'warn'); continue; }
+    const ok = await window.iaConfirm('Ejecutar ' + name + ' ' + _iaSafeJson(v.invokeArgs));
+    if (!ok) { lines.push('Cancelado ' + name); if (window.log) window.log('[IA] ' + name + ' cancelado.', 'warn'); continue; }
+    try {
+      if (window.setIaStatus) window.setIaStatus('IA: ejecutando ' + name + '…');
+      const res = await window.iaExecuteTool(name, args);
+      executed++;
+      lines.push('✓ ' + name + ' → ' + _iaSafeJson(res).slice(0, 300));
+      if (window.log) window.log('[IA] ' + name + ' → ' + _iaSafeJson(res).slice(0, 300), 'ok');
+      const out = (res && (res.output_file || res.outputFile)) || (res && res.output && (res.output.output_file || res.output.outputFile)) || null;
+      if (typeof out === 'string' && out) {
+        if (/\.22000$/i.test(out)) lastHash = out;
+        else if (/\.pcap(ng)?$/i.test(out)) lastPcap = out;
+      }
+      if (name === 'activate_monitor') ranMonitor = true;
+      if (name === 'deauth_burst') ranDeauth = true;
+    } catch (e) {
+      lines.push('✗ ' + name + ': ' + e);
+      if (window.log) window.log('[IA] ' + name + ' error: ' + e, 'error');
+    }
+  }
+  return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor, ranDeauth, executed, rejected };
+};
+
+// Reintento ligero con timeout para Ollama (sin tocar el backend).
+window.iaOllamaTools = async function (prompt, model, ms) {
+  const attempt = () => window.withTimeout(window.__invoke('ollama_tools', { prompt, model: model || null }), ms || 60000, 'ollama_tools');
+  try { return await attempt(); }
+  catch (e1) {
+    if (window.log) window.log('[IA] ollama_tools reintento tras: ' + e1, 'warn');
+    return await attempt();
+  }
+};
+
