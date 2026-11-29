@@ -3781,6 +3781,17 @@ window.cancelCurrentAttack = async function () {
     return;
   }
   const id = currentAttackId;
+  // FIX 2026-11-28: 'simple_attack'/'ia_attack' son ORQUESTADORES de JS, no
+  // procesos en running_attacks. Llamar a cancel_attack con ese ID daba siempre
+  // "No se encontró ataque activo" y, además, el pipeline no se paraba porque
+  // sólo se marcaba _autoStop. Marcamos _simpleStop (lo comprueba simpleAttack
+  // entre pasos) y NO invocamos cancel_attack con un ID inexistente.
+  if (id === 'simple_attack' || id === 'ia_attack') {
+    window._simpleStop = true;
+    window._autoStop = true;
+    log(`⏹ Detención de '${id}' solicitada: el pipeline se parará al terminar el paso actual.`, 'warn');
+    return;
+  }
   log(`Cancelando ataque '${id}'…`, 'warn');
   try {
     const result = await window.__invoke('cancel_attack', { attackId: id });

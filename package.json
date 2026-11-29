@@ -1,6 +1,6 @@
 {
   "name": "uifipill",
-  "version": "1.0.33",
+  "version": "1.0.36",
   "description": "UIFIPILL - WiFi suite desktop for Windows",
   "type": "module",
   "scripts": {
@@ -22,3 +22,4 @@
     "vite": "^8.0.14"
   }
 }
+

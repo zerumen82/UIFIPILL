@@ -1,13 +1,23 @@
 # AGENTS.md — UIFIPILL Project
 
-> **ACTUALIZACIÓN DE ESTADO 2026-11-23 (lee esto primero):** versión **1.0.18**. Todo el trabajo de 2026-11-22 está commiteado y
-> pusheado: CSP desactivada (botones inline), consola única con tool-calling,
-> Modo IA con validación/contexto/watchdog/plan mínimo, E0-20 (gate PMF,
-> read-back RT3070 y ráfaga deauth con watcher EAPOL), E0-22/E0-23 (diccionarios
-> y memoria de IA), fix OpenCL con crack E2E real, E0-24 (auto-gatillo, veredicto
-> negativo en este HW) y fixes de empaquetado. HEAD = `git log -1`. El estado
-> operativo real, comandos de verificación, deudas (D-07 PCFG, D-09, E0-21) y
-> checklist están en **`memory.md` §6 + sesiones 2026-11-22 (cont. 1-19)**.
+> **ACTUALIZACIÓN DE ESTADO 2026-11-28 (lee esto primero):** versión **1.0.35**
+> (cambios sin commitear; instalador NSIS `UIFIPILL_1.0.35_x64-setup.exe` generado).
+> Pipeline EAPOL P1–P5
+> aplicado (tail de captura, watcher concurrente, offsets PMKID, `detect_clients`,
+> `verify_channel_rf`) y fix del cazador que abortaba TX cada ciclo (1.0.32).
+> **Cambio sin commitear 2026-11-27:** `pcap_convert.rs` escribía el MIC a ceros en la
+> línea 22000 → ningún handshake de la app era crackeable; arreglado + test (56 passed).
+> **Hito medido:** EAPOL real en modo MANAGED con el AIC8800 (451 tramas, 4 EAPOL,
+> MIC verificado) y crackeado por hashcat 1/1 con `.cracked`. El monitor sigue a 0.
+> **Veredicto medido del AIC8800D80 (HOCO HI34):**
+> el driver entrega 802.11 real en modo managed, pero **0 tramas en modo monitor**
+> con DOS drivers WHQL (6.40.60.214 y 14.46.40.668, este último instalado y activo),
+> todos los canales, ambos nombres Npcap, `pcap_geterr` vacío y `pktmon`/NDIS a 0.
+> No es Npcap, no es la app: falta el RX de monitor en `aicusbwifi.sys`. El parche
+> Linux arregla inyección/vif, **no** el RX. `wsl -d kali-linux` roto (falta
+> `ext4.vhdx`); RT73/RT3070 desenchufados. HEAD = `git log -1`. Detalle, rollback
+> del driver y comandos de verificación en **`memory.md` — sesión 2026-11-27
+> (cont. 1-4)**; deudas en `spec/03-PENDIENTES.md`.
 > El resto de este archivo conserva las reglas (vigentes) y el estado histórico a
 > 2026-10-06; donde choque con §6, manda §6 + `git log`.
 
@@ -298,3 +308,4 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
   «Windows ≡ Kali», E0-01…E0-15), `03-PENDIENTES` (deudas declaradas),
   `04-EJERCITO` (flujo de agentes). Toda historia nueva pasa por `spec/02`
   antes de implementarse.
+

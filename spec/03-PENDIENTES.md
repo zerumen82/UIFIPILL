@@ -1,7 +1,7 @@
 ﻿# spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
-> historia. Última revisión: 2026-10-06.
+> historia. Última revisión: 2026-11-27.
 
 ## Deudas abiertas (bloqueantes o con riesgo)
 
@@ -17,6 +17,9 @@
 | ~~D-08~~ | ~~E0-18 Modo IA (tool-calling total) sin implementar/verificar~~ | ~~Modelo 8B alucina herramientas; sin confirmación real podría lanzar RF a ciegas~~ | **CERRADA 2026-11-22**: lista blanca de 10 herramientas, validación de argumentos, confirmación modal real por paso, límite de 12 pasos, sin fallback (decisión del usuario), prompt estricto (medido: sin él 0 tool_calls), sustitución de rutas inventadas. Verificación CDP con `hermes3:8b`: 4 tool calls, 2886 paquetes/60 s, managed restaurada. |
 
 | D-09 | Gatillo M1/M2 de la interna (cliente con clave falsa) para APs sin clientes ni PMKID | Es el `wpa2_trigger` que el usuario mandó QUITAR en 1.0.12; hay guardia anti-regresión en `audit-wiring.cjs`. Sin él, el escenario «AP vacío sin PMKID» sigue sin fallback | **Sin decidir** (usuario: «no se» el 2026-11-22). Fuera del alcance de E0-20; requiere aprobación explícita para reintroducirlo y retirar la guardia. |
+| D-10 | E0-30: RX en modo monitor del AIC8800D80 (VID_A69C&PID_8D83) en Windows = 0 tramas | Sin captura EAPOL/PMKID en 5 GHz con este dongle; el botón Atacar/cazador/Modo IA no pueden producir material crackeable | **Medido y cerrado como bloqueo de driver 2026-11-27**: 0 tramas con 2 drivers WHQL (6.40.60.214 y 14.46.40.668, este instalado), ch1/6/11/36/100, ambos nombres Npcap, `pcap_geterr` vacío, `pktmon`/NDIS a 0; managed sí entrega 802.11 real. El parche Linux arregla TX/vif, no RX. Vía abierta: Kali live USB (2.4/5 GHz) o RT3070+RT73 en 2.4 GHz. Detalle + rollback en `memory.md` sesión 2026-11-27 cont. 4. **Matizado cont. 5:** en managed el mismo chip captura el 4-way handshake de su propia red y el `.22000` crackea 1/1; el bloqueo de monitor para redes **ajenas** permanece. |
+| D-12 | `pcap_convert.rs` escribía MIC=0 en el campo 3 del `.22000` | Handshakes generados por la app imposibles de crackear (medido 0/1 con PSK correcto) | **CERRADO 2026-11-27 (sin commitear)**: guardar MIC real antes del wipe + test nuevo; verificado lint/vite/56 tests/build 0 warnings y hashcat 1/1 con `.cracked`. Pendiente de subir versión/commit/push/installer. |
+| D-11 | `wsl -d kali-linux` roto (`Wsl/Service/CreateInstance/MountDisk/HCS/ERROR_PATH_NOT_FOUND`) | No hay motor Kali/WSL2 hasta reparar el VHDX; bloquea la vía RF 5 GHz dentro de Windows | **Sin decidir**: reconstruir distro (export/import o `wsl --install`) o usar Kali live USB. RT73/RT3070 además están desenchufados. |
 
 ## Riesgos operativos (no deudas, pero vigentes)
 

@@ -72,8 +72,12 @@ fn main() {
     let dw1 = (sta[4] as u32) | ((sta[5] as u32) << 8);
     let _ = reg_write(&h, MAC_ADDR_DW0, dw0);
     let _ = reg_write(&h, MAC_ADDR_DW1, dw1);
-    let _ = reg_write(&h, MAC_BSSID_DW0, dw0);
-    let _ = reg_write(&h, MAC_BSSID_DW1, dw1);
+    // BUG FIX 2026-11-28: los registros BSSID deben contener la MAC del AP,
+    // no la propia (antes se copiaba dw0/dw1 → el AP no reconocía la_assoc).
+    let bw0 = u32::from_le_bytes(bssid[0..4].try_into().unwrap());
+    let bw1 = (bssid[4] as u32) | ((bssid[5] as u32) << 8);
+    let _ = reg_write(&h, MAC_BSSID_DW0, bw0);
+    let _ = reg_write(&h, MAC_BSSID_DW1, bw1);
     if let Err(e) = config_channel_rt3070(&h, chan) { eprintln!("canal: {e:?}"); }
     let _ = enable_tx_pa(&h);
     let _ = reg_write(&h, USB_DMA_CFG, USB_DMA_CFG_VALUE);

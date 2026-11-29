@@ -52,7 +52,7 @@ fn usb_tx_dir() -> Option<std::path::PathBuf> {
 }
 
 /// Ruta de un binario usb_tx (dev: target/release, instalado: junto a la app).
-fn usb_tx_exe(name: &str) -> Result<String, String> {
+pub fn usb_tx_exe(name: &str) -> Result<String, String> {
     let dir = usb_tx_dir().ok_or_else(|| {
         "❌ Binarios usb_tx no encontrados (rt3070_probe.exe).\n\n\
          Compílalos: cd driver_re/usb_tx && cargo build --release\n\
@@ -67,7 +67,7 @@ fn usb_tx_exe(name: &str) -> Result<String, String> {
 }
 
 /// Ejecuta un binario usb_tx de forma síncrona y captura salida.
-fn run_usb_tool(exe: &str, args: &[&str]) -> UsbRawResult {
+pub fn run_usb_tool(exe: &str, args: &[&str]) -> UsbRawResult {
     let out = crate::process_util::hidden_command(exe).args(args).output();
     match out {
         Ok(o) => {
@@ -93,7 +93,12 @@ pub async fn usb_raw_status() -> UsbRawResult {
             Err(e) => return UsbRawResult { success: false, message: e, output: String::new() },
         };
         let r = run_usb_tool(&exe, &[]);
-        let asic = r.output.contains("0x3070") || r.output.contains("30 70");
+        // El probe actual imprime "USB 5263:12400" / "el chip HABLA" en vez
+        // del antiguo "0x3070". Sin esto, usb_raw_status daba success=false
+        // con el chip vivo y el cazador abortaba antes de transmitir.
+        let asic = r.output.contains("0x3070") || r.output.contains("30 70")
+            || r.output.contains("USB 5263:12400") || r.output.contains("el chip HABLA")
+            || r.output.contains("Device abierto");
         UsbRawResult {
             success: r.success && asic,
             message: if r.success && asic {

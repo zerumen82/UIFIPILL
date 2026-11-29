@@ -101,3 +101,14 @@ tools/aircrack-ng-win/
 _tmp_attack_tab.txt
 
 tools/aircrack-win/
+# --- añadidos: no commitear artefactos/junk ---
+tools/
+.build/
+memory_backup.txt
+prev_index.html
+test64.html
+index.html.bak
+add.py
+*.cjs
+aiwl_*
+q003_*

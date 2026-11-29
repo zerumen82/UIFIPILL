@@ -16,10 +16,12 @@ mod dictionary;
 mod ia_memory;
 mod eapol_convert;
 mod assoc_pmkid;
+mod client_scan;
 mod process_util;
 mod wpa3;
 mod wsl;
 mod usb_raw;
+mod usb_raw_rx;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -87,6 +89,7 @@ pub fn run() {
             monitor_mode::restore_managed,
             monitor_mode::set_monitor_channel,
             monitor_mode::set_monitor_freq,
+            monitor_mode::verify_channel_rf,
             monitor_mode::monitor_status,
             // captura nativa Npcap (wpcap.dll, sin binarios externos)
             capture::native_capture,
@@ -102,6 +105,7 @@ pub fn run() {
             ia_memory::ia_memory_clear,
             eapol_convert::convert_ethernet_eapol,
             assoc_pmkid::convert_assoc_pmkid,
+            client_scan::detect_clients,
             // perfilador de objetivo (solo lectura)
             profiler::profile_target,
             // estrategia de crack (hashcat -m 22000, corre en Windows)
@@ -178,6 +182,7 @@ pub fn run() {
             usb_raw::usb_raw_scan,
             usb_raw::usb_raw_tx_preflight,
             usb_raw::usb_raw_assoc,
+            usb_raw_rx::usb_raw_rx,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

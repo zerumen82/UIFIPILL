@@ -9,7 +9,15 @@ fn bbp_write(h: &rusb::DeviceHandle<rusb::Context>, reg: u8, val: u8) {
 }
 
 fn main() {
-    let secs: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(10);
+    let mut secs: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(10);
+    // Formato nuevo (modo App): --out=<pcap-path>. El pcap es DLT 105
+    // (802.11 sin radiotap), para que convert_ethernet_eapol pueda parsear.
+    let mut out_path = String::new();
+    for a in std::env::args().skip(1) {
+        if let Some(p) = a.strip_prefix("--out=") { out_path = p.to_string(); }
+    }
+    if out_path.is_empty() { out_path = format!("rt73_raw_{}.pcap", std::process::id()); }
+    if secs > 300 { secs = 300; }
     let h = match open_rt73() {
         Ok(h) => h,
         Err(e) => { eprintln!("❌ RT73: {e:?}"); std::process::exit(1); }
@@ -30,19 +38,40 @@ fn main() {
     v &= !(1 << 16); // DISABLE_RX=0
     v |= 1 << 15; // AUTO_TX_SEQ
     let _ = h.write_control(common::REQ_OUT, common::USB_MULTI_WRITE, 0, 0x3040, &v.to_le_bytes(), common::REGISTER_TIMEOUT);
-    println!("✅ RX armado, escuchando {secs}s en EP 0x81…");
+    println!("✅ RX armado, escuchando {secs}s en EP 0x81 → {out_path}");
+    // Pcap global header (LE), linktype 105 = IEEE802_11.
+    let mut gh = [0u8; 24];
+    gh[0] = 0xd4; gh[1] = 0xc3; gh[2] = 0xb2; gh[3] = 0xa1; // little-endian
+    gh[4] = 2; gh[5] = 0; gh[6] = 4; gh[7] = 0;
+    gh[20] = 105; gh[21] = 0; gh[22] = 0; gh[23] = 0;
+    let f = std::fs::File::create(&out_path).expect("crear pcap");
+    use std::io::Write;
+    let mut w = std::io::BufWriter::new(f);
+    w.write_all(&gh).unwrap();
+    w.flush().unwrap();
     let mut urbs = 0usize;
     let mut bytes = 0usize;
     let mut buf = vec![0u8; 4096];
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     while std::time::Instant::now() < deadline {
         match h.read_bulk(0x81, &mut buf, std::time::Duration::from_millis(200)) {
-            Ok(n) if n > 0 => { urbs += 1; bytes += n; }
+            Ok(n) if n > 0 => {
+                urbs += 1; bytes += n;
+                // 16-byte pcap record header + frame (caplen == len).
+                let ts_sec = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0).to_le_bytes().to_vec();
+                let ts_usec = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_micros()).unwrap_or(0).to_le_bytes().to_vec();
+                let len_le = (n as u32).to_le_bytes();
+                let _ = w.write_all(&ts_sec); let _ = w.write_all(&ts_usec);
+                let _ = w.write_all(&len_le); let _ = w.write_all(&len_le);
+                let _ = w.write_all(&buf[..n]);
+                let _ = w.flush();
+            }
             Ok(_) => {}
             Err(rusb::Error::Timeout) => {}
             Err(e) => { eprintln!("⚠️ {e:?}"); std::thread::sleep(std::time::Duration::from_millis(50)); }
         }
     }
-    println!("URBs={urbs} bytes={bytes}");
+    let _ = w.flush();
+    println!("URBs={urbs} bytes={bytes} OUT={out_path}");
     if urbs == 0 { std::process::exit(2); }
 }

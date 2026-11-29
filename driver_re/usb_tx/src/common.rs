@@ -246,10 +246,18 @@ pub fn channel_from_rf(n: u8, r: u8, k: u8) -> Option<u8> {
 pub fn txwi_bytes(wifi_len: u16, ack: bool, packet_id: u32) -> [u8; 20] {
     let w0: u32 = (0u32 << 16)                      // MCS=0 → 1 Mbps CCK
         | (RATE_MODE_CCK << 30);                     // PHYMODE=CCK
+    // FIX 2026-11-28: rt2800.h define PACKETID como DOS campos:
+    //   bits28-29 = PACKETID_QUEUE (qid), bits30-31 = PACKETID_ENTRY.
+    // rt2800_write_tx_data() pone ENTRY = (entry_idx % 3) + 1 → SIEMPRE 1..3.
+    // Antes poníamos (packet_id & 0xf)<<28 con packet_id=1 → ENTRY=0 (inválido):
+    // el chip aceptaba el bulk, daba TXDONE, pero no transmitía al aire.
+    let qid = 1u32;                                  // AC_BE / EDCA
+    let entry = ((packet_id.max(1) - 1) % 3) + 1;    // 1..3, nunca 0
+    let pid = ((qid & 0x3) << 28) | ((entry & 0x3) << 30);
     let w1: u32 = (ack as u32)                       // ACK
         | (0u32 << 8)                                // WCID=0 (broadcast/MAC propio)
         | ((wifi_len as u32 & 0x0fff) << 16)         // MPDU_TOTAL_BYTE_COUNT
-        | ((packet_id & 0xf) << 28);                 // PACKETID ≠0 → TX_STA_FIFO
+        | pid;                                       // PACKETID_QUEUE + PACKETID_ENTRY
     let mut txwi = [0u8; 20];
     txwi[0..4].copy_from_slice(&w0.to_le_bytes());
     txwi[4..8].copy_from_slice(&w1.to_le_bytes());

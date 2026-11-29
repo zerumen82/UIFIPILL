@@ -417,13 +417,17 @@ fn build_hash_line(hs: &HandshakeState, ssid: Option<&str>) -> Option<String> {
     // Key frame: type(1)+key_info(2)+key_len(2)+replay(8)+nonce(32)+iv(16)+rsc(8)+id(8) = 77 → MIC en [77..93] del Key
     // full EAPOL = header(4) + Key → MIC en [4+77 .. 4+93]
     let mic_off = 4 + 77;
-    if eapol.len() >= mic_off + 16 {
-        for b in &mut eapol[mic_off..mic_off + 16] { *b = 0; }
-    } else {
+    if eapol.len() < mic_off + 16 {
         return None; // EAPOL demasiado corto: no es un M2 válido
     }
+    // BUG FIX 2026-11-27: hashcat 22000 exige el MIC REAL en el campo 3 y el
+    // MIC a CERO dentro del blob EAPOL. Antes se_zeroaba y se escribía el cero
+    // como MIC → ningún handshake generado por la app podía crackear (medido:
+    // 0/1 con PSK correcto; tras el fix 1/1 con .cracked real).
+    let mic = eapol[mic_off..mic_off + 16].to_vec();
+    for b in &mut eapol[mic_off..mic_off + 16] { *b = 0; }
 
-    let mic_hex = hex(&eapol[mic_off..mic_off + 16]); // cero a cero tras el wipe (hashcat recalcula)
+    let mic_hex = hex(&mic);
     // hashcat necesita el ESSID para derivar el PMK; si el caller lo conoce,
     // lo escribe en el campo 6 de la línea 22000.
     let essid_hex = ssid.map(|s| hex(s.as_bytes())).unwrap_or_default();
@@ -433,4 +437,43 @@ fn build_hash_line(hs: &HandshakeState, ssid: Option<&str>) -> Option<String> {
         "WPA*02*{}*{}*{}*{}*{}*{}*00",
         mic_hex, ap_mac, st_mac, essid_hex, hex(anonce), hex(&eapol)
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// El MIC del M2 debe ir en el campo 3 de la línea 22000 (no a ceros),
+    /// y el blob EAPOL debe llevarlo a ceros. Medido 2026-11-27: con el bug
+    /// hashcat daba 0/1 aunque la clave fuera correcta; con el fix 1/1.
+    #[test]
+    fn build_hash_line_keeps_real_mic_and_zeroes_eapol_mic() {
+        let mut eapol_m2 = vec![0u8; 121];
+        eapol_m2[..4].copy_from_slice(&[0x01, 0x03, 0x00, 0x75]);
+        eapol_m2[5] = 0x01;
+        eapol_m2[6] = 0x0a;
+        for (i, b) in eapol_m2[81..97].iter_mut().enumerate() { *b = 0xA0 + (i as u8); }
+        let hs = HandshakeState {
+            apmac: [0xd8, 0xa7, 0x56, 0x31, 0xbf, 0x14],
+            stmac: [0x00, 0x1d, 0x43, 0x10, 0x0e, 0x69],
+            anonce: Some([0x2e; 32]),
+            snonce: Some([0xd9; 32]),
+            eapol_m1: Some(vec![0u8; 121]),
+            eapol_m2: Some(eapol_m2),
+            eapol_m3: None,
+            eapol_m4: None,
+            keyver: 2,
+        };
+        let line = build_hash_line(&hs, Some("La Fory 3H")).expect("línea 22000");
+        let f: Vec<&str> = line.split('*').collect();
+        assert_eq!(f[0], "WPA");
+        assert_eq!(f[1], "02");
+        assert_eq!(f[2], hex(&(0xA0u8..0xB0u8).collect::<Vec<_>>()));
+        let blob = hex_to_bytes(f[7]);
+        assert_eq!(&blob[81..97], &[0u8; 16]);
+    }
+
+    fn hex_to_bytes(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
 }

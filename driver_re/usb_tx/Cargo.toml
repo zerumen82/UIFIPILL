@@ -4,6 +4,22 @@ version = "0.1.0"
 edition = "2021"
 
 [[bin]]
+name = "rt3070_minitx"
+path = "src/minitx.rs"
+
+[[bin]]
+name = "rt3070_txdiag"
+path = "src/txdiag.rs"
+
+[[bin]]
+name = "rt3070_selftx"
+path = "src/selftx.rs"
+
+[[bin]]
+name = "rt3070_beacon_probe"
+path = "src/beacon_probe.rs"
+
+[[bin]]
 name = "rt3070_probe"
 path = "src/probe.rs"
 
@@ -130,3 +146,15 @@ path = "src/rt73_eeprom.rs"
 name = "rt73_chan"
 path = "src/rt73_chan.rs"
 
+
+[[bin]]
+name = "rt3070_dumpregs"
+path = "src/dumpregs.rs"
+
+[[bin]]
+name = "rt3070_vendortx"
+path = "src/vendortx.rs"
+
+[[bin]]
+name = "rt3070_rawtx"
+path = "src/rawtx.rs"

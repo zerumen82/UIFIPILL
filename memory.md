@@ -3039,3 +3039,623 @@ src/app.js, src/js/ia.js, index.html, scripts/audit-wiring.cjs, package.json, sr
   si hits>0 se confirma canal y se ignora el dominante ruidoso; solo se aborta si hits===0 o
   dominante 1..14 distinto sin beacons objetivo.
 - Verificado: lint OK, vite OK, cargo test 55 passed, cargo build 0 warnings.
+
+### SESIÓN 2026-11-27 (cont. 4) — VEREDICTO MEDIDO DEL AIC8800D80 EN WINDOWS (monitor)
+Hardware: AIC8800D80 USB (`USB\VID_A69C&PID_8D83\20220103`, "AIC8800D80 USB WiFi", GUID
+`07368844-8570-4300-8D9E-EDDC5115FAEB`), dongle HOCO HI34. Shell sin admin; todo vía
+`Start-Process -Verb RunAs` con log a ruta absoluta. Scripts/logs en
+`C:\Users\INdaHouse\AppData\Local\Temp\opencode\aic8800\`.
+
+**Drivers probados (ambos WHQL, ninguno da RX en monitor):**
+- Original: `6.40.60.214` (10/08/2024), `oem410.inf`, `aicusbwifi.sys` 1.227.952 B.
+- Nuevo: **`14.46.40.668` (28/04/2026)**, `oem411.inf`, SYS 1.399.032 B, de
+  `isogaex/aic8800-memory-leak-fix` (BrosTrend WB2P). Catálogo y SYS firma **Valid** de
+  "Microsoft Windows Hardware Compatibility Publisher"; el INF del repo está modificado →
+  firma UnknownError → Windows le da rango `80FF0001` (**Superado**) y no lo engancha con
+  `pnputil /add-driver /install` ("el paquete está actualizado en el dispositivo" pero WMI
+  seguía mostrando el viejo). Fix: `pnputil /export-driver oem410.inf <backup>` +
+  `pnputil /delete-driver oem410.inf /uninstall` + `pnputil /scan-devices` → enganchado
+  `14.46.40.668`, estado PnP OK, WiFi reconectada en canal 100.
+  **Estado actual: el driver 2026 queda instalado y funcionando.** Rollback:
+  `pnputil /add-driver C:\Users\INdaHouse\AppData\Local\Temp\opencode\aic8800\backup_old_driver\aicusbwifi.inf /install`.
+
+**Mediciones (Npcap 1.82, wpcap.dll 1.10.5, DLT=127 en `\Device\NPF_WIFI_{GUID}`):**
+| Prueba | 6.40.60.214 | 14.46.40.668 |
+|---|---|---|
+| managed conectado a "La Fory 3H" ch100 | 47 tramas 802.11 / 12 s | 34 pkts / 8 s (30 data + **4 beacons**) |
+| monitor ch1 / 6 / 11 / 36 / 100 | 0 | 0 |
+| `mode monitor` | Success | Success |
+| `channel` 1..14 | acepta | acepta |
+| `channel` 36/100 en monitor | rechaza `0xc0010015` | rechaza `0xc0010015` |
+| `freq` 2437/5180/5955 | `0xc00000bb` | ídem |
+| `modu` ofdm/dsss/ht/vht | 0 tramas siempre | ídem |
+
+Extras descartados: ambos nombres de dispositivo (`NPF_WIFI_` y `Npcap\WIFI`), modo antes y
+después de abrir el handle (Npcap **no** lo resetea), `pcap_geterr` vacío / `timeouts=12` /
+`errores=0`, y `pktmon` a nivel NDIS (1773 líneas de otras tarjetas, **0 paquetes del AIC8800**
+en monitor). El chip entrega 802.11 real en managed → la cadena driver→Npcap→parser funciona;
+lo que falta es el data-plane de RX en modo monitor de `aicusbwifi.sys`.
+
+**Anomalía medida y perseguida (no era la solución):** en `prueba_aire.log` (16:32:11) el
+primer `channel 11` devolvió `0xc0232001` ("interfaz ocupada") y la captura dio
+**54 tramas (15 beacons + 39 probeResp)**. Hipótesis "llegan solo durante un escaneo" →
+descartada: `scan_test.log` lanzando `netsh wlan show networks` con handle abierto en
+monitor dio 0 en ch100, 0 viniendo de conectado. `hist.log` (65 s de monitor con histograma
+por segundo en ch100/11/6) dio **0 en todos los segundos**. Conclusión: evento aislado
+ligado a un escaneo en curso; no reproducible ni útil para EAPOL.
+
+**Correcciones/derives laterales:**
+- Npcap exige GUID en **MAYÚSCULAS** en `\Device\NPF_WIFI_{GUID}`; en minúsculas devuelve
+  `2150891563`.
+- Los scripts elevados con `$ch:` dentro de una cadena rompen el parser de PS 5.1
+  ("referencia de variable no válida"); usar `${ch}` y validar con
+  `[System.Management.Automation.Language.Parser]::ParseFile` antes de elevar.
+- El `VID_0000&PID_0002` transitorio durante la instalación del driver **no** es el HOCO HI34.
+- **`wsl -d kali-linux` está roto**: `Wsl/Service/CreateInstance/MountDisk/HCS/ERROR_PATH_NOT_FOUND`
+  (falta `ext4.vhdx`). RT73 y RT3070 están desenchufados (`pnputil /enum-devices /connected`).
+- Internet (peckishrine/aic8800_windows_drivers) confirma que hay 15 versiones de driver
+  AIC8800 para AX900; todas son binarios WHQL sin fuente. El parche Linux
+  (`ggorbi99-dev/aic8800-monitor-injection`) arregla **inyección** (bit 31 vs 30) y creación
+  del vif monitor; el RX en Linux **ya funciona sin parche** → no toca este fallo. Portar el
+  driver Linux a WinUSB exige 5 blobs de firmware + IPC `rwnx_msg` + equivalente a
+  mac80211/cfg80211 (meses).
+
+**Estado operativo actual (1.0.33, commit `d9b46e5`, pusheado; instalador NSIS generado):**
+- Verificación 1.0.33: `npm run lint` OK (82 invokes, 73 onclicks), `npx vite build` OK,
+  `cargo test --lib` 55 passed / 8 ignored, `cargo build --release` 0 warnings.
+- Sin cambios de código desde 1.0.33; esta sesión fue **solo diagnóstico HW + documentación**.
+- Pipeline EAPOL (P1–P5) aplicado: tail de captura, watcher concurrente, offsets PMKID,
+  `detect_clients`, `verify_channel_rf`. Cazador: bug de abort TX por canal corregido en 1.0.32.
+- Bloqueo abierto: **captura EAPOL/PMKID real en Windows**. Vías: (a) Kali live USB con
+  driver Linux (2.4/5 GHz, demostrado), (b) enchufar RT3070+RT73 para 2.4 GHz.
+
+### SESIÓN 2026-11-27 (cont. 5) — HITO: EAPOL REAL CAPTURADO EN WINDOWS MANAGED + CRACKEADO
+**Descubrimiento:** el modo monitor del AIC8800 está roto, pero el **modo managed sí entrega
+802.11 real**, incluido el 4-way handshake de la propia asociación. Con la captura abierta
+en `\Device\NPF_WIFI_{GUID}` y un `netsh wlan disconnect` + `connect` disparado desde el
+mismo proceso: **451 tramas / 4 EAPOL** en 25 s (`managed_eapol.log`, `managed_pcap.log`).
+Los 4 mensajes: ki `0x008a` (M1, ANonce), `0x010a` (M2, SNonce+MIC), `0x13ca` (M3),
+`0x030a` (M4); replay counters 0,0,1,1 → par M1+M2 válido.
+
+**Verificación criptográfica y E2E (no teoría):**
+- `verify_handshake.py` deriva PMK=PBKDF2-HMAC-SHA1(PSK,SSID,4096), PTK por PRF con
+  ANonce/SNonce y MACs ordenados, y calcula HMAC-SHA1(KCK, M2 con MIC=0):
+  **MIC calculado `ed2193ba…` == MIC capturado → VALIDO**. Con PSK erróneo NO coincide.
+- `managed_eapol.pcap` real (linktype 105, 103.612 B) + `managed_handshake.22000` →
+  hashcat 7.1.2 `-m 22000`: **Recovered 1/1 (100%)**, `final.cracked` con la clave real.
+  Primero falló 0/1: causa fueron bugs del script de conversión (ver abajo), no del HW.
+
+**BUG GRAVE ENCONTRADO Y ARREGLADO EN EL REPO (`src-tauri/src/pcap_convert.rs`):**
+`build_hash_line()` zeroaba el MIC del M2 y **escribía ese cero como campo MIC** de la
+línea 22000. hashcat exige MIC real en el campo 3 y MIC=0 dentro del blob EAPOL →
+**ningún handshake generado por la app era crackeable**. Fix: guardar el MIC antes del
+wipe y escribirlo en el campo 3. Test nuevo `build_hash_line_keeps_real_mic_and_zeroes_eapol_mic`.
+Verificado: `npm run lint` OK (82 invokes/73 onclicks), `npx vite build` OK,
+`cargo test --lib` **56 passed / 0 failed / 8 ignored**, `cargo build --release` **0 warnings**.
+Cambio sin commitear ni subir versión (pendiente de petición explícita).
+
+**Derives de medición:**
+- En Npcap/x64, `pcap_pkthdr` tiene `caplen` en offset **8** (no 16). Las sondas anteriores
+  leían 16 → valor basura `1871901760` → AccessViolation al hacer `Marshal.Copy`. Corregido.
+- Global header pcap: versión son 2 bytes + 2 bytes (no dos u32); si no, la cabecera mide
+  28 B y el linktype se lee mal.
+- El "botón" que señaló el usuario (círculo cerca de la salida USB) **no existe como tal**
+  en el HOCO HI34: ficha oficial y 8 fotos oficiales descargadas muestran solo el **LED**
+  en ese punto y la bisagra giratoria de las antenas. Tras pulsarlo: mismo `VID_A69C&PID_8D83`,
+  0 eventos WPS en `Microsoft-Windows-WLAN-AutoConfig/Operational` y monitor sigue a 0
+  en ch11/1/6 (`prueba_aire.log`). No es un interruptor de monitor.
+
+**Estado:** la antena funciona como WiFi normal y permite producir material EAPOL
+crackeable de la red a la que está conectada; NO funciona en monitor (RX del driver).
+Para captar una red ajena (5 GHz) sigue haciendo falta Kali live USB o las radios RT.
+
+### SESIÓN 2026-11-27 (cont. 6) — CASOS PARECIDOS EN INTERNET + ÚLTIMO TEST rfmon
+El usuario pidió contrastar con casos reales. Encontrados y leídos:
+
+- **Npcap issue #439** ("I could not capture any packets ... in Monitor Mode"): el usuario
+  activa monitor con WlanHelper (Success), Wireshark en monitor da **0 tramas**, en managed
+  captura. El mantenedor hsluoyz: *"Right now I can't think of other reasons than the
+  wireless adapter itself ... poor support for monitor mode/Npcap"*; otro usuario:
+  *"I think the problem in the Intel driver"*. Caso idéntico al nuestro.
+- **Wiki oficial Npcap/WiFi adapters (SecWiki)**: columnas separadas **"Monitor mode"** y
+  **"Capture works"**, con entradas `Alfa AC1200 (RTL8812AU): Monitor=Yes, Capture=No`.
+  Documenta oficialmente que declarar monitor **no implica** capturar. Aviso: la interfaz
+  "Native 802.11 WLAN" está **deprecada en Windows 10**. El AIC8800 no aparece en la lista.
+- **Npcap issues #120 y #133**: mismo síntoma (managed OK / monitor 0), cerrados por
+  dmiller-nmap con *"fixed in Npcap 1.30"*. Nuestra versión es **1.82** → no es ese bug.
+- **Npcap issue #741 (2024)**: proponía `pcap_create()` + `pcap_set_rfmon(1)` **antes** de
+  `pcap_activate()` en vez de WlanHelper (y device name sin `rpcap://`). Vía NO probada antes.
+
+**Test #741 ejecutado (`rfmon_compare.log`, elevado):**
+`pcap_create` OK, `pcap_can_set_rfmon=1`, `pcap_set_rfmon(1)` devuelve 0 (**éxito** en
+libpcap), `pcap_activate=0`, DLT=127. Resultado en 15 s:
+| modo | TOTAL | beacons | BSSID distintos |
+|---|---|---|---|
+| rfmon=0 (control) | 48 | 13 | **1** |
+| rfmon=1 | 42 | 9 | **1** |
+
+Único BSSID: `d8:a7:56:31:bf:14` (nuestra AP), mientras `netsh wlan show networks` ve
+**13 APs en ch100**. Conclusión: `pcap_set_rfmon` se aplica pero el driver **sigue sin
+entregar el aire**; descartada también esta vía. El veredicto de la cont. 4 queda intacto:
+** RX de monitor no implementado en `aicusbwifi.sys`**, no es Npcap ni la versión, y no
+ hay botón/método en Windows que lo active. La única vía para redes ajenas sigue siendo Linux.
+
+### SESIÓN 2026-11-27 (cont. 9) — ¡FUNCIONA! DRIVER COMFAST 6.40.60.18 DA MONITOR RX
+El usuario insistía ("no puedo creer que se asigne y no coja nada. puede ser problema nuestro...
+revisa opciones"), eligió OPCIÓN 2 (otro driver). Probados sin éxito (raw vs Inno interno):
+Fenvi AX900BT54 (6.40.60.312, no incluye VID_A69C&PID_8D83), Tenda U11Pro (inside installer,
+VID propio), Cudy WU900 Comfast (inside installer), LB-AX900 (inside installer), EM-AX900S
+(inside installer), CF-941AX (inside installer). Herramienta **innoextract 1.9** descargada.
+
+**EXITO con Comfast CF-941AX `aic8800d80_windows_driver_2024_0606_comfast`**, extraído con
+innoextract: `app\win10_x64\aicusbwifi.Inf`, **DriverVer 03/30/2024 6.40.60.18**, incluye
+`USB\VID_A69C&PID_8D83`. `pnputil /delete-driver` oem411 + `/add-driver /install` + `/scan-devices`.
+**CUIDADO: cambiar el driver CAMBIA el GUID del adaptador** (`07368844...` → **`9247DCA0-5204-4272-B101-B470C63EF22B`**)
+y puede no crear `\Device\NPF_WIFI_...`; además hay que usar `\Device\NPF_{GUID}` con **llaves**.
+Otro bug propio corregido: `\DEVICE\...` vs `\Device\...`, y falta de `{}` en el GUID.
+Rollback: paquete `oem411` respaldado en `…\bak_oem411.inf\` (`backup_current_driver`), o restaurar
+`backup_old_driver\aicusbwifi.inf`, o `pnputil /add-driver` del paquete BrosTrend.
+
+**Medido (prueba mínima, sonda libpcap, mismo proceso, `\Device\NPF_WIFI_{GUID}` DLT=127):**
+| modo | TOTAL | detalle |
+|---|---|---|
+| managed + disconnected | 0 | `NPF_WIFI`; `NPF` DLT1 también 0 |
+| monitor + ch11 | **14** | `maxcaplen=512`, radiotap 15, primer frame `a8 80` + `ff:ff:ff:ff:ff:ff`, `err=[]` |
+| monitor + ch11 (20 s) | **6** | `mgmt=6 beacons=4 BSSID=4`, sin `data`, `err=[]` |
+
+`set monitor` Success; `set ch11` **dice `0xc0232001` "interfaz ocupada"** pero luego `Success`;
+canal leído **11**; `freq` sigue `0xc00000bb`. `netsh wlan show drivers` → monitor admitido Sí.
+**Captura volumétrica baja** (4 beacons/20 s, sin datos EAPOL todavía) pero el data-plane de RX
+en monitor **SÍ funciona** con este driver. Pendiente verificar EAPOL en monitor y estabilidad.
+
+### SESIÓN 2026-11-27 (cont. 10) — MEDIDA EAPOL/PMKID EN MONITOR + ESTABILIDAD (resultado honesto)
+`eapol_monitor.ps1` (30 s monitor ch11, GUID 9247DCA0..., `\Device\NPF_WIFI_{GUID}`, sonda
+libpcap con caplen@8 + radiotap 15 + LLC SNAP `aaaa03000000888e`, busca PMKID KDE `dd 14 00 0f ac 16`).
+`set ch11` → `0xc0232001`+Success, canal leído 11.
+Ejecuciones consecutivas idénticas (mismo HW/elevado):
+1. **TOTAL=0** (porSegundo todo 0, `err=[]`).
+2. **TOTAL=12** (probeResp=8 + beacons=2; `porSegundo[10,0,...0,2]`; BSSID `44d454bcdef7`, `0633ed6383fe`).
+**EAPOL=0 PMKID_KDE=0** en todas. (Antes, con captura 20 s o 8 s: 14 → 6 → 0 → 12.)
+**Conclusión:** el data-plane de RX en monitor **funciona con este driver pero es INESTABLE e
+intermitente** (misma invocación da 0, 12, 14...); volumen bajo; no se ha capturado **EAPOL/PMKID
+real en monitor** todavía. La vía managed+reconnect (cont. 5, EAPOL→22000→hashcat 1/1) sigue
+siendo la **única medida end-to-end con `.cracked`**. El driver Comfast queda instalado
+(`oem410.inf`, `6.40.60.18`); rollback a `oem411`/BrosTrend documentado.
+
+### SESIÓN 2026-11-27 (cont. 8) — PRUEBA MÍNIMA LIMPIA + LECCIONES DE NUESTRO PROPIO CÓDIGO
+
+### SESIÓN 2026-11-27 (cont. 7) — ÚLTIMOS INTENTOS ANTES DE DAR EL VEREDICTO FINAL
+Usuario: "activa monitor y haz pruebas hasta que funcione". Ejecutados:
+
+- **`WlanHelper modus`**: resulta ser "get all modulations supported" (`dsss, hrdsss, erp,
+  ofdm, ht, vht`), **no** un setter de modo. Descartado como interruptor oculto.
+- **USBPcap 1.5.4.0** (`\.\USBPcap1`, AIC8800 en puerto 6→1): captura en monitor ch11
+  (`usbmon.pcap`, 18 s, 512 URBs, tamaños 27/31/35 B) y **control en managed**
+  (`usbmanaged.pcap`, 12 s, 1308 URBs, tamaños 27/31 B). Ninguno contiene datos bulk
+  → USBPcap no ve la ruta de datos de este chip con el driver vendor cargado; medición
+  **inconcluyente**, ni confirma ni falsa el RX a nivel USB.
+- **`freq <valor pequeño>`**: el help de WlanHelper 1.82 muestra el ejemplo `freq 2`,
+  así que se probaron 1,2,3,4,5 en monitor. **Todos rechazados** con `0xc00000bb`
+  (`freq_test.log`). Tampoco hay aquí un camino alternativo al `channel`.
+- Estado final: WiFi **desconectada** (decisión del usuario), modo `managed`, radio activa.
+
+### SESIÓN 2026-11-27 (cont. 8) — PRUEBA MÍNIMA LIMPIA + LECCIONES DE NUESTRO PROPIO CÓDIGO
+El usuario sospechaba de nuestra medición ("puede ser problema nuestro"). Correcto, y
+esto salió de re-examinar nuestra propia sonda (no del driver):
+
+- **BUG propio**: `caplen` de `pcap_pkthdr` en Npcap/x64 está en offset **8**, no 16.
+- **BUG propio**: ruta de dispositivo case-sensitive; `\DEVICE\NPF_WIFI_...` FALLA,
+  `\Device\NPF_WIFI_...` funciona. GUID en mayúsculas.
+- **`pcap_findalldevs` no lista `NPF_WIFI`**: lista `\Device\NPF_{GUID}`; pero
+  `\Device\NPF_WIFI_{GUID}` abre con **DLT=127**, mientras `\Device\NPF_{GUID}` abre DLT=1.
+- **Radiotap**: en `NPF_WIFI`, frames vienen con **radiotap 15 bytes** delante
+  (`00 00 0f 00 2a 00 00 00 ...`), no 802.11 puro.
+- **`WlanHelper modus`** no es setter (ver cont. 7); `freq` rechaza valores pequeños y MHz.
+
+Prueba mínima reproducible (`definitive.ps1`, sin lógica propia de conteo; sonda
+`pcap_next_ex` + `pcap_datalink` + `pcap_geterr` + `pcap_findalldevs`, caplen correcto,
+mismas capturas en el mismo proceso elevado, `definitive.log`):
+
+| modo | device | DLT | TOTAL (8 s) | err |
+|---|---|---|---|---|
+| managed | NPF_WIFI | 127 | **26** (maxcaplen 562, radiotap) | [] |
+| managed | NPF | 1 | 0 | [] |
+| monitor + ch11 | NPF_WIFI | 127 | **0** | [] |
+| monitor + ch11 | NPF | 1 | **0** | [] |
+
+modo WlanHelper leído **monitor**, canal **11**. Lista Npcap idéntica en ambos modos.
+**Conclusión tras eliminar todos los bugs propios:** en monitor el chip no entrega tramas
+de otras redes en Windows con este driver. Sigue pendiente verificación independiente con
+Wireshark (no instalado en esta máquina).
+
+### SESIÓN 2026-11-27 (cont. 7) — ÚLTIMOS INTENTOS ANTES DE DAR EL VEREDICTO FINAL
+con este hardware: 2 drivers WHQL, `mode`/`modes`/`channel`/`freq`/`modu`/`modus`,
+WlanHelper vs `pcap_set_rfmon`, conectado/desconectado, ambos nombres Npcap, NDIS/pktmon,
+USBPcap y revisión de 4 issues de Npcap + wiki oficial. El chip **no entrega tramas del
+aire en monitor en Windows**. No existe parche conocido ni botón; seguir intentando lo
+mismo es perder tiempo. Vías reales: Kali live USB (demostrada en Linux, 2.4/5 GHz) o
+RT3070+RT73 en 2.4 GHz. Para capturar la red propia, la vía managed ya está probada
+(EAPOL → `.22000` → hashcat 1/1, cont. 5).
+
+### SESIÓN 2026-11-27 (cont. 11) — ¿MÁS DRIVERS / MODIFICAR aicusbwifi.sys / MÁS POTENCIA?
+- **Más drivers:** ninguna otra fuente con **código**. peckishrine tiene ~30 paquetes (61 entradas)
+  pero binarios; ninguno garantiza monitor. AIC8800 `aicusbwifi.sys` es closed source. El único
+  con código es el driver **Linux** `aic8800d80`/`aic8800-wifi` (no es nativo Windows). Más
+  binarios Windows: Microsoft Update Catalog, oemdrivers `19.36.34.421`/`6.40.60.10`, station-drivers
+  `6.40.60.10`, AICSemi. Ninguno documenta monitor RX.
+- **Modificar el .sys:** testsigning **Yes**, HVCI **OFF**, firma WHQL válida se rompe al editar;
+  sin fuente ni símbolos no se sabe qué patchear; no hay parche público Windows. RE profunda = meses.
+- **Novedad medida:** el `aicusbwifi.sys` instalado (Comfast 6.40.60.18, 1.217.656 B) **está construido
+  sobre la pila `rwnx` open-source** (strings `rwnx_cfg80211_channel_switch`, `aic: SetRFPowerState`...).
+  Expone OIDs NDIS (windot11.h): `OID_DOT11_CURRENT_TX_POWER_LEVEL` (+45=0x0d01032d),
+  `OID_DOT11_SUPPORTED_POWER_LEVELS`(+44=0x0d01032c), `OID_DOT11_CURRENT_TX_ANTENNA`(+41),
+  `OID_DOT11_CURRENT_RX_ANTENNA`(+43), `OID_DOT11_SUPPORTED_TX/RX_ANTENNA`(+62/+63),
+  `OID_DOT11_CURRENT_PACKET_FILTER`(+9, RAW_DATA/RAW_MGMT/PROMISCUOUS_*),
+  `OID_DOT11_CURRENT_OPERATION_MODE`(+8, `DOT11_OPERATION_MODE_NETWORK_MONITOR=0x80000000`, struct 8B),
+  `OID_DOT11_OPERATION_MODE_CAPABILITY`(+7); firmware `txgain_table`, `rxgain_table_24g_20m`, `agc`,
+  `txgain_cfg_addr`, `SetRFPowerState`, `PowerSaveMode`. Base `OID_DOT11_NDIS_START=0x0d010300`.
+- **"Más potencia":** no es un botón; TX power ya está al máximo del firmware y la región; la
+  inestabilidad de monitor NO es potencia. Posible vía técnica: `PacketRequest` OID_DOT11_CURRENT_*,
+  pero `Packet.dll` `PacketOpenAdapter` devuelve NULL (falta `SetDllDirectory(%SystemRoot%\System32\Npcap)`
+  o nombre correcto); no verificado. `pcap_open_live` sí funciona.
+
+### SESIÓN 2026-11-28 — RT73 + RT3070 WinUSB crudo: probe/init OK, RX 0, TX parcial
+Usuario cambió antenas: ya NO hay interfaz WiFi NDIS (`netsh wlan` vacío). Hay **RT73 Raw USB
+(WinUSB)** `USB\VID_148F&PID_2573\6&141493C2&0&3` y **RT3070 Raw USB (WinUSB)** `USB\VID_148F&PID_3070\1.0`.
+- `rt73_probe` ✅ (abre, interfaz 0, EP 0x81/0x01 512, MULTI_READs válidos).
+- `rt3070_probe` ✅ (High, EP0x81 IN + 0x01..0x06 OUT, GET_STATUS OK, **AUTORUN=0**,
+  **MAC_SYS_CTRL=0x00000003 "chip HABLA"**, PBF_SYS_CTRL=0x2080, USB_DMA_CFG=0, BCN_TIME_CFG=0x640).
+- `rt73_init`: con `rt73.bin` en CWD escribe 2048B @0x0800 y **envía kick FIRMWARE(8)**, BBP0=0x16;
+  sin `rt73.bin` → "saltando firmware", BBP0=0x00. En ambos casos `rt73_rx` 10s → **URBs=0 bytes=0**
+  (`rt73_raw_*.pcap` 24 B vacío). Ojo: ese kick lo hace `rt73_init`, no el prohibido `FIRMWARE(8)` de RT3070.
+- `rt3070_init`: **sin kick**, MCU vivo, transporte BBP directo, init_registers, radio ON,
+  BBP/RFCSR init, **MAC enable TX+RX**, canal 11 + PA. `rt3070_sniff` → **0 frames**,
+  `CRC/PHY(0x1700)=0`, `CCA/PLCP(0x1704)=0`, `dup/ovf=0`, `read_bulk: Io`.
+- `rt3070_scan` 20s canales 1-13 → **0 redes**.
+- `rt3070_diag`: MULTI_READ 0x1000=`01 02 70 30`, 0x0004=`08 04 02 00`; SINGLE_READ OK;
+  MULTI_WRITE OK; **SINGLE_WRITE timeout**; DEVICE_MODE AUTORUN OUT/IN OK tras re-autoload.
+- `rt3070_tx`: `Beacon UIFIPILL-TX-TEST chan=11 len=63`, 88B a EP 0x01, `[0]/[1] escrito`,
+  `[2..4] Timeout`, **2/100 frames**, sin `TXDONE success=true`, tardó ~106 s. RT73 escuchó solo
+  10 s (terminó antes): **sin correlación temporal**, RX 0.
+- PnP disable→15s→enable + re-scan **no**恢复 RX. Power-cycle FÍSICO 15 s ejecutado por el usuario:
+  mismos resultados.STOP según regla: no reintentar igual, no más FIRMWARE(8).
+- **Conclusión:** es el **mismo bloqueo histórico E0-11/E0-12** (RX sordo RT3070/RT73 bajo WinUSB)
+  documentado en cont. 1-4, no un regreso nuevo. `probe` y `init` hablan; RX/TX de datos no.
+  El cambio de antenas no lo resuelve: son 802.11n 2.4 GHz y no son NIC WiFi NDIS.
+
+### SESIÓN 2026-11-28 (cont. 2) — RT73 restore NDIS: monitor SÍ funciona; RT3070 assoc TX Timeout
+- Usuario enchufó RT73 + RT3070. Quité `oem409.inf` (rt73_winusb) e instalé
+  `D:\PROJECTS\UIFIPILL\driver_re\netr7364.inf` (+.sys) → **RT73 pasó a NDIS**: `Wi-Fi 7`,
+  GUID `75aef42d-a583-4155-8faf-210b70a32e47`. RT3070 quedó en WinUSB (`PID_3070`).
+- `netsh wlan show drivers Wi-Fi 7` dice monitor **No**, pero **`WlanHelper modes` =
+  `master, managed, monitor`**, y `mode monitor` → Success.
+- **RX REAL RT73 medido (`target_capture.ps1`, GUID 75aef..., pcap_create, `\Device\NPF_WIFI_{GUID}`):**
+  - ch4: `TOTAL=386 beacons=220 BSSID=6` → **`48:22:54:88:29:d6` (TP-Link_29D6) x71**, `cac9a33198ea` x60, `f0921ccf1934` x60.
+  - ch1: `TOTAL=708 beacons=248 BSSID=16` → **`d8:a7:56:31:bf:13` (La Fory 3H 2.4G) x68**.
+  - **EAPOL=0, PMKID_KDE=0** (solo beacons).
+- **Ataque PMKID sin conectar** (`pmkid_attack.ps1`): RT73 monitor ch1 + `rt3070_assoc "La Fory 3H" d8:a7:56:31:bf:13 1`
+  lanzado desde el otro radio. RT73 capturó **830 tramas**, pero **EAPOL=0/PMKID=0**.
+  Salida del TX: `Auth Request 30 bytes → bulk EP0x01 ERR: Timeout`; `Assoc Request 80 bytes → ERR: Timeout`;
+  **`Fallo al enviar Assoc Request`**.
+- **Conclusión:** el RX del objetivo ya funciona (RT73/NDIS/Npcap). El bloqueo restante es **TX bulk OUT de RT3070 en WinUSB** (timeouts confirmados antes en `rt3070_tx`: 2/100). Sin Assoc/Auth no hay M1 con PMKID. Siguiente paso distinto: usar RT73 en WinUSB para TX (`rt73_tx`) y RT3070 en NDIS monitor para RX, o arreglar el pipe OUT.
+
+### SESIÓN 2026-11-28 (cont. 3) — intento PMKID con RT73 monitor + RT3070 assoc
+- Se invirtieron roles y falló (RT3070 ProblemCode 56 con netr28ux). **Restaurado estado bueno**:
+  RT73 NDIS `netr7364` (`Wi-Fi 7`), RT3070 WinUSB OK.
+- `rt3070_init` (sin kick) antes del assoc → **`rt3070_assoc` TX funciona**:
+  `Auth Request 30 bytes`, `Assoc Request 80 bytes`, **`TXDONE`**. Antes daba `bulk EP0x01 Timeout`.
+- **Bug de código corregido**: `driver_re/usb_tx/src/rt3070_assoc.rs` escribía la MAC propia
+  (`sta`) en `MAC_BSSID_DW0/DW1` en vez del BSSID del AP. Fix + `cargo build --release --bin
+  rt3070_assoc` (0 warnings).
+- Aun así, RT73 monitor ch1 capturó 588 tramas con **EAPOL=0 / PMKID_KDE=0** (varias corridas:
+  717, 588). TXDONE real pero el AP no devuelve M1 capturable, o el filtro monitor no indica
+  el unicast. **No se ha conseguido PMKID**.
+- Conclusión: RX monitor y TX crudo funcionan por separado; falta que el AP responda al Assoc
+  con M1/PMKID. No repetir igual; revisar contenido del RSN IE / canal real / STA MAC.
+
+### SESIÓN 2026-11-28 (cont. 4) — auto-hunt sin GUI (15 ciclos) y resultado
+Se sustituyó la ventana WinForms por parada mediante fichero `autohunt\STOP.txt` (PID elevado
+oculto). Auto-hunt = `rt3070_init` + RT73 monitor ch1 + bucle 20 deauth broadcast / 20 s captura.
+Ejecutado **15 ciclos** antes de STOP: `TOTAL` 395..677 por ciclo, **EAPOL=0 PMKID=0 en todos**
+(`autohunt\cycle_1..15.pcap`). Parada limpia: proceso terminado, RT73 `managed`, WiFi desconectada.
+Conclusión: deauth TXDONE parcial (2/20 por ráfaga en pruebas previas) pero **ningún cliente
+reassoció con material capturable** en 15 ciclos. No se consiguió contraseña de red ajena.
+
+### SESIÓN 2026-11-28 (cont. 5) — el deauth NO salió al aire (medido en pcap)
+Aunque `rt3070_deauth` imprime `[0] deauth enviado`, `[1] deauth enviado` y `2/20 frames
+escritos al chip`, **no hay ninguna línea `[status] TXDONE success=true`**. Y el pcap de RT73
+en monitor (`deauth_attack.pcap`, 661 tramas; y `autohunt\cycle_1/9/15.pcap`) tiene
+**0 frames deauth (subtipo 12, SA=AP)**.
+Conclusión: `write_bulk` acepta 2 paquetes pero el chip **no los transmite**; el resto dan
+`ERR Timeout`. Por eso no hay reassociación ni EAPOL en 15 ciclos. No es que no intentáramos
+deautenticar: el TX no llega al aire. Siguiente distinto: esperar TX_STA_FIFO/TXDONE real
+en el tool o reinicializar/reintentar bulk OUT, no repetir la misma ráfaga.
+
+### SESIÓN 2026-11-28 (cont. 6) — por qué el deauth no sale: firmware/BBP, NO el frame
+Comparando con `rt2800usb.c` de Linux: `TXINFO_W0_USB_DMA_TX_PKT_LEN = roundup(skb->len,4)
+- TXINFO_DESC_SIZE` y `get_tx_data_len()` añade 4 B de end-pad. Nuestro `deauth.rs` ponía
+`4+20+frame` (4 de más) y sin end-pad. **Corregido + recompilado**, pero el resultado no cambió:
+sigue `2/20` escritos, **sin TXDONE** y **0 frames deauth en el pcap**.
+Diagnóstico real con `rt2870.bin` en CWD (`driver_re\usb_tx`):
+- `rt3070_fwverify`: `[write] firmware 64/64 chunks`, pero **readback 0x0800 = 0 en 64/64**;
+  MAC 0x1008 sí pega (`0xa5a55a5a`). Escritura de firmware a RAM **no persiste**.
+- `rt3070_bootdiag`: **⚠️ ENVÍA `DEVICE_MODE FIRMWARE(8)` en su paso [4]** (no volver a ejecutar
+  sin power-cycle), BOOT_SIGNAL consumido, luego **BBP mudo** (bbp0=0x00 en 100 intentos),
+  `MAC_STATUS_CFG=0`.
+Conclusión: el frame deauth está bien construido; el chip **no transmite** porque el firmware
+RAM no está cargado/BBP mudo. Sin eso no hay TXDONE ni deauth real, por mucho auto-hunt que se haga.
+**STOP. Power-cycle físico 15 s antes de cualquier prueba.** No repetir `bootdiag`/FIRMWARE(8).
+
+### SESIÓN 2026-11-28 (cont. 7) — VERSIÓN 1.0.34 + INSTALADOR
+A petición del usuario: versión subida de 1.0.33 → **1.0.34** en `package.json`,
+`package-lock.json` (2 entradas top-level; NO tocar `aws4fetch 1.0.24`),
+`src-tauri/Cargo.toml`, `Cargo.lock` y `tauri.conf.json`.
+Verificación: `npm run lint` OK (82 invokes/73 onclicks), `npx vite build` OK,
+`cargo test --lib` **56 passed / 0 failed / 8 ignored**, `cargo build --release` 0 warnings,
+`npx tauri build --bundles nsis` OK.
+Instalador: `src-tauri\target\release\bundle\nsis\UIFIPILL_1.0.34_x64-setup.exe`
+(30.816.608 B, SHA256 `3EF5AB259F7CD662D1537D6F2C80E038E93675EEF85AFCCA0B3BED936A94CC9B`).
+Contenido verificado: `uifipill.exe` 21.359.616 B como binario principal (regla `default-run`
+intacta) + utilidades `rt3070_*` en `_up_\driver_re\usb_tx\target\release\`.
+Incluye el fix del MIC en `pcap_convert.rs` y los fixes de BSSID/TXINFO en
+`rt3070_assoc.rs` / `rt3070_deauth.rs`. **Sin commit/push** (no pedido).
+
+### SESIÓN 2026-11-28 (cont. 8) — 1.0.35: fix "Detener" en simple_attack + instalador
+Logs reales de la app mostraron: deauth **sí sale al aire** (`TXDONE: 3 confirmaciones` en 4
+pasadas) pero `Sin EAPOL en 60s` (0 clientes de la red objetivo), y al pulsar Detener 5 veces
+`No se encontró ataque activo con ID 'simple_attack'`.
+**Causa:** `simple_attack`/`ia_attack` son orquestadores JS; sus pasos no se registran en
+`running_attacks`, y `cancelCurrentAttack` sólo ponía `_autoStop`, no `_simpleStop`.
+**Fix en `src/app.js`:** si el ID es orquestador, marcar `_simpleStop=true` + `_autoStop=true`
+y NO llamar `cancel_attack` con un ID inexistente. Verificado lint OK, vite OK, 56 tests,
+`tauri build --bundles nsis` OK.
+**Versión 1.0.35** en package.json/lock/Cargo.toml/Cargo.lock/tauri.conf.
+Instalador `UIFIPILL_1.0.35_x64-setup.exe` (30.816.910 B, SHA256
+`D349EE595A83D91F3B3AE06F34A7527A927A4A1460FE8E3A14D888B43050C9E8`).
+Desinstalado 1.0.34 (`uninstall.exe /S`), instalado 1.0.35 (`/S`, exit 0); registro 1.0.35,
+`uifipill.exe` FileVersion 1.0.35. **Los 6 `.pcap` de captura se conservaron.** Sin commit/push.
+
+### SESIÓN 2026-11-28 (cont. 9) — deauth dirigido: TXDONE 20/20 pero 0 frames en el aire
+`rt3070_chan_preflight 1` → `{"ok":true,"requested":1,"actual":1}` (canal real correcto).
+Deauth dirigido a `1e:6d:a4:4c:d1:42` (MAC que hace PROBE-REQ con SSID La Fory 3H):
+**20/20 frames escritos, 20 líneas `TXDONE success=true mcs=0 phymode=1`**, canal 1.
+Pero RT73 monitor (30 s, 1013 tramas) capturó **0 frames deauth (subtipo 12)** y **0 EAPOL**.
+Distribución del pcap: mgmt 8=314,5=35,11=37,13=7,4=9; ctrl 11/12/9/13; data 0/4/12.
+Conclusión: el feedback TX_STA_FIFO confirma DMA/TX interno, **no prueba salida al aire**; los
+frames no aparecen en el monitor aunque el canal coincide. Bloqueo de inyección Windows
+(idéntico al histórico E0-20 "DEAUTH frames en pcap: 0"). No repetir; hace falta otra vía de TX.
+
+### SESIÓN 2026-11-28 (cont. 11) — investigación: por qué el TX no sale al aire (buses reales)
+Investigación en código Linux (rt2800usb.c / rt2800lib.c / rt2800.h) y en internet:
+- **LWF (mt7921-windows-wifi-monitor-mode-research)**: demostrado que un filter driver NO puede
+  añadir monitor; el miniport cerrado rechaza el OID con `0xC0010017`. No aplicable aquí.
+- **NT Kernel Windows Packet Filter**: framework comercial de inyección raw NDIS desde userspace.
+- **hcxdumptool**: Linux-only, sin port Windows nativo.
+- **Bugs REALES corregidos en nuestro TX USB crudo**:
+  1. `TXINFO_W0_USB_DMA_TX_PKT_LEN = roundup(skb,4) - 4` (sin TXINFO) + 4 B end-pad — corregido.
+  2. `TXWI_W1_PACKETID`: rt2800.h define `PACKETID_QUEUE` bits28-29 y `PACKETID_ENTRY` bits30-31;
+     Linux pone ENTRY=`(entry_idx%3)+1` (1..3, nunca 0). Nuestro `txwi_bytes` ponía ENTRY=0 —
+     corregido; cambió el feedback a `TXDONE raw=0x4000002b`.
+  3. MAC_ADDR del chip = BSSID del AP (SA del frame de deauth) — corregido.
+- **Resultado tras TODOS los fixes**: `TXDONE success=true`, pero RT73 monitor (1421 tramas)
+  sigue con **0 frames deauth y 0 EAPOL**. Canal verificado (`preflight actual=1`),
+  tercer receptor (AIC8800) sordo en monitor, PMKID en beacons 0/567.
+- **Conclusión**: el descriptor ya es correcto según Linux y el chip reporta TX, pero la ruta
+  WinUSB userspace de esta RT3070 no produce frames verificables en el aire en Windows.
+  Únicas vías WINDOWS NATIVA restantes: framework NDIS de inyección (NT Kernel, comercial) o
+  un adaptador con driver monitor/ininyección conocido. No repetir pruebas del mismo TX.
+
+### SESIÓN 2026-11-28 (cont. 12) —框架 NDIS gratis para inyección (investigación)
+- **WinpkFilter (NT Kernel)**: licencia **Non-Commercial / Personal / Academic = $0 Free forever**
+  (NDIS 6.x completo, driver firmado, SDK C/C++/.NET/**Rust**). Las licencias de pago son solo
+  para redistribución comercial ($3.000) o código fuente ($9.000). SDK open-source MIT en
+  `github.com/wiresock/ndisapi` (crate Rust `ndisapi`), pero el **driver se descarga aparte**.
+  ⚠️ El producto se describe como *"raw Ethernet frame"* — **no está confirmado** que pueda
+  inyectar frames de gestión 802.11 en un edge Native 802.11 (monitor). Candidato gratis a probar.
+- **WinDivert**: gratis/LGPL pero opera en **WFP/capa IP**, no 802.11 → no sirve para deauth.
+- **NDIS LWF (WDK)**: gratis y compilable aquí (WDK/VS presente), pero el estudio mt7921
+  demostró que un filtro **no puede añadir monitor** a un miniport cerrado. No aporta aquí.
+- **Npcap**: gratis, pero inyección 802.11 monitor rota (issue #85, err 31) medido.
+- **Acrylic WiFi**: driver NDIS propio + sniffer gratuito, sin API pública de inyección.
+Conclusión: la única opción NDIS **gratis** con API de inyección es WinpkFilter (uso no comercial);
+hay que verificar en HW si acepta inyectar management frames 802.11 en el RT73 monitor.
+
+### SESIÓN 2026-11-28 (cont. 13) — frameworks NDIS gratis: medidos y descartados
+1) **WinpkFilter 3.6.2 (licencia Non-Commercial $0)**: MSI firmado instalado (`ndisrd` Running,
+   LWF en todas las tarjetas), SDK `ndisapi` 0.7 compilado. `listadapters` mostró la RT73
+   (`Wi-Fi 7`) como **Medium 0 = 802.3 emulado**, TAMBIÉN con `mode monitor`. No puede inyectar
+   management frames 802.11 → desinstalado (`msiexec /x`, exit 0, servicio ido).
+2) **Npcap `pcap_inject`** sobre `\Device\NPF_WIFI_{RT73 GUID}` con monitor ch1:
+   `dlt=127`, `[0]=-1 err=[send error: PacketSendPacket failed ... (31)]` — el histórico
+   Npcap issue #85, confirmado otra vez.
+Conclusión: todas las vías de inyección 802.11 Windows nativo GRATUITAS medidas fallan:
+WinUSB crudo (TXDONE sin aire), WinpkFilter (solo 802.3), Npcap (err31). LWF tampoco añade
+monitor (estudio mt7921). Queda solo hardware con driver monitor+inyección conocido o Linux.
+
+### SESIÓN 2026-11-28 (cont. 14) — firmware RAM cargado (autorizado) y resultado
+Con autorización explícita del usuario se ejecutó `rt3070_linuxfull 1 rt2870.bin`
+(port completo de rt2800usb Linux 6.6 ya presente en el repo):
+- `firmware 64/64 chunks` escritos en 0x0800, `kick FIRMWARE(8): enviado`.
+- El tool esperó re-enumeración y falló (`exit=2`), **pero el chip NO murió**: sigue
+  `OK` en PnP, visible en usbipd, con `MAC_SYS_CTRL=0x42`, `BCN_TIME_CFG=0x201ee507`,
+  y BBP directo ahora da Timeout (típico de firmware corriendo).
+- Tras `rt3070_init` y deauth broadcast (20 frames, TXDONE success=true), RT73 monitor
+  capturó **882 tramas, 0 deauth frames, 0 EAPOL**.
+Conclusión: **el firmware RAM no era la causa**. El TX crudo ya hace firmware + descriptor
+correcto + PACKETID válido y aun así no sale al aire. Portar esto a un driver WDK
+generaría los mismos bytes en el mismo bus USB; no hay base medida para esperar otro resultado.
+
+### SESIÓN 2026-11-29 - DRIVER WDM ESCRITO, COMPILADO, FIRMADO Y MEDIDO (veredicto)
+El usuario pidió escribir el driver WDK "porque no confío en que me digas la verdad". Hecho:
+
+**Toolchain**: el WDK standalone 10.0.28000 falla (exit 1000, exige VS 2026; solo hay
+VS 2022 BuildTools). Solución: paquete NuGet `Microsoft.Windows.WDK.x64 10.0.26100.6584`
+(headers/libs KM) + MSVC 14.29 + `Inf2Cat` de ese paquete. El paquete NuGet **no trae
+libs KMDF** (`WdfDriverEntry.lib`), así que el driver es **WDM puro**, no KMDF.
+
+**Driver** (`driver_re/wdk/rt3070raw/rt3070raw.c`, ~430 líneas):
+- `USB\VID_148F&PID_3070`, AddDevice + START_DEVICE con `GetDescriptor` (VID/PID),
+  `USBD_CreateConfigurationRequestEx` y búsqueda de pipes EP 0x01 OUT / 0x81 IN.
+- 4 IOCTLs: `VENDOR` (URB_FUNCTION_VENDOR_DEVICE), `BULK_OUT`, `BULK_IN`, `GET_INFO`.
+  Todos los URBs llevan timeout con `IoCancelIrp`.
+- `\\Device\rt3070raw` + `\DosDevices\rt3070raw` (la interfaz PnP propia falló en este
+  equipo; se hizo opcional y no bloquea `Started`).
+- Compila/liga 0 errores, firmado con `labtest.pfx` (testsigning), catálogo Inf2Cat.
+  **Nota Inf2Cat**: rechaza DriverVer en el futuro **en UTC** (11/29 a las 00:04 local =
+  11/28 UTC). Y el DriverVer debe ser **más nuevo** que `rt3070_winusb.inf` (10/01/2026)
+  o SetupAPI marca el paquete "Superado". Además hace falta `SourceDisksFiles` +
+  `CopyFiles`, o el `.sys` no entra en el DriverStore.
+
+**Herramientas sin cambiar una línea de protocolo**: `driver_re/wdk/rusb_shim` implementa
+la API rusb 0.9 sobre los IOCTLs; `driver_re/wdk/wdk_tx/Cargo.toml` compila los bins de
+`usb_tx` (probe/init/deauth/linuxfull/scan/sniff/assoc) contra el shim con
+`[patch.crates-io]`. Verificado: `wdk_info` → `bulk_out=1 bulk_in=1 vid=148f pid=3070`;
+`rt3070_probe` → MULTI_READ real (`MAC_SYS_CTRL=0x0000000c`).
+
+**INSTALACIÓN**: no se puede sobrescribir `System32\drivers\rt3070raw.sys` mientras la
+imagen está cargada (acceso denegado incluso elevado). Reiniciar no bastó porque el archivo
+seguía viejo. Solución: paquetes nuevos con otro nombre de fichero/servicio
+(`rt3070raw2/3/4`) y DriverVer creciente. Activo al final: **rt3070raw4** (oem416),
+servicio Running, device OK, `\\.\rt3070raw` operativo.
+
+**MEDICIÓN DECISIVA (2026-11-29 00:35)**:
+- `rt3070_linuxfull 1 rt2870.bin` por el driver kernel → `firmware 64/64`, kick
+  FIRMWARE(8), re-enum; el tool no lo detectó pero el chip volvió y **está vivo**.
+- `rt3070_init 1` por el driver kernel → ✅ reset, MCU vivo, BBP directo,
+  init_registers, BOOT_SIGNAL consumido, BBP 17 regs, RFCSR 19 regs, MAC TX+RX,
+  canal 1 + PA. **Radio correctamente inicializado, no es un falso TX**.
+- `rt3070_deauth d8:a7:56:31:bf:13 1 16 broadcast 7 80` → 16/16 escritos, TXDONE
+  success=true.
+- RT73 (`0975864a-...`) en **monitor ch1**, captura Npcap elevada:
+  **TOTAL=819, beacons=195, DEAUTH=0, EAPOL=0** (pcap real 129248 B en
+  `%TEMP%\opencode\wdk\wdk_deauth_final.pcap`).
+- Medición anterior con BBP mudo: TOTAL=915, beacons=188, DEAUTH=0.
+
+**VEREDICTO**: escribir el driver WDM no cambió el resultado. Con los mismos bytes, el
+mismo bus y una radio correctamente inicializada, el MAC sigue reportando TXDONE pero
+**la antena no emite la trama deauth**. La causa no es la pila WinUSB/libusb de usuario.
+Siguiente vía con base medida: instrumentar el TX a nivel de registro/FIFO del chip
+(TX_STA_FIFO vs. DMA real) o usar otro hardware con driver monitor+TX probado; no repetir
+la misma medición con otro transporte. Restore a WinUSB: `driver_re/wdk/rt3070raw/restore_winusb.ps1`
+(o borrar los paquetes rt3070raw2/3/4). Código y logs sin commitear.
+
+### SESIÓN 2026-11-29 (cont. 2) - el fallo es TX GLOBAL, no el frame de deauth
+Nueva medición para acotar: el tool `rt3070_tx` (beacons `TXTEST`, que en 2026-09-25
+SÍ se vieron al aire desde otra tarjeta) ahora también falla:
+- `rt3070_init 1` ✅ (radio ON, canal 1 + PA), `rt3070_tx TXTESTPROBE 1 30` →
+  **3/30 escritos, luego `ERR Timeout`**; RT73 monitor ch1: 863 tramas, 288 beacons
+  de otros APs, **0 beacons `TXTESTPROBE`**.
+- Sonda comparativa nueva `driver_re/usb_tx/src/beacon_probe.rs` (drena TX_STA_FIFO
+  tras cada frame para eliminar backpressure), dos formatos de descriptor:
+  - `old` (formato histórico de `tx.rs`, PKT_LEN incluye TXINFO): `ok=4/20 TXDONE=0`
+  - `new` (formato de `deauth.rs`, PKT_LEN sin TXINFO + end-pad): `ok=0/20 TXDONE=0`
+  - Captura RT73 ch1: 645 tramas, 196 beacons, **0 frames con SA/BSSID
+    `de:ad:be:ef:13:37`** (verificado con `driver_re/wdk/parse_pcap.py`; el único
+    SSID raro era un AP real con SSID de 18 bytes nulos, no nuestro).
+- **TXDONE=0**: el MAC ni siquiera reportó completado. En mediciones anteriores
+  (`pid_fix.log`) sí reportaba `TXDONE success=true`, así que el estado del chip
+  ha cambiado (degradado).
+- Control contra el vendor: `vendor.pcap` (USBPcap) muestra
+  `TX_PIN_CFG (0x1328)=0x0302` + `0x132a=0x0005` = **0x00050302**, exactamente el
+  mismo valor que escribe nuestro `enable_tx_pa`. No es el PA.
+- Registros actuales: `MAC_SYS_CTRL=0x0c` (TX+RX enable OK),
+  `USB_DMA_CFG=0x81c12d80` (el firmware re-activa AGG_EN bit31 aunque escribamos
+  0x00c12d80 antes de cada TX).
+
+**Conclusión acotada**: no es el transporte (WDM = WinUSB), no es el formato del
+descriptor, no es el frame de deauth, no es el PA. Es un **fallo global de TX del
+chip**: acepta URBs en EP 0x01 pero no genera tramas ni completciones TX_STA_FIFO.
+Según la regla dura de AGENTS.md para chip degradado, hace falta **power-cycle
+físico (15 s)** antes de volver a medir. Sin eso, repetir software no aporta.
+Estado al cerrar: RT3070 en PnP `OK`, servicio `WinUSB`, herramientas raw siguen
+abriendo el dispositivo. Código nuevo: `beacon_probe.rs`, `wdk_capture.ps1`,
+`parse_pcap.py` (sin commitear).
+
+### SESIÓN 2026-11-29 (cont. 3) - POWER-CYCLE FÍSICO HECHO, VEREDICTO FINAL
+El usuario desenchufó la RT3070 15 s y la reconectó. Medición limpia:
+1. Tras reconectar: PnP `OK`, `AUTORUN=0`, `MAC_SYS_CTRL=0x0c`, sin firmware.
+2. `rt3070_linuxfull 1 rt2870.bin` (autorizado): `firmware 64/64`, kick
+   `FIRMWARE(8)`, el tool no detectó la re-enum pero el chip volvió con valores
+   frescos de vendor (`MAC_SYS_CTRL=0x42`, `BCN_TIME_CFG=0x201ee507`).
+3. `rt3070_init 1` ✅ completo (MCU vivo, BOOT_SIGNAL, BBP, RFCSR, canal 1 + PA).
+4. `rt3070_beacon_probe TXPOSTPOWER 1 20 old` → **20/20 escritos, TXDONE=20**
+   (antes del power-cycle era 4/20 y TXDONE=0): el power-cycle SÍ restauró el
+   procesado TX del MAC.
+5. `rt3070_deauth ... 16` → 16/16, TXDONE success=true.
+6. RT73 monitor ch1, 34 s: **TOTAL=1061, beacons=257, DEAUTH=0, EAPOL=0**;
+   **0 beacons `TXPOSTPOWER`**. `parse_pcap.py`: 2 frames deauth en el pcap,
+   ambos de otros APs (SA `44:d4:54:bc:de:f6`), ninguno nuestro.
+7. Control addicional: `rt3070_beacon_probe TXSCANPROBE 1 240 old` → **240/240
+   TXDONE=240**, mientras 4 escaneos managed consecutivos en `Wi-Fi 7` (RT73) y
+   `Wi-Fi 6` (AIC8800) **no ven `TXSCANPROBE` en ningún canal**.
+
+**VEREDICTO FINAL (medido, no inferido)**: con chip recién alimentado, firmware
+fresco, init correcto, TXDONE real (240/240) y ambos transportes (WinUSB y WDM),
+el MAC acepta y reporta cada frame pero **no hay emisión RF en ningún canal**.
+Descartados: transporte, formato de descriptor,frame, PA (`TX_PIN_CFG` idéntico
+al vendor), canal (scan managed multifrecuencia), estado degradado (power-cycle
+hecho). No queda vía de software: procede **cambiar de hardware** (otra tarjeta
+con monitor+inyección probada) o aceptar el flujo ya demostrado: EAPOL real por
+AIC8800 en managed + reconnect + `.22000` crackeable, sin deauth por RF propio.
+Sin commit. Estado: RT3070 `OK` con firmware cargado, RT73 restaurada a managed.
+
+### SESIÓN 2026-11-29 (cont. 4) - CORRECCIÓN: veredicto anterior demasiado seguro
+El usuario cuestionó (con razón) que diera por cerrado un "no emite RF" apoyado
+en un solo receptor. Revisiones hechas después:
+1. **Descriptor comparado con Linux 6.6 real** (`rt2800usb.c` + `rt2800lib.c`):
+   `TXINFO_W0_WIV=!encrypt_iv`, `QSEL=2`, `PKT_LEN=roundup(skb,4)-4`, end-pad 4,
+   TXWI PACKETID_ENTRY=1..3, PHYMODE=CCK, IV/EIV=0 → **nuestro formato `new`
+   coincide con el driver Linux**. Formato `old` es el histórico de septiembre.
+2. Tras power-cycle: `new` → **30/30 escritos, TXDONE=30**, RT73 monitor ch1
+   `TOTAL=995, beacons=260, DEAUTH=0, EAPOL=0`, 0 beacons con SA propio.
+3. **Prueba de loopback con un solo handle** (`src/selftx.rs`, TX+RX en el mismo
+   `DeviceHandle`, evitando el `Access` de dos handles): 120/120 TXDONE,
+   `RX_URBS=0, RX_FRAMES=0, OWN_SSID=0`. **INCONCLUSA**: el RX de la RT3070
+   está sordo, no demuestra nada sobre el TX.
+4. Comprobación de RX aislada (`rt3070_init 1` + `rt3070_sniff 12s`):
+   `CRC/PHY=0x00000000`, `CCA/PLCP=0x00000000`, `dup/ovf=0x00000000`, 0 URBs.
+   **El chip está sordo en RX también**, con firmware cargado por nosotros.
+
+**CORRECCIÓN HONESTA**: retiro el "veredicto final: no hay emisión RF". Lo que
+sí está medido es: (a) el MAC reporta TXDONE real, (b) el monitor RT73 no ve
+nuestros frames, (c) la RX de la propia RT3070 está sorda tras nuestro firmware
+RAM. No tengo un receptor fiable independiente para decidir (b), así que **no puedo
+afirmar que no transmita**. Tampoco puedo afirmar que sí. Para zanjarlo hace
+falta: (1) dejar reposar el chip / power-cycle, (2) verificar PRIMERO que RX
+da frames (contadores >0 y URBs >0) antes de cualquier TX, y (3) solo entonces
+repetir deauth con el monitor RT73. No más kicks FIRMWARE(8) encadenados.
+Código nuevo: `selftx.rs`, `beacon_probe.rs` (sin commitear).
+
+## Sesión 2026-11-29 — TX al aire RESTAURADO en RT3070+WinUSB + EAPOL→22000→hashcat (sin Linux)
+
+**Raíz del bloqueo TX** (medida con captura USBPcap del vendor 
+etr28ux, dev 30 + lecturas de registro):
+1. TX_STA_CNT=0 y TX_STA_FIFO=0x4000002a (VALID=1, TX_SUCCESS=0); TX_BUSY (bit31 USB_DMA_CFG) pegado; DMA acepta 2 URBs y luego ERR Timeout. No es formato: NO poner PACKETID_ENTRY=0, NO poner PKT_LEN=4+TXWI+frame (Linux rt2800usb lo pone =TXWI+frame+pad sin TXINFO), SI poner 4B end-pad. (Corrección 2026-11-28 ya en deauth.rs.)
+2. **Causa real = estado del chip tras rebind**, no el descriptor. En estado vendor el 
+etr28ux NO escribe MAC/RF por control: solo SINGLE_WRITE 16-bit a  x308c/0x308e/0x3090/0x3092 (mailbox MCU 8051). El firmware es dueño del MAC/DMA. Tras rebind a WinUSB  x308c=0x6c150203 (vendor:  x00001100).
+3. **La receta que SÍ pone frames en el aire** (medido: TXDONE success=true raw=0x4000002b mcs=0 phymode=1, dMPDU +=1, **beacons SSID propio UIFIPILL-VTX** y **deauth FC=0xC0** vistos por sniffer RT73 ch1):
+   - vendor 
+etr28ux carga firmware → rebind WinUSB (switch_winusb4.ps1) → t3070_init 1 (init completo BBP/RF/MAC).
+   - 	une: config_channel_rt3070(ch) + nable_tx_pa, y **RFCSR1=0xf1** (bit0 RF_BLOCK_EN=1 + bit1 PLL_PD=0; tras rebind venía  xf0, bloque RF apagado).
+   - esetdma: pulso USB_DMA_CFG bit19 TX_CLEAR | bit16 PHY_CLEAR con bit31 bajo → escribir ** x00e01418** (TX_BULK_EN|RX_BULK_EN|AGG_EN; NO USB_DMA_CFG_VALUE=0x00c12d80), MAC_SYS_CTRL=0x0c.
+   - **Comandos MCU antes de cada TX**:  x308c=0x111c, x308e=1;  x308c=0x3e04, x308e=1;  x308c=0x111c, x308e=1 (vía eg_write16, SINGLE_WRITE 16-bit sin data stage).
+   - descriptor Linux TXINFO(PKT_LEN=TXWI+frame+pad,WIV=1,QSEL=2)+TXWI+frame+pad4+endpad4, EP 0x01. drain_tx_status por frame.
+   - tras cada TX el vendor lee  x3070.
+   - **No ejecutar init_radio después de armar el DMA**; no escribir WPDMA_GLO_CFG (PCI, no efecto en USB); no aplicar TX_CLEAR en bucle sin re-escribir  x00e01418.
+4. WPDMA_GLO_CFG 0x0208 es PCI-only: lee 0 siempre. USB_DMA_CFG_TX_BUSY bit31 puede re-aserirse aun transmitiendo. Contadores TX_STA_CNT* se resetean tras MAC reset; TX_STA_FIFO popped  x4000002b (VALID+TX_SUCCESS) es la señal fiable. RX BBP por MCU muerto tras rebind → usar bp_transport=direct.
+5. **Firmware**: kick FIRMWARE(8) NO usado (mata chip 5/5); el vendor 
+etr28ux carga RAM y sobrevive rebind; MCU_CURRENT gate. Con firmware vendor TX_PWR_CFG_* reales ( xbbbb7777...→ tras init  xaaaa6666...), TX_PIN_CFG=0x50f0f, canal 1 RFCSR2/3/6, RFCSR23=0x09.
+   - El 
+etr28ux del vendor **SÍ transmite** (probe requests en el aire, 
+etsh conecta con clave dummy). Npcap #85 sigue cerrando inyección por Npcap, pero **nuestra inyección raw funciona**.
+   - USBPcap captura por hub: **filtrar por dev** (el RT3070 era dev 30; había otras radios RT73/RTL en el mismo hub!). El vendor habla por control + bulk,  xAA/888e SNAP para EAPOL.
+6. **Cadena EAPOL→crack nativa Windows medida** (sin Linux, sin hcx*, sin Linux live):
+   - sniffer monitor RT73 ch1 (wdk_capture.ps1) → EAPOL=28.
+   - cliente propio Wi-Fi 5 RTL8188 en **WPA2 dummy key** contra AP WPA2 propio La Fory 3H d8:a7:56:31:bf:13 ch1 → **M1+M2** (keyinfo 0x008a/0x010a; replay creciente; ANONCE AP estable; SNONCE cliente) aunque la auth falla.
+   - **deauth broadcast** inyectado sobre el BSSID con t3070_deauth (nuestro TX) para forzar reintentos.
+   - conversión .22000 WPA*02*MIC*MAC_AP*MAC_STA*ESSID_HEX*ANONCE*EAPOL*msgpair, **EAPOL con MIC a ceros**, recortado a 4+eapol_len, **M1 emparejado con M2 por replay**, SA/DA=addr2/addr1.
+   - hashcat.exe -m 22000 file.22000 -a 0 wordlist (NO --backend-ignore-opencl, correr en 	ools/, OpenCL disponible) → **Recovered; clave dummy12345** (441e9db…87*4c6120466f7279203348:dummy12345). (Sin hcxpcapngtool.)
+   - **PMKID**: también pcap_convert.rs nativo (56 tests) — ver sesión 2026-11-27 (MIC fix). No probado PMKID en esta sesión.
+7. Ficheros nuevos: driver_re/usb_tx/src/{vendortx,minitx,rawtx,txdiag,dumpregs}.rs, driver_re/wdk/{capture_vendor_tx.ps1,parse_usb_out.py,usbseq.py,eapol_to_22000.py}. deauth.rs parchado (esetdma+RFCSR1=0xf1+MAC_SYS_CTRL+cmds MCU+ x00e01418). Fix warnings t73_rx.rs. **0 warnings cargo build --release.** Sin commitear. Chip restaurado a 
+etr28ux.
+8. Objetivo final: **M1+M2/PMKID real + crackable en Windows nativo**, verificado con hashcat. No se repiten medidas negativas; no se usó Linux.
