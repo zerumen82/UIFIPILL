@@ -3687,3 +3687,35 @@ Lo único no ejecutado en vivo es **la interacción de UI** (clics en Modo IA co
 iaAttack→unToolLoop ya refactorizado). Eso **no es hardware**: el backend
 Ollama está verificado (lab_ollama_tools_real ... ok, tool_calls reales) y el
 exe arranca (MainWindowTitle='UIFIPILL'). No se inventa ese resultado.
+
+## 2026-11-30 - Fix del cazador: roles RT73/RT3070 + Preparar TX (WinUSB)
+Causa raiz de los logs del usuario (cazador al seleccionar red): el flujo elegia
+el PRIMER adaptador monitor_capable y con RT3070 presente en netsh era el RT3070
+(netr28ux). Ese mismo chip NO puede transmitir por USB crudo mientras esta en
+netr28ux -> deauth abortaba con "RT3070 no accesible por WinUSB" y el cazador
+fallaba CADA ciclo.
+
+- **Roles medidos** (`window.uifipillPickRoles`): monitor/captura = RT73 si
+  existe (radio libre); TX = RT3070 por WinUSB. Presente en netsh = aun en
+  netr28ux (`txManaged`); ausente = WinUSB. `dual` = hay 2 radios distintas.
+  Aplicado en: hunterCycle, huntAllNetworks, iaDeauthBurst, iaAttack (ctx/anexos),
+  simpleAttack/autoAttack (natGuid), PMF gate, iaPmkidProbe, restoreRadioAfterAttack,
+  recoverScanIfMonitor.
+- **Nuevo comando `usb_raw_prepare`** + `driver_re/usb_tx/winusb_prepare.ps1`
+  (auto-elevado, UAC): netr28ux -> WinUSB con DiInstallDriverW + FORCE + rescan,
+  SIN tocar alimentacion ni kick FIRMWARE(8). Reversible con `usb_raw_restore`.
+  Recurso NSIS: ps1 + rt3070_winusb.inf + .cat. Exito REAL = `usb_raw_status`
+  posterior (poll); nunca se simula.
+- **Auto-preparacion** (config `ia.autoPrepareTx=true`, `prepareTimeoutSecs=30`):
+  `iaDeauthBurst` detecta `TX_NOT_WINUSB` + 2 radios, llama `iaPrepareTx` UNA vez
+  por sesion y re-verifica; si el UAC no se acepta, el cazador se detiene con
+  "prepara TX (WinUSB)" en vez de fallar en bucle cada 15 s. Boton explicito
+  "Preparar TX (WinUSB)" en la UI.
+- **Preflight de canal**: ya NO compara el canal del monitor por OID (readback
+  cacheado: pedir CH11 y leer Some(1) hacia abortar el TX). El canal real del
+  monitor se verifica por beacons del objetivo (`verify_channel_rf`); el TX solo
+  exige que el RT3070 quede en el canal pedido.
+- Verificado: lint + audit-wiring OK (84 invokes / 74 onclicks) + node -c +
+  vite + test-ia 11 PASS + cargo build --release 0 warnings + cargo test
+  57 passed / 0 failed / 9 ignored + PS1 parser OK. NO se afirma E2E RF nuevo:
+  el rebind real requiere aceptar el UAC en la maquina.

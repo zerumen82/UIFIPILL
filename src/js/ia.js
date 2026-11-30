@@ -21,7 +21,7 @@ window.resetIaPanel = function () {
 // ni pasar parámetros peligrosos al hardware.
 window._iaMode = false;
 window._iaCancel = false;
-window.IA_CONFIG = window.IA_CONFIG || { maxSteps: 12, ollamaTimeoutMs: 125000, ollamaChatTimeoutMs: 60000, deauthCount: 8, deauthReason: 7, deauthDelayMs: 100, targetedDeauthCount: 5, durationSeconds: 60, captureSeconds: 15, usbRxSeconds: 15, usbRxMaxSeconds: 120, detectClientsSeconds: 12, pmkidChannel: 11, triggerSeconds: 15, generateLimit: 400, reasonDefault: 7, confirm: false, restoreOnExit: true };
+window.IA_CONFIG = window.IA_CONFIG || { maxSteps: 12, ollamaTimeoutMs: 125000, ollamaChatTimeoutMs: 60000, deauthCount: 8, deauthReason: 7, deauthDelayMs: 100, targetedDeauthCount: 5, durationSeconds: 60, captureSeconds: 15, usbRxSeconds: 15, usbRxMaxSeconds: 120, detectClientsSeconds: 12, pmkidChannel: 11, triggerSeconds: 15, generateLimit: 400, reasonDefault: 7, confirm: false, restoreOnExit: true, autoPrepareTx: true, prepareTimeoutSecs: 30 };
 window._iaConsoleTools = false;
 window.iaConfirm = function (msg) {
   window._attackAwaitingConfirm = false; // nunca hay modal esperando

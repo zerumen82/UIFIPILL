@@ -104,7 +104,7 @@ pub async fn usb_raw_status() -> UsbRawResult {
             message: if r.success && asic {
                 "RT3070 vivo por USB crudo (WinUSB) — TX posible".into()
             } else if r.output.contains("No se pudo abrir") {
-                "Chip no accesible: ¿netr28ux reclamado? Rebindea a WinUSB (run_zadig.cmd) y re-enchufa".into()
+                "Chip no accesible: sigue en netr28ux. Pulsa «Preparar TX (WinUSB)» (UAC)".into()
             } else {
                 r.message.clone()
             },
@@ -377,6 +377,74 @@ pub async fn usb_raw_restore() -> UsbRawResult {
             message: format!(
                 "Elevación lanzada (UAC) → {script_s}. Acepta el prompt: la antena \
                  debe volver a ser WiFi; la app lo verifica con detect_adapters."
+            ),
+            output: format!("$ powershell -Command {cmd}\n"),
+        },
+        Err(e) => UsbRawResult {
+            success: false,
+            message: format!("❌ No se pudo lanzar la elevación: {e}"),
+            output: String::new(),
+        },
+    }
+}
+
+/// Prepara el RT3070 para TX raw (netr28ux → WinUSB) lanzando
+/// `winusb_prepare.ps1` auto-elevado (UAC). NO toca la alimentación ni hace
+/// kick FIRMWARE(8): solo cambia el binding de driver (reversible con
+/// `usb_raw_restore`). Éxito REAL = `usb_raw_status` posterior; el frontend lo
+/// verifica en polling (nunca se simula aquí).
+#[command]
+pub async fn usb_raw_prepare() -> UsbRawResult {
+    let dir = match usb_tx_dir() {
+        Some(d) => d,
+        None => {
+            return UsbRawResult {
+                success: false,
+                message: "❌ Binarios usb_tx no encontrados: no hay dónde buscar winusb_prepare.ps1".into(),
+                output: String::new(),
+            }
+        }
+    };
+    let mut cands: Vec<std::path::PathBuf> = vec![
+        dir.join("winusb_prepare.ps1"),
+        dir.join("..").join("driver_re").join("usb_tx").join("winusb_prepare.ps1"),
+    ];
+    if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
+        if let Some(ws) = std::path::Path::new(&manifest).parent() {
+            cands.push(ws.join("driver_re").join("usb_tx").join("winusb_prepare.ps1"));
+        }
+    }
+    let script = match cands.into_iter().find(|p| p.exists()) {
+        Some(p) => p,
+        None => {
+            return UsbRawResult {
+                success: false,
+                message: format!(
+                    "❌ winusb_prepare.ps1 no está en {} — prepara TX manualmente con \
+                     switch_winusb4.ps1 (admin).",
+                    dir.display()
+                ),
+                output: String::new(),
+            }
+        }
+    };
+    let script_s = script.to_string_lossy().replace('\'', "''");
+    // RunAs: el script comprueba IsInRole y no vuelve a elevar (un solo UAC).
+    let cmd = format!(
+        "Start-Process -FilePath powershell.exe -ArgumentList \
+         '-NoProfile','-ExecutionPolicy','Bypass','-File','{}' -Verb RunAs",
+        script_s
+    );
+    let spawn = crate::process_util::hidden_command("powershell.exe")
+        .args(["-NoProfile", "-Command", &cmd])
+        .spawn();
+    match spawn {
+        Ok(_) => UsbRawResult {
+            success: true,
+            message: format!(
+                "Elevación lanzada (UAC) → {script_s}. Acepta el prompt: el RT3070 debe \
+                 quedar en WinUSB; la app lo verifica con usb_raw_status. Log: \
+                 C:\\Users\\Public\\uifipill_winusb_prepare.log"
             ),
             output: format!("$ powershell -Command {cmd}\n"),
         },

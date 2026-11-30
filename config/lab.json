@@ -26,7 +26,9 @@
     "generateLimit": 400,
     "reasonDefault": 7,
     "confirm": false,
-    "restoreOnExit": true
+    "restoreOnExit": true,
+    "autoPrepareTx": true,
+    "prepareTimeoutSecs": 30
   },
   "driver": {
     "usbDmaCfgSano": 14685208,

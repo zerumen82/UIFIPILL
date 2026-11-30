@@ -55,3 +55,10 @@ config/lab.json es la fuente única de constantes de laboratorio. Backend Tauri
 (lab_config, comando get_lab_config), frontend (IA_CONFIG) y driver RT3070
 (test driver_consts_match_lab_json) la consumen/verifican. iaAttack delega la
 ejecución del plan en window.runToolLoop con hooks (P0-b full).
+
+## Roles de radio y preparacion TX (2026-11-30)
+Regla medida: el monitor/captura Npcap va a la radio libre (RT73) y el TX raw al
+RT3070 por WinUSB; nunca el mismo chip para ambos. Si el RT3070 aparece en
+`detect_adapters` esta en netr28ux y no puede transmitir: `usb_raw_prepare`
+(`winusb_prepare.ps1`, UAC) lo rebindea sin cortar alimentacion ni kick
+FIRMWARE(8). El exito se verifica con `usb_raw_status`, no se simula.

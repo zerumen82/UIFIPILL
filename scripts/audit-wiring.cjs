@@ -222,6 +222,19 @@ if (!/capture_packets/.test(toolsBlock) || !/restore_managed/.test(toolsBlock)) 
   console.error('REGRESSION: faltan herramientas del pipeline en ollama_tools (E0-18).'); bad++;
 }
 
+// Fix 2026-11-30 (cazador): el monitor/captura debe usar la radio libre (RT73)
+// y el TX el RT3070 por WinUSB. Nunca el mismo chip para monitor + TX.
+if (!/window\.uifipillPickRoles\s*=/.test(appSrc)) {
+  console.error('REGRESSION: falta uifipillPickRoles — el cazador volvería a usar el RT3070 como monitor (deauth imposible).'); bad++;
+}
+if (!/const roles = window\.uifipillPickRoles/.test(appSrc) || !/roles\.monitor/.test(appSrc)) {
+  console.error('REGRESSION: el cazador/IA no seleccionan la radio de monitor por rol (RT73) — regresión al fallo de tus logs.'); bad++;
+}
+if (!/usb_raw_prepare/.test(lib) || !/usb_raw_prepare/.test(usbRawSrc) ||
+    !tauriConf?.bundle?.resources?.some(r => /winusb_prepare\.ps1/.test(r))) {
+  console.error('REGRESSION: falta «Preparar TX (WinUSB)» (comando + script + recurso NSIS).'); bad++;
+}
+
 // ── E0-19: Consola con tool-calling real ────────────────────────────────────
 if (!/t\.tool_calls/.test(iaSrc) || !/window\.iaConsoleAsk\s*=\s*async function/.test(iaSrc)) {
   console.error('REGRESSION: la Consola vuelve a ignorar tool_calls (caerá en chat y el modelo se negará).'); bad++;
