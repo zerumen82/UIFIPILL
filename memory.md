@@ -4444,3 +4444,27 @@ Windows.
   rebind reversible + restauración verificados. `success` requiere `assoc>0||auth>0`.
 - Pendiente: packaging NSIS real (no recompilado) + commit (no pedido). E0-32
   implementada; verificacion §1 (lint/vite/cargo 0 warnings/58+15 tests) PASS.
+## 2026-12-02 (cont. 28) - version 1.0.48 + README publico + NSIS + commit + push
+
+- Peticion: subir numero de version, commit+push, README profesional visual para
+  repo publico, generar instalador.
+- Version 1.0.47 -> **1.0.48** en package.json, package-lock.json (2x),
+  src-tauri/tauri.conf.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock.
+- **README.md** reescrito (publico/profesional, lab-only, visual: badges + Mermaid
+  flowchart + diagrama de secuencia PMKID/crack + tablas honestas "que esta medido",
+  E0-32 usage CLI+app, requisitos, build, instalacion, arquitectura, SDD, licencia
+  no declarada, disclaimer legal). Backup `README.md.bak` (NO commiteado, NO
+  referenciado). **No se incluye PSK** (987654321@@ no aparece); si se incluyen
+  BSSID/MAC propias y red `La Fory 3H`.
+- **Instalador NSIS**: `npx tauri build --bundles nsis` -> **0 warnings**, built
+  `uifipill.exe`, packaging NSIS **1.0.48** ->
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.48_x64-setup.exe`. (NSIS real
+  recompilado y verificado, cierra deuda de cont. 26.) Packaging usa recursos
+  `aic_fw.exe`/`aic_deauth.ps1`/`aic_winusb_pkg`; `target/` no se commitea.
+- **commit+push explicito**: commit `4976309` (master) -> `origin/master`
+  `c33247c..4976309`. 23 archivos (mios + E0-32 + docs + version + paquete WinUSB).
+  NO se commitea: `1`, `README.md.bak`, `check_device.ps1`, `driver_re/wdk/`,
+  `target/`, `dist/`, ni cambios previos no mios (`pcap_convert.rs`,`rt3070_assoc.rs`,
+  `wsl.rs`,`eapol_hunt.rs`, etc.). (D-12/PMF etc. previos sin push por esta ruta.)
+- Verificado tras editar docs + version: `npm run lint` OK + `npx vite build` OK +
+  `cargo build --release` 0 warnings + `cargo test --lib` 58 + `aic_fw` 15.
