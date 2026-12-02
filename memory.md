@@ -4468,3 +4468,22 @@ Windows.
   `wsl.rs`,`eapol_hunt.rs`, etc.). (D-12/PMF etc. previos sin push por esta ruta.)
 - Verificado tras editar docs + version: `npm run lint` OK + `npx vite build` OK +
   `cargo build --release` 0 warnings + `cargo test --lib` 58 + `aic_fw` 15.
+## 2026-12-02 (cont. 29) - instalador 1.0.48 REAL + prueba 5GHz empaquetada
+
+- Reinstalado `UIFIPILL_1.0.48_x64-setup.exe` silencioso (`/S /currentUser`) en
+  `%LOCALAPPDATA%\UIFIPILL`. Verificado packaging: `uifipill.exe` 21,5 MB +
+  `_up_\driver_re\usb_tx\target\release\aic_fw.exe` + `aic_deauth.ps1` +
+  `aic_winusb_pkg\aic8800_winusb.inf` + `.cat`. `usb_tx_dir()` cubre `_up_/driver_re/usb_tx`.
+- Prueba 5GHz desde el INSTALADO (`_up_\driver_re\usb_tx\aic_deauth.ps1`, elevado,
+  pkg repo, `C:\Windows\INF\oem410.inf`, `aic_fw` instalado):
+  - corrida 1 (`aic_install5`): `WinUSB bound`, `aic_kick_flood ... 5180 ... 10 1 10`,
+    `sent=207`, `assoc=0 auth=0 probes=0 max_gap_ms=0`, `Vendor restored`, `result=0`.
+  - corrida 2 movil activo (`aic_install5b`, 12s+12s): `sent=252`, `data=0 assoc=0 auth=0
+    probes=0 max_gap_ms=0`, `Vendor restored`, `result=0`.
+- Honesto: **empaquetado + rebind reversible + restauracion + result=0 PASS**; pero
+  estas 2 corridas empaquetadas NO observaron re-asociacion esta vez (cliente
+  inactivo/sin tramas o fuera de banda). `aic_deauth` devolveria `success=false`.
+  El efecto al aire 5GHz sigue medido (cont.24 `aic_kick_flood` `assoc`x4 `auth`x3
+  `max_gap_ms=14272` `FLOOD CONFIRMADO`; E0-31 `assoc/reassoc st=2`) y con script no
+  empaquetado (cont.27/28). No se reintenta en bucle; no se simula.
+- Dispositivo tras prueba: `aicusbwifi/oem410.inf` Status OK. Sin commit de este test.
