@@ -11,8 +11,10 @@
 > **`driver_re/usb_tx/AIC_TX.md`** y `memory.md` cont. 19-24; historia E0-31 en
 > `spec/02-REQUISITOS.md`. **E0-32 implementada** (comando Tauri `aic_deauth`, script
 > `aic_deauth.ps1`, panel UI `aic-deauth-panel`, paquete WinUSB vendor-eado);
-> E2E rebind+restauracion verificado; packaging NSIS real pendiente.
-> **Resto del estado 2026-11-28:** versión **1.0.35** (cambios sin commitear;
+> E2E rebind+restauracion verificado; NSIS 1.0.48 recompilado.
+> **1.0.48 commiteado+pusheado (`master`, sin cambios sin commitear salvo junk);
+> instalador `UIFIPILL_1.0.48_x64-setup.exe`; README público reescrito.**
+> **Resto del estado 2026-11-28:** versión **1.0.35** (histórico;
 > instalador NSIS `UIFIPILL_1.0.35_x64-setup.exe` generado).
 > Pipeline EAPOL P1–P5
 > aplicado (tail de captura, watcher concurrente, offsets PMKID, `detect_clients`,
