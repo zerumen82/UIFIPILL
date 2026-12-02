@@ -1,0 +1,49 @@
+; aic8800_winusb.inf - WinUSB para AIC8800D80 (VID_A69C&PID_8D83)
+; Experimento C (研究的): acceso USB crudo con rusb, como RT3070.
+; Reversible: pnputil /delete-driver oemXX.inf /uninstall
+; + pnputil /add-driver <backup>/aicusbwifi.inf /install + /scan-devices
+; Lab-only. SIN CatalogFile: se prueba primero con testsigning=Yes.
+[Version]
+Signature   = "$Windows NT$"
+Class       = USB
+ClassGuid   = {36fc9e60-c465-11cf-8056-444553540000}
+Provider    = %ProviderName%
+DriverVer   = 11/30/2026,1.0.0.1
+PnpLockdown = 1
+
+[Manufacturer]
+%ManufacturerName% = Standard, NTamd64
+
+[Standard.NTamd64]
+%DeviceName% = USB_Install, USB\VID_A69C&PID_8D83
+
+[USB_Install]
+Include    = winusb.inf
+Needs      = WINUSB.NT
+
+[USB_Install.Services]
+Include    = winusb.inf
+Needs      = WINUSB.NT.Services
+AddService = WinUSB,0x00000002,WinUSB_ServiceInstall
+
+[WinUSB_ServiceInstall]
+DisplayName   = %WinUSB_SvcDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\WinUSB.sys
+
+[USB_Install.HW]
+AddReg = Dev_AddReg
+
+[Dev_AddReg]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{2C8D4A31-7E4B-4C2A-9F13-6B5D0E8A7C44}"
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[Strings]
+ProviderName     = "UIFIPILL Lab"
+ManufacturerName = "UIFIPILL Lab"
+DeviceName       = "AIC8800D80 Raw USB (WinUSB)"
+WinUSB_SvcDesc   = "WinUSB para AIC8800D80 raw"

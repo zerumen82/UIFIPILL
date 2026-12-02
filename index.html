@@ -393,6 +393,25 @@
                       <label><input id="usbraw-restore-onclose" type="checkbox" checked> Restaurar antena (WiFi) al acabar la escucha</label>
                     </div>
                   </div>
+
+                  <!-- E0-32: deauth AIC8800D80 por WinUSB (no RT3070, no Kali) -->
+                  <div class="wiz-step" id="aic-deauth-panel" style="margin-top:12px;border-top:1px solid var(--border,#333);padding-top:10px">
+                    <h4 style="margin:4px 0">AIC8800D80 — deauth 2,4/5 GHz (WinUSB reversible)</h4>
+                    <p class="wiz-desc" style="margin:4px 0">Antena propia Wi-Fi 6. Rebind WinUSB reversible (UAC); restaura <code>aicusbwifi/oem410.inf</code>. Mientras actúa, la antena no es WiFi para Windows. <strong>Solo redes propias o con autorización.</strong> El efecto se mide por re-asociación observada, no se simula. Un cliente puntual no siempre responde al deauth puntual: se usa flood bidireccional.</p>
+                    <div class="atk-fields">
+                      <div class="field-row"><label>BSSID 5/2,4 GHz (tu red):</label><input id="aic-bssid" type="text" placeholder="d8:a7:56:31:bf:14"></div>
+                      <div class="field-row"><label>Frecuencia MHz (5180=CH36, 2412=CH1):</label><input id="aic-freq" type="number" min="2412" max="5865" value="5180"></div>
+                      <div class="field-row"><label>Cliente (MAC propia, obligatorio):</label><input id="aic-client" type="text" placeholder="42:81:41:55:4f:69"></div>
+                      <div class="field-row"><label>Flood segundos:</label><input id="aic-flood" type="number" min="1" max="60" value="10"></div>
+                      <div class="field-row"><label>Reason code:</label><input id="aic-reason" type="number" min="0" max="255" value="1"></div>
+                      <div class="field-row"><label><input id="aic-confirm" type="checkbox"> Confirmo que es mi red/cliente o tengo autorización</label></div>
+                    </div>
+                    <div class="wiz-btns">
+                      <button class="atk-btn atk-btn--red" onclick="aicDeauth()">&#x26A1; Deauth AIC8800D80 (SOLO tu red)</button>
+                    </div>
+                    <div id="aic-result" class="wiz-status" style="margin-top:8px"></div>
+                  </div>
+                  </div>
                 </div>
 
                 <!-- PASO B: Kali -->
@@ -409,7 +428,7 @@
                     <button class="atk-btn" onclick="doWslHealth()">&#x1FA7A; Salud RF</button>
                     <button class="atk-btn atk-btn--blue" onclick="wslStreamAirodump()">&#x1F4E1; Ver redes en Kali (30s)</button>
                     <button class="atk-btn" onclick="wslStreamPmkid()">&#x1F50D; PMKID en Kali (60s)</button>
-                    <button class="atk-btn atk-btn--green" onclick="genKaliKit()">&#x1F5A5;&#xFE0F; Kit Kali para este objetivo</button>
+
                     <button class="atk-btn atk-stop" style="background:var(--red)" onclick="cancelCurrentAttack()">&#x25A0; Detener</button>
                   </div>
                   <details class="wiz-more">

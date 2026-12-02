@@ -1,7 +1,19 @@
 # AGENTS.md — UIFIPILL Project
 
-> **ACTUALIZACIÓN DE ESTADO 2026-11-28 (lee esto primero):** versión **1.0.35**
-> (cambios sin commitear; instalador NSIS `UIFIPILL_1.0.35_x64-setup.exe` generado).
+> **ACTUALIZACIÓN DE ESTADO 2026-12-02 (lee esto primero):** **TX y deauth del
+> AIC8800D80 por USB crudo WinUSB funcionan al aire** (`driver_re/usb_tx/src/aic_fw.rs`),
+> sin RT3070, sin Kali y sin `FIRMWARE(8)`. Medido en la red propia `La Fory 3H`:
+> TX 5 GHz (probe responses dirigidas a nuestra MAC), spoofing de SA
+> (`aic_authspoof`), deauth determinista 2,4 GHz con la RT73 propia (re-asociación
+> + ping 3/45 perdido) y **deauth 5 GHz con móvil propio** (`aic_kick_flood`:
+> 3 Authentication + 4 Reassociation observados, 14,3 s sin datos). El deauth
+> puntual **no** basta con móviles: hace falta flood bidireccional. Detalle en
+> **`driver_re/usb_tx/AIC_TX.md`** y `memory.md` cont. 19-24; historia E0-31 en
+> `spec/02-REQUISITOS.md`. **E0-32 implementada** (comando Tauri `aic_deauth`, script
+> `aic_deauth.ps1`, panel UI `aic-deauth-panel`, paquete WinUSB vendor-eado);
+> E2E rebind+restauracion verificado; packaging NSIS real pendiente.
+> **Resto del estado 2026-11-28:** versión **1.0.35** (cambios sin commitear;
+> instalador NSIS `UIFIPILL_1.0.35_x64-setup.exe` generado).
 > Pipeline EAPOL P1–P5
 > aplicado (tail de captura, watcher concurrente, offsets PMKID, `detect_clients`,
 > `verify_channel_rf`) y fix del cazador que abortaba TX cada ciclo (1.0.32).

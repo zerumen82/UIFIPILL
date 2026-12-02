@@ -1,6 +1,6 @@
 [package]
 name = "uifipill"
-version = "1.0.46"
+version = "1.0.48"
 description = "UIFIPILL - WiFi suite desktop for Windows"
 edition = "2021"
 rust-version = "1.77.2"
@@ -15,6 +15,10 @@ path = "src/main.rs"
 [[bin]]
 name = "send_assoc"
 path = "src/bin/send_assoc.rs"
+
+[[bin]]
+name = "eapol_hunt"
+path = "src/bin/eapol_hunt.rs"
 
 [lib]
 name = "uifipill_lib"

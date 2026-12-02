@@ -1,5 +1,5 @@
 mod commands;
-mod capture;
+pub mod capture;
 mod connect;
 mod crack;
 mod crack_plan;
@@ -10,7 +10,7 @@ mod profiler;
 mod tools_detect;
 mod wifi_adapter;
 mod monitor_mode;
-mod pcap_convert;
+pub mod pcap_convert;
 mod pmf;
 mod dictionary;
 mod ia_memory;
@@ -185,6 +185,7 @@ pub fn run() {
             usb_raw::usb_raw_scan,
             usb_raw::usb_raw_tx_preflight,
             usb_raw::usb_raw_assoc,
+            usb_raw::aic_deauth,
             usb_raw_rx::usb_raw_rx,
         ])
         .run(tauri::generate_context!())

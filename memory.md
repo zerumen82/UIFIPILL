@@ -3719,3 +3719,728 @@ fallaba CADA ciclo.
   vite + test-ia 11 PASS + cargo build --release 0 warnings + cargo test
   57 passed / 0 failed / 9 ignored + PS1 parser OK. NO se afirma E2E RF nuevo:
   el rebind real requiere aceptar el UAC en la maquina.
+
+---
+
+## Sesion 2026-11-30 (cont.) — Firmware loading blocker
+
+### Estado del driver AIC8800D80
+
+- **Dispositivo actual**: `AIC8800D80 Raw USB (WinUSB) OK USB`, service = WinUSB.
+- **Firmware**: NO cargado. Bulk writes en EP0x02 dan Timeout. Bulk reads en EP0x81 dan Timeout.
+- **Causa raiz**: El firmware LMAC se carga automaticamente por el vendor driver (aicusbwifi) durante probe. Al cambiar a WinUSB (necesario para acceso raw a EP0x01/0x02/0x81), Windows re-enumera el dispositivo USB -> el chip se resetea -> firmware borrado de RAM. El ROM bootloader del chip NO responde a bulk writes en EP0x02 (probablemente requiere una secuencia de inicializacion que solo el vendor driver hace).
+
+### Lo que se intento
+
+1. **Switch vendor->WinUSB con disable/enable**: device queda en WinUSB, firmware borrado.
+2. **Switch in-place (add-driver + scan, sin disable/enable)**: device queda en WinUSB, firmware borrado igualmente (scan-devices causa re-enumeracion).
+3. **Switch vendor con espera 30s + WinUSB in-place**: vendor service = WinUSB (el add-driver vendor no cambio el driver bound; el device se quedo en WinUSB).
+4. **Firmware upload manual** (aic_fw.exe fwload): DBG_MEM_BLOCK_WRITE_REQ en EP0x02 da Timeout en offset 0 — el ROM bootloader no responde.
+5. **USB reset + fwload inmediato**: mismo Timeout.
+6. **Power cycle simulado (disable/enable + fwload inmediato)**: mismo Timeout.
+
+### Conclusion
+
+El ROM bootloader del AIC8800D80 NO acepta bulk writes en EP0x02 sin una inicializacion previa que solo el vendor driver (aicusbwifi) realiza. La carga de firmware por WinUSB requiere reverse engineering del protocolo de inicializacion del vendor driver, o un metodo para preservar el firmware en RAM durante el switch de driver (que parece imposible sin reset USB).
+
+### Funcionalidad actual
+
+| Componente | Estado |
+|---|---|
+| Scan (managed, netsh) | OK Funciona (vendor driver) |
+| Captura EAPOL/PMKID (managed, Npcap) | OK Funciona (E2E crack probado, PSK 987654321@@) |
+| Monitor RX (WinUSB) | NO Requiere firmware cargado |
+| TX inyeccion (WinUSB) | NO Requiere firmware cargado |
+| Deauth (WinUSB) | NO Requiere TX |
+| Monitor RX (vendor+Npcap) | NO Npcap err 31 (driver parcheado no inyecta) |
+
+### Pregunta clave del usuario: funciona RX, TX y desautentificar?
+
+**No, no funciona ahora.** Sin firmware cargado, RX, TX e inyeccion (deauth) no responden. Lo que si funciona es scan managed + captura EAPOL en managed mode. Lo que funciono antes (con firmware persistiendo en RAM): C5 scan 14 APs por WinUSB; C6 monitor 29 tramas CH1; TX al aire confirmado 2026-09-25; E2E crack 4/4.
+
+### Proximos pasos
+
+1. **Investigar ROM bootloader**: el chip podria necesitar control transfers o una secuencia especifica antes de aceptar bulk writes. El Linux driver hace `system_config` (DBG_MEM_READ en 0x40500000) primero.
+2. **Alternativa Kali live USB**: RX completo probado; monitor + inyeccion funcionan.
+3. **Alternativa managed mode**: captura EAPOL/PMKID via Npcap (ya probado, suficiente para handshake capture).
+
+### Archivos modificados (sin commitear)
+
+- memory.md (documentacion)
+- src-tauri/tauri.conf.json (1.0.47)
+- driver_re/usb_tx/src/aic_fw.rs (ingles, clear_halt, fwload mode, 0 warnings)
+- driver_re/usb_tx/Cargo.toml (limpio)
+
+### Build
+
+- cargo build --release: 0 warnings
+- npm run lint: OK
+- npx vite build: OK
+- Version: 1.0.47
+
+
+### SESION 2026-12-01 - "volver a lo que funciono": veredicto monitor AIC8800 + BUG ESSID en el conversor
+
+Usuario: "JODER. ANTES IBA" / "PONME LO QUE FUNCIONO ANTES". Se re-audito la bitacora en vez
+de repetir pruebas. Dos hallazgos, ambos medidos hoy:
+
+**1) Los "hitos C5/C6 WinUSB" NO existen en esta bitacora.** `Select-String` sobre `memory.md`
+por `C5|C6|SCANU_RESULT_IND|aic_fw|AIC8800D80 Raw` solo devuelve la frase de la sesion
+2026-11-30 ("lo que funciono antes: C5 scan 14 APs / C6 monitor 29 tramas"), sin medicion
+detras. No hay evidencia de RX/TX por WinUSB en el AIC8800. Lo que SI esta medido y
+documentado es: (a) driver Comfast 6.40.60.18 -> "monitor RX" (cont. 9) y (b) managed +
+reconnect -> EAPOL -> .22000 -> hashcat 1/1 (cont. 5).
+
+**2) El "monitor RX" del Comfast es un artefacto de escaneo (medido y demostrado).**
+Se reinstalo el driver que "funcionaba" (ver abajo) y se hizo barrido de canales 1..13 con
+sonda libpcap (30 s no, 6 s por canal, GUID 1525FD82-ED04-4DDB-A023-A7F49ECAF957,
+`\Device\NPF_WIFI_{GUID}` con llaves, DLT 127):
+
+| canal | set/read | TOTAL | detalle |
+|---|---|---|---|
+| 1 | ok / 4 (stale) | **54** | mgmt=54 beacons=21 probeResp=33 **BSSID=31** (incluye 4822548829d6 = TP-Link_29D6) |
+| 2..9 | ok / ok | **0** | - |
+| 10 | ok | 1 | mgmt=1 BSSID ffffffffffff |
+| 11..13 | ok / ok | **0** | - |
+
+31 BSSIDs distintos en 6 s en un solo canal solo es posible si el receptor esta barriendo:
+el barrido lo provoco `netsh wlan show networks` lanzado justo antes. En reposo, monitor
+AIC8800 = **0 tramas**. Conclusion honesta: `aicusbwifi.sys` (cualquier version) no entrega
+el aire en monitor; lo que se ve son beacons/probeResp del scan en curso. Coincide con el
+veredicto de 2026-11-27 (cont. 4) y con la anomalia de cont. 4 ("llegan solo durante un
+escaneo"), ahora reproducida de forma controlada.
+
+**Driver instalado (estado actual):** `oem410.inf` = COMFAST `6.40.60.18` (03/30/2024),
+"Mejor clasificado / Instalado", device `AIC8800D80 USB WiFi` OK, GUID `1525fd82-...`.
+Se borro `oem412.inf` (AIC `6.40.60.214`) porque superaba en rango al Comfast.
+Rollback: `pnputil /add-driver ...\aic8800\backup_old_driver\aicusbwifi.inf /install`
+(6.40.60.214) o `...\bak_oem411.inf` (14.46.40.668). Script: `...\aic8800\restore_comfast.ps1`.
+
+**3) BUG GRAVE ARREGLADO en `src-tauri/src/pcap_convert.rs`: el ESSID salia VACIO.**
+Medido: captura managed real (1002-1084 paquetes, 1 PMKID + 1 handshake) generaba
+`WPA*02*MIC*d8a75631bf14*001d43100e69**...` (campo ESSID vacio) -> hashcat
+`0/2 (0.00%) Exhausted` **con la PSK correcta**. Rellenando el ESSID a mano
+(`La Fory 3H` = `4c6120466f7279203348`): **2/2 (100%) Cracked -> 987654321@@**.
+Fix aplicado: el conversor extrae el SSID del propio pcap (IE 0 de beacons 8, probeResp 5 y
+(re)assocReq 0/2, clave = BSSID/DA) y lo usa cuando el caller no lo pasa; `build_hash_line`
+recibe ahora `essid_hex: &str` ya resuelto; `eapol_hunt` pasa `net_name` con
+`convert_pcap_to_22000_with_ssid`. Test nuevo `beacon_ssid_fills_essid_map` +
+test existente actualizado. Es el mismo tipo de fallo que el MIC a cero del 2026-11-27:
+sin ESSID, **ningun** handshake de la app es crackeable.
+
+**E2E reproducido hoy (evidencia real, sin parche manual):**
+`eapol_hunt 1525FD82-... 35 aic_hs.pcap aic_hs.22000 "Wi-Fi 6" "La Fory 3H"` ->
+1084/1002 paquetes, DLT 127, `1 PMKID + 1 handshake` -> `.22000` con
+`*4c6120466f7279203348*` -> hashcat -m 22000 -> **2/2 Cracked `987654321@@`**
+(`C:\Users\Public\aic_hs3.cracked`). Perfil WLAN `La Fory 3H` (PSK conocida) en
+`C:\Users\Public\LaFory3H.xml`; netsh queda **conectado** a la red al cerrar.
+
+**Verificacion obligatoria:** `npm run lint` OK (84 invokes / 74 onclicks),
+`npx vite build` OK (index-VFdQGZ3Q.js), `cargo build --release` **0 warnings**,
+`cargo test --lib` **58 passed / 0 failed / 9 ignored**.
+
+**Veredicto para el usuario:** el hardware no cambio; lo que fallaba era (a) creer que
+WinUSB daba monitor en este chip (nunca medido) y (b) el ESSID vacio del conversor, que
+hacia incrackeable incluso lo que se capturaba bien. La via que funciona en Windows es
+**managed + reconnect -> EAPOL -> .22000 -> hashcat**, ahora automatica de punta a punta.
+Para capturar una red ajena sigue haciendo falta TX/monitor real, que este chip no da en
+Windows.
+
+### 2026-12-01 (cont. 2) - Recuperacion del AIC8800D80: veredicto final WinUSB
+
+- **Correccion al veredicto anterior:** el firmware del AIC8800 SÍ estaba
+  cargado y funcionando en modo vendor. `aicloadfw.sys + aicusbwifi.sys` cargaron
+  8D83 y `netsh` volvió a ver redes (31/28/45 según la pasada). Esto NO
+  demuestra monitor RX ni TX cruda WinUSB.
+
+- Tras restaurar el vendor con `aicloadfw` + `aicusbwifi`, el adaptador quedo
+  nuevamente en managed: 31 redes visibles por `netsh`, Wi-Fi 6 activo.
+- Se hizo power-cycle fisico de 15 s. PnP enumero limpio
+  `AIC8800D80 ROM Loader (WinUSB)` con PID `8D80`.
+- Sonda WinUSB a EP 0x01/0x82 durante 30 s:
+  `DBG_MEM_READ` y carga de bloques dieron Timeout; sin ACK ROM.
+- `aic_fw.exe rom` con `fmacfw_8800d80_u02.bin` aborto al hacer
+  `DBG_MEM_READ` en el 8D80. No llego a escribir firmware ni reenumerar.
+- Rebind vendor elevando dejo 8D83 con el firmware cargado por `aicloadfw`;
+  managed y scan quedaron operativos.
+- Conclusiones separadas:
+  1. El vendor puede cargar firmware y operar scan managed.
+  2. El bus WinUSB no obtiene ACK de la ROM 8D80 ni CFM IPC del 8D83.
+  3. No hay RX ni TX WinUSB real medido; no se declara monitor AIC funcional.
+- No se uso `FIRMWARE(8)` ni se afirmo exito sin frames/TXDONE.
+
+### 2026-12-01 (cont. 3) - Correccion: el firmware SÍ cargaba con el vendor
+
+- Correccion expresa a las conclusiones anteriores: `aicloadfw.sys` sí carga
+  firmware AIC8800D80 y `aicusbwifi.sys` sí vuelve el 8D83 a modo vendor,
+  con scan managed real confirmado (`netsh` y decenas de redes).
+- Se confirmó además por la captura USBPcap vendor que los mensajes usan
+  EP0x02 OUT y EP0x81 IN. El loader implementado se corrigió para preferir
+  EP0x02 cuando existe y tiene una prueba unitaria que exige EP0x02.
+- Prueba: tras el rebind vendor→WinUSB (incluyendo `pnputil /add-driver`
+  in-place), el IPC no respondió y el monitor produjo 0 frames. Esta medición
+  demuestra que el rebind pierde el acceso operativo al firmware en WinUSB;
+  no demuestra que el firmware vendor no haya funcionado.
+- USBPcap confirma el framing vendor: len+flags+LMAC, EP2 OUT, CFM EP81 IN.
+- Estado correcto:
+  1. Firmware vendor cargado = MEDIDO.
+  2. Scan managed vendor = MEDIDO.
+  3. Monitor AIC por el vendor Windows = sin RX real sostenido.
+  4. Monitor/TX vía WinUSB después del rebind = sin ACK IPC/RX/TX medido.
+- Estado final restaurado: vendor AIC8800D80 8D83 active y netsh managed.
+
+### 2026-12-01 (cont.) - cierre documental y sincronizacion 1.0.47
+
+- Se sincronizaron las cuatro fuentes de version a **1.0.47**:
+  `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`,
+  `src-tauri/Cargo.lock` y `src-tauri/tauri.conf.json`.
+- Se anadio el ESSID extraido al addendum E0-30 de `spec/02-REQUISITOS.md`.
+- D-12 queda registrado como cerrado por dos causas medibles:
+  MIC real antes del wipe + ESSID real extraido del propio pcap.
+- Verificacion realizada tras el cierre documental:
+  `npm run lint` OK (`84 invokes / 74 onclicks`);
+  `npx vite build` OK (`index-VFdQGZ3Q.js`);
+  `cargo test --lib` OK: **58 passed / 0 failed / 9 ignored**;
+  `cargo build --release` OK: **0 warnings**.
+
+### 2026-12-01 (cont. 4) — AIC Linux/USBPcap: divergencia ZLP corregida
+
+- Se contrastó el driver Linux D80 con `C:\Users\Public\usbcap4.pcap` y con el
+  port RT3070: decidir por la secuencia real de USBPcap, no por el éxito de un
+  `write_bulk` aislado.
+- La captura identifica ambos PID y sus descriptores:
+  - `VID_A69C:8D80` (dev63): EP1 OUT y EP82 IN; el vendor carga bloques de 1048
+    bytes por EP1.
+  - `VID_A69C:8D83` (dev64): EP1 OUT para datos, EP2 OUT para mensajes y EP81
+    IN para respuestas. Los comandos cortos medidos (16–392 bytes) van por
+    EP2 y reciben CFM en EP81.
+- Esto confirma que el selector de `aic_fw.rs` (EP2 runtime, EP1 como fallback
+  ROM) era apropiado. También corrige una inferencia previa: que el CFM falle
+  después del rebind no demuestra por sí solo que el firmware desapareciera.
+  `pnputil` confirma ahora `oem410.inf` (`aicusbwifi.inf`, proveedor COMFAST),
+  estado OK, PID 8D83; no se hizo swap.
+- Sí había una divergencia concreta: `send_c()` enviaba un OUT vacío después
+  de **cada** mensaje. Linux usa `URB_ZERO_PACKET` (que termina con paquete
+  corto; solo necesita ZLP extra cuando la longitud cae justo en el tamaño
+  máximo del endpoint). En USBPcap, los registros EP2 de longitud cero con
+  `info=1` son completions de URB, no submits ZLP independientes; no se observa
+  un ZLP separado tras los comandos cortos.
+- Fix en `driver_re/usb_tx/src/aic_fw.rs`: leer MPS del endpoint elegido,
+  adjuntar ZLP solo para longitudes alineadas, rechazar escrituras parciales y
+  añadir pruebas para framing exacto de una trama capturada, selección de EP y
+  condiciones ZLP. `cargo test --bin aic_fw`: **5 passed**.
+- Fuente Linux revisada: `ronnyf/AIC8800-Linux-Driver`, commit
+  `21b1ece6d356efaad2c564e7632728eb9fac52b2`,
+  `aic_load_fw/aicwf_usb.c`, `aic8800_fdrv/aicwf_usb.c` y
+  `aic_txrxif.c`; semántica URB: `torvalds/linux/include/linux/usb.h`.
+- Pendiente imprescindible: probar CFM/monitor RX pasivo en hardware después de
+  un rebind reversible y con captura USBPcap sincronizada. No ejecutar
+  `FIRMWARE(8)`, no afirmar RX/TX por respuesta del host y restaurar el driver
+  vendor al terminar si la prueba no confirma CFM. La corrección de protocolo
+  aún no es una validación RF E2E.
+
+### 2026-12-01 (cont. 5) — ID LMAC corregido: RX monitor AIC real por WinUSB
+
+- La comparación exacta con `lmac_msg.h` encontró la causa del CFM ausente:
+  `ME_CONFIG_MONITOR_REQ` es el índice 17 después de
+  `LMAC_FIRST_MSG(TASK_ME)`, por tanto `0x1411`; el literal anterior `85`
+  mandaba el ID equivocado. El CFM esperado es `0x1412`. También se alineó
+  `SCANU_START_REQ` con su enum Linux (`LMAC_FIRST_MSG(TASK_SCANU)`).
+- `aicwf_txrxif.c` separa `USB_TYPE_CFG_CMD_RSP` (`0x11`) de paquetes de datos.
+  Nuestro `read_m()` antes interpretaba cualquier paquete de EP81 como CFM,
+  convirtiendo bytes de RX en IDs falsos. `parse_cfg_cfm()` ahora valida tipo,
+  longitud y tamaño de parámetros antes de aceptar una confirmación.
+- Pruebas offline: `cargo test --bin aic_fw` **7 passed**; build release OK.
+- Prueba física reversible con `aic_safe_rebind_test.ps1`: rebind con scan managed
+  activo, `AIC_NOHALT=1`, IPC real (`DBG_MEM_READ` id 1025 y versión FW
+  `li Mar 23 2024 19:29:24 - ge9bde4e`), `MM_ADD_IF` OK, CFM monitor `0x1412`
+  con canal 2412 MHz. En escucha pasiva de 12 s: **25 frames reales** (23
+  management, 1 data, 1 control), 3 BSSIDs, 0 EAPOL. Es la primera prueba que
+  confirma RX monitor raw WinUSB en el AIC; no acredita handshake/PMKID, 5 GHz,
+  RX sostenida ni TX.
+- El script restauró el driver vendor sin borrar paquetes: estado final verificado
+  `oem410.inf` COMFAST 6.40.60.18, PID 8D83, dispositivo OK/managed. `oem412.inf`
+  queda staged pero no activo. No se transmitió ni se ejecutó `FIRMWARE(8)`.
+- D-10 queda acotada al camino vendor/Npcap, donde el veredicto de 0 tramas no
+  cambia. D-13 continúa abierta para RX sostenida, varios canales y captura EAPOL/
+  PMKID real; no declarar E2E hasta tener el material y su conversión verificados.
+
+### 2026-12-01 (cont. 6) — RX sostenida en canal 1; filtro raw descartado
+
+- El primer barrido multicanal ejecutó `aic_fw mon` como proceso nuevo para cada
+  canal. Tras el primero, el siguiente `MM_RESET` no recibió CFM y acabó en `Io`;
+  no se debe reinicializar así el LMAC entre canales. El dispositivo quedó
+  temporalmente en WinUSB: se restauró explícitamente con
+  `UpdateDriverForPlugAndPlayDevices` a `oem410.inf` y se verificó 8D83,
+  `aicusbwifi`, Status OK y scan managed.
+- La escucha continua de 60 s con el filtro raw `0x7fffffc` solo contó 2 tramas
+  de control. El driver Linux revisado tiene `CONFIG_RWNX_MON_RXFILTER=n` por
+  defecto; su ruta normal no emite `MM_SET_FILTER_REQ` para monitor. Se quitó
+  esa escritura del probe para imitar el default Linux, sin tocar el resto del
+  setup.
+- Repetición reversible con una sola sesión: CFM monitor `0x1412` y **2976
+  tramas/60 s** en canal 1 (1754 management, 1006 data, 216 control, 0 EAPOL).
+  Esto confirma RX monitor sostenida en 2.4 GHz/canal 1 por WinUSB. No confirma
+  otros canales, 5 GHz ni captura de handshake/PMKID.
+- Se reparó `aic_safe_rebind_test.ps1`: ya no acepta el PID ROM 8D80 como
+  rollback final; requiere 8D83 con `aicusbwifi/oem410.inf`, valida CFM y RX>0,
+  usa una sola sesión monitor de 60 s y guarda resúmenes sin SSID/BSSID. Tras
+  el último ensayo: vendor COMFAST `oem410.inf`, dispositivo OK, 42 filas de
+  canales visibles por netsh. El paquete de prueba `oem412.inf` sigue staged,
+  no activo. No TX, no `FIRMWARE(8)`.
+- Próximo paso: añadir prueba multicanal reconfigurando la monitor vif con
+  `ME_CONFIG_MONITOR_REQ` dentro de la misma sesión (no repetir `MM_RESET`); luego,
+  con autorización y cliente/AP propios, validar EAPOL/PMKID. D-13 sigue abierta.
+
+### 2026-12-01 (cont. 7) — RX monitor WinUSB verificada en tres canales
+
+- Se añadió `monmulti <freq,freq,...> [seconds_per_channel]`: crea la monitor
+  vif una sola vez y reconfigura la frecuencia con `ME_CONFIG_MONITOR_REQ` antes
+  de cada escucha, como `rwnx_cfg80211_set_monitor_channel()` de Linux. No manda
+  `MM_RESET` entre canales. Test nuevo valida los bytes del `mac_chan_op` para
+  2.4 y 5 GHz.
+- Prueba reversible aprobada: `monmulti 2412,2437,5180 12`, con un CFM
+  `0x1412` válido en cada cambio. Conteos reales:
+  - 2412 MHz / canal 1: **1342** frames (849 management, 289 data, 204 control).
+  - 2437 MHz / canal 6: **565** (467 management, 98 data).
+  - 5180 MHz / canal 36: **306** (263 management, 39 data, 4 control).
+  - Total **2213** en 36 s; EAPOL=0.
+- Esto confirma RX monitor raw WinUSB sostenida en los tres canales probados,
+  incluida banda 5 GHz. No prueba EAPOL/PMKID ni conversión. El filtro
+  `MM_SET_FILTER=0x7fffffc` continúa descartado; Linux tiene
+  `CONFIG_RWNX_MON_RXFILTER=n` por defecto.
+- Se reparó el rollback y el script final verifica 8D83 `aicusbwifi/oem410.inf`,
+  Status OK y managed scan. Resultado tras prueba: vendor COMFAST 6.40.60.18
+  activo; `oem412.inf` sigue staged pero no activo. El script valida CFM y RX
+  positiva en cada canal y conserva solo contadores (no SSID/BSSID). No TX ni
+  `FIRMWARE(8)`.
+- Tests: `cargo test --bin aic_fw` **8 passed**; `npm run lint`, `npx vite build`,
+  `cargo build --release` y `cargo test --lib` (**58 passed / 9 ignored**) OK.
+- Próximo bloque de D-13: EAPOL/PMKID en AP/cliente propio o autorizado y
+  conversión `.22000`; no inferirlo a partir de tramas de datos genéricas.
+
+### 2026-12-01 (cont. 8) — Estado cliente para validar EAPOL propio
+
+- El inventario posterior al ensayo muestra `Wi-Fi 6` (AIC8800D80) y `Wi-Fi 7`
+  (RT73) desconectados. No había cliente local conectado a La Fory para generar
+  un handshake durante la escucha; no se conectó ni desconectó ningún adaptador.
+- EAPOL/PMKID no se probó. Para seguir el test autorizado de La Fory hace falta
+  seleccionar un cliente propio/autorizado y conectarlo/reconectarlo mientras el
+  AIC escucha; no capturar redes ajenas. El driver permanece restaurado en
+  `oem410.inf`/`aicusbwifi`, managed.
+
+### 2026-12-01 (cont. 9) — Alcance de seguridad y relevo RF
+
+- El usuario aclaró que su objetivo es capturar handshakes de redes ajenas y
+  pidió inyección de desautenticación. Se rechazó implementar o ejecutar
+  deauth/inyección contra terceros porque interrumpe conexiones y facilita la
+  captura no autorizada de handshakes. No se añadió código de deauth, no se
+  transmitió y no se probó contra ninguna red ajena.
+- Estado técnico ya verificado: RX monitor AIC raw WinUSB en 2412, 2437 y
+  5180 MHz (cont. 7); `aicusbwifi`/COMFAST `oem410.inf` está activo, 8D83 OK y
+  managed. `oem412.inf` permanece staged pero no activo. No ejecutar
+  `FIRMWARE(8)`.
+- Alternativa autorizada por el usuario: validar EAPOL únicamente en su AP
+  **La Fory**, usando una reconexión normal de un cliente propio, sin deauth ni
+  inyección. Aún no se hizo: al revisar, `Wi-Fi 6` (AIC) y `Wi-Fi 7` (RT73)
+  estaban desconectados y no se había seleccionado un cliente. EAPOL/PMKID y
+  conversión `.22000` siguen pendientes; pedir qué cliente propio usar antes de
+  iniciar esa reconexión. No reanudar captura dirigida contra otras redes.
+
+## 2026-12-01 (cont. 10) - Continuar driver: revision de memory + verificacion
+
+- Revision de `memory.md`: el resumen externo que decia D-13 bloqueada en ROM
+  8D80 / sin ACK WinUSB queda SUPERADO por entradas medidas 2026-12-01 cont.5-7.
+  Correccion vigente: firmware vendor SI carga en 8D83 (`aicloadfw` +
+  `aicusbwifi`, FW `li Mar 23 2024 19:29:24 - ge9bde4e`); con rebind reversible
+  a WinUSB y `AIC_NOHALT=1`, IPC `DBG_MEM_READ` id 1025 responde y RX monitor
+  raw por WinUSB esta medido. Estado restaurado: `aicusbwifi`/COMFAST
+  `oem410.inf`, PID `8D83`, OK/managed; actualmente NO esta en WinUSB.
+- RX monitor WinUSB medido, sin repetir pruebas innecesarias: causa previa era
+  `ME_CONFIG_MONITOR_REQ` id incorrecto; correcto `0x1411`, CFM `0x1412`;
+  `parse_cfg_cfm()` valida tipo/longitud; NO mandar `MM_SET_FILTER=0x7fffffc`
+  (Linux `CONFIG_RWNX_MON_RXFILTER=n`); NO repetir `MM_RESET` entre canales;
+  `monmulti` reconfigura monitor con `ME_CONFIG_MONITOR_REQ` en una sola sesion.
+  Medido: CH1 2976 frames/60s; `monmulti 2412,2437,5180 12` -> 1342 + 565 + 306
+  = 2213 frames, CFM `0x1412`, 2.4 + 5 GHz, EAPOL=0. No TX.
+- D-13 vigente: captura EAPOL/PMKID real + conversion `.22000` en AP/cliente
+  propio o autorizado. Pendiente explicito: seleccionar cliente propio para
+  reconectar SOLO a La Fory; no hay cliente conectado en el inventario previo;
+  no deauth, no inyeccion, no redes ajenas, no `FIRMWARE(8)`.
+- No Kali live USB; no `aicloadfw` como solucion principal; `aicloadfw` solo
+  vendor para cargar firmware antes del rebind medido. No declarar TX WinUSB.
+- Inspeccion `driver_re/usb_tx/src/aic_fw.rs`: NO hay implementacion TX
+  inyeccion (`MM_TX`/`STA_TX`/`TX_REQ`/`inject` no aparecen). Prioridad TX
+  requiere decision/especificacion; no inventar comando ni EP.
+- Verificacion real `driver_re/usb_tx`: `cargo build --release` **0 warnings**;
+  `cargo test --bin aic_fw` **8 passed**; `cargo test --lib` previously
+  **58 passed / 0 failed / 9 ignored** in `src-tauri`; hardware check
+  `Get-PnpDevice`: `USB\VID_A69C&PID_8D83\20220103`, `AIC8800D80 USB WiFi`,
+  `aicusbwifi`, `OK`.
+- `aic_winraw.rs` sigue siendo una sonda Win32 separada, no produccion; no se
+  ejecuto porque actualmente el dispositivo no esta rebindado a WinUSB 8D80 y
+  hay que pedir aprobacion reversible. Esta revision no cambio codigo ni driver.
+
+## 2026-12-01 (cont. 11) - TX propio RT3070 + deauth revisado, sin deauth ejecutado
+
+- Usuario eligio `RT3070 + La Fory`. Scan no destructivo `netsh wlan show networks mode=bssid`
+  encuentra `La Fory 3H` WPA2-Personal CCMP:
+  2.4 GHz `d8:a7:56:31:bf:13` canal 1; 5 GHz `d8:a7:56:31:bf:14` canal 36.
+  RT3070 es 2.4 GHz; BSSID candidato propio = `d8:a7:56:31:bf:13`, canal 1.
+- `cargo build --release --bin rt3070_deauth --bin rt3070_tx` **0 warnings**;
+  `cargo build --release --bin rt3070_init --bin rt3070_selftx` **0 warnings**.
+- Prueba real NO-deauth sobre RT3070 WinUSB, red propia/lab y SSID sintetico:
+  `rt3070_selftx.exe SELFTXLOOP 1 20` ->
+  `written=20/20 TXDONE=22 RX_URBS=20 RX_FRAMES=14 OWN_SSID=0 first=None`.
+  Interpretacion honesta: TX USB + TXDONE medido; NO acredita salida al aire
+  independiente ni deauth; `OWN_SSID=0`. Historico memory ya registra TX al aire
+  RT3070, no AIC.
+- Deauth NO ejecutado. `rt3070_deauth` es solo para redes propias (`src/deauth.rs`),
+  usa `rt3070_init` previo, frame subtype 12, razon 7 por defecto, SA=AP spoof,
+  DA=broadcast o MAC cliente. Para probar deauth seguro hace falta MAC propia
+  del cliente + aprobacion explicita + monitor independiente; no broadcast a
+  terceros, no redes ajenas. AIC8800D80 no tiene TX/deauth WinUSB implementada.
+- No se ejecuto `FIRMWARE(8)`, no Kali, no cambios de codigo en esta parte.
+
+## 2026-12-01 (cont. 12) - Deauth propio RT3070 ejecutado sobre La Fory 3H
+
+- Prueba segura, solo red propia/autorizada:
+  `rt3070_init.exe 1` OK (sin kick FIRMWARE(8); radio ON, canal 1).
+  `rt3070_deauth.exe d8:a7:56:31:bf:13 1 3 broadcast 7 100`:
+  `Deauth BSSID=D8:A7:56:31:BF:13 DA=FF:FF:FF:FF:FF:FF reason=7 canal=1 x3`;
+  `[0..2] deauth enviado`; `[status] TXDONE success=true mcs=0 phymode=1`
+  (raw=0x4000002b) x2; `3/3 deauth frames escritos al chip`.
+- Evidencia medida: escritura USB + feedback TXDONE real. No se hizo monitor
+  independiente en esta corrida, por tanto NO acredita salida al aire ni impacto
+  en clientes; memory historico ya registra TX al aire RT3070.
+- No se ejecuto contra otras redes; BSSID objetivo es el propio `La Fory 3H`
+  2.4 GHz. AIC8800D80 sigue sin TX/deauth WinUSB implementada. No Kali.
+- RT3070 queda inicializado en canal 1 tras la prueba.
+
+## 2026-12-01 (cont. 13) - Monitor independiente durante deauth: no EAPOL
+
+- El usuario marco `documentado`; se deja esta medicion sin convertirla en exito.
+- Preparado cliente propio: perfil `C:\Users\Public\LaFory3H.xml` anadido a `Wi-Fi 7`
+  (RT73); `netsh wlan connect name="La Fory 3H" interface="Wi-Fi 7"` -> solicitud
+  completada. Red propia/autorizada.
+- Ensayo reversible `aic_deauth_monitor3.ps1`: rebind AIC 8D83 -> WinUSB;
+  `AIC_NOHALT=1`; AIC monitor `aic_fw mon 2412 12` (CFM `ME_MONITOR` id=5138);
+  durante la escucha `rt3070_deauth d8:a7:56:31:bf:13 1 3 broadcast 7 100`.
+  La primera version corria deauth DESPUES de 12 s; se corrigio a ejecutarlo a 2 s.
+- Resultado medido:
+  `TXDONE success=true` x3, `3/3 deauth frames escritos al chip`;
+  AIC independiente: `monitor total=1564 mgmt=989 data=288 ctrl=287 eapol=0`;
+  `monitor channel 2412 MHz frames=1564`; `RESULT: no EAPOL in this 12s`.
+  No se afirma salida al aire independiente, desconexion del cliente ni handshake.
+- Restauracion verificada: `aicusbwifi / oem410.inf`, PID 8D83; `result=0`.
+  No se eliminaron drivers; `oem412.inf` puede quedar staged; no `FIRMWARE(8)`.
+- Honesto: TX RT3070 + TXDONE + RX monitor AIC + deauth propio verificados por
+  separado; **EAPOL propio via AIC WinUSB monitor no observado** en este ensayo.
+  La via EAPOL `.22000` ya medida sigue siendo AIC managed + `eapol_hunt` +
+  cliente propio, o `rt3070_sniff`/`eapol_hunt` con Npcap; no Kali.
+- `eapol_hunt.exe` existe en `src-tauri/target/release`; siguiente paso natural
+  es usar la ruta medida `eapol_hunt <guid_monitor> <segs> out.pcap out.22000
+  <iface_cliente> "La Fory 3H"` si se quiere cerrar conversion real.
+
+## 2026-12-01 (cont. 14) - eapol_hunt con AIC vendor+Npcap: no interface
+
+- Siguiendo de cont.13, se intento ruta medida `eapol_hunt` con AIC managed:
+  `eapol_hunt.exe 1781548e-6582-4212-ab47-a05b3be863a4 15 C:\Users\Public\aic_eapol.pcap C:\Users\Public\aic_eapol.22000 "Wi-Fi 7" "La Fory 3H"`.
+- Resultado real: `native_capture ok=false pkts=0 dlt=-1`; no se pudo abrir
+  `\Device\NPF_WIFI_{1781548e-6582-4212-ab47-a05b3be863a4}` (no se encontro
+  interfaz; 2150891563); `convert hashes=0 pmkids=0 hs=0`; no pcap generado;
+  `.22000` vacio/no util. No se afirma EAPOL ni `.22000`.
+- La ruta medida `eapol_hunt` requiere Npcap interface en `guid_monitor` y un
+  monitor con RX; AIC vendor actual no la expone en este equipo. D-13 EAPOL
+  sigue abierta. No Kali.
+
+## 2026-12-01 (cont. 15) - RT3070 propio: pcap -> .22000 -> cracked
+
+- Usuario dijo `quiero que empieces`; no se uso Kali ni redes ajenas.
+- Realizado con RT3070 WinUSB como monitor independiente + cliente propio `Wi-Fi 7`
+  conectado a `La Fory 3H`; `rt3070_init.exe 1` OK; `rt3070_sniff.exe 15
+  C:\Users\Public\rt3070_eapol.pcap 1`; durante la captura se ejecuto
+  `netsh wlan connect name="La Fory 3H" interface="Wi-Fi 7"` para provocar
+  reconexion propia. NO se uso deauth en esta prueba.
+- Captura real: `Capturados 929 frames -> C:\Users\Public\rt3070_eapol.pcap`
+  (~233284 bytes; DLT127 radiotap; `rt3070_sniff` no demostro EAPOL por si solo).
+- Conversion real con `uifipill_lib::pcap_convert::convert_pcap_to_22000_with_ssid`
+  (binario TEMPORAL `pcap_to_22000_tmp`, construido y eliminado; no cambio de API
+  del proyecto): `hashes=2 pmkids=1 hs=1`, `Procesados 929 paquetes`,
+  `1 PMKIDs, 1 handshakes`, `C:\Users\Public\rt3070_eapol.22000`.
+  Lineas `WPA*01*...*d8a75631bf13*000e2e4dee4b*4c6120466f7279203348***` y
+  `WPA*02*...*4c6120466f7279203348*...`, ESSID `La Fory 3H`.
+- Crackeo real: `tools\hashcat.exe -m 22000 -a 0 C:\Users\Public\rt3070_eapol.22000
+  C:\Users\Public\known_psk.txt -o C:\Users\Public\rt3070_eapol.cracked
+  --potfile-path C:\Users\Public\rt3070_eapol.potfile --quiet` (cwd `tools`;
+  sin cwd falla `./OpenCL/`). Resultado `.cracked` **2/2**:
+  `...:La Fory 3H:987654321@@` (PMKID + handshake). `.cracked` escrito por hashcat,
+  no simulado. Esta es evidencia E2E en red PROPIA `La Fory 3H`; no deauth ajeno.
+- D-13 AIC8800D80 WinUSB sigue separado: AIC no monitor-EAPOL aqui; esta prueba
+  usa RT3070. No se declara AIC TX/EAPOL.
+- Build/lint no se vuelve a afirmar tras esta revision salvo re-ejecutar; no
+  cambio codigo del proyecto (temp eliminado).
+
+## 2026-12-01 (cont. 16) - E0-31 inicio TX propia AIC8800D80
+
+- Usuario pidio `no me entiendes... empezar a habilitarlo en la antena que hacemos el driverr` + `quiero que empieces`.
+  Se interpreta: habilitar TX/deauth en `driver_re/usb_tx/src/aic_fw.rs`, no en RT3070, no Kali.
+- Revisada fuente Linux local temporal `AIC8800-Linux-Driver` (`aicwf_usb_bus_txdata`, `ipc_shared.h`,
+  `rwnx_tx.c`, `aicwf_txrxif.h`). AIC fullmac TX data NO es mensaje LMAC `build_msg`.
+- Implementado inicial `aic_fw aic_deauth` (no ejecutado contra HW ni terceros):
+  raw 802.11 deauth subtype 12, 26 B; `txdesc_api` 28 B FULLMAC; USB data header 4 B;
+  pad4; `usb_header[2]=0x01`; `TXU_CNTRL_MGMT` bit3; `tid=0xFF`; `staid=0xFF`;
+  `vif_idx` monitor; `EP_DATA_OUT` EP1 separado de IPC `EP_OUT` EP2; ZLP si len%MPS==0.
+  `MM_TX`/`STA_TX` inventados NO; `FIRMWARE(8)` NO; `aicloadfw` main NO; Kali NO.
+- `send_aic_data` devuelve solo escritura USB completa; NO afirma `TXDONE` ni salida al aire.
+  La salida explicita dice `NO TXDONE/NO air verification`. No se ejecuto `aic_deauth`.
+- Tests puros añadidos `aic_txdesc...`, `aic_data_packet...`, `aic_deauth_frame...`, `parse_mac`;
+  `cargo test --bin aic_fw` **11 passed**; `cargo build --release` **0 warnings**.
+- SDD: `spec/02-REQUISITOS.md` E0-31; `spec/03-PENDIENTES.md` D-13 sigue abierta; no PASS RF.
+- Pendiente HW reversible propio: rebind WinUSB, verificar EP1 data, `TXDONE`, monitor independiente,
+  cliente propio sin deauth propio AIC aun medido, restaurar vendor `aicusbwifi/oem410.inf`.
+
+## 2026-12-01 (cont. 17) - AIC8800D80 propia 5GHz TX/deauth WinUSB reversible
+
+- Usuario dijo `hAZLO`. Prueba real en red propia/autorizada `La Fory 3H` 5 GHz.
+- Script reversible `aic_tx5_test.ps1`: verifica `aicusbwifi/oem410.inf`; stagea WinUSB;
+  rebind 8D83 -> WinUSB; `AIC_NOHALT=1`; ejecuta `aic_fw aic_deauth d8:a7:56:31:bf:14
+  1 broadcast 7 100 5180`; restaura vendor. NO `FIRMWARE(8)`, NO Kali, NO redes ajenas.
+- BSSID propio 5 GHz medido `d8:a7:56:31:bf:14`, canal 36 = 5180 MHz.
+  `MM_ADD_IF(monitor)` OK; `ME_MONITOR` `[OK] id=5138`; `idx=0 chan=0001003c143c14000014`.
+- `AIC_DEAUTH bssid=d8:a7:56:31:bf:14 da=ff:ff:ff:ff:ff:ff reason=7 x1 frame=26B
+  EP_DATA_OUT=0x01 EP_DATA_OUT_MPS=512`; `[0] AIC data USB written 60B`;
+  `1/1 AIC deauth frames escritos al chip`. `LASTEXITCODE=0`.
+- NO TXDONE, NO air verification, NO independent 5GHz monitor, NO EAPOL medido;
+  no se afirma `podemos desautenticar a 5GHz`. Solo escritura USB + canal 5180 medida.
+- Restauracion verificada `aicusbwifi / oem410.inf`, PID 8D83; `result=0`.
+- D-13/E0-31 sigue PASS RF pendiente; no se ejecuto deauth propio AIC air confirmado.
+
+## 2026-12-01 (cont. 18) - Revisar NO TXDONE AIC
+
+- No es un `TXDONE` RT3070. `rt3070_deauth` lee `TX_STA_FIFO` `TXDONE success=true`.
+  AIC usa otra señal: `EP81` `USB_TYPE_CFG_DATA_CFM=0x12` + `status` + `used_idx`.
+- Causa en codigo inicial: `send_aic_data` solo comprobaba escritura USB; `parse_cfg_cfm`
+  solo aceptaba `USB_TYPE_CFG_CMD_RSP=0x11`; `aic_deauth` no esperaba TX CFM. NO se estaba midiendo `TXDONE`.
+- Corregido `parse_aic_tx_cfm` (`0x12`, no `0x11`; `pkt_len>=8`; `status` u32 LE; `used_idx` u32 LE;
+  `tx_done` bit0 + status==0 -> tx_done=1; `retry` bit1; `sw_retry` bit2; `ACK` bit3 Linux
+  `union rwnx_hw_txstatus`); `send_aic_data` espera 500 ms en EP81. `cargo test --bin aic_fw` **12 passed**;
+  build **0 warnings**.
+- Re-test HW propio `aic_tx5_test.ps1` 5180: `AIC data USB written 60B`, `ME_MONITOR OK id=5138`,
+  pero `no USB_TYPE_CFG_DATA_CFM 0x12 in 500ms`; `TXDONE=0 ACK=0`. En EP81 hubo flood RX monitor
+  (`USB_TYPE_CFG=0x10`, paquetes data) y no `0x12`. Restauracion vendor OK. NO TXDONE no prueba NO TX;
+  tampoco no TXDONE prueba TX.
+- No independiente 5GHz monitor; no EAPOL; no air. `aic_deauth` usa monitor vif, `staid=0xFF`,
+  `TXU_CNTRL_MGMT`, no `MM_STA_ADD_REQ`, no `MM_SET_VIF_STATE_REQ`, no `need_cfm` (no es campo del packet
+  fullmac; `aicwf_usb_bus_txdata` usa `sw_hdr->need_cfm` y `usb_buf->cfm`, no estamos replicando kernel queues).
+  Posibles pendientes: `MM_SET_VIF_STATE_REQ`, `MM_STA_ADD_REQ`, monitor vif `MM_MON_DATA`, monitor independiente,
+  parsear `aicwf_another_ptk` multi-paquete; no inventar `TXDONE`.
+- `AIC_TX_EP81 raw` anade log raw para diagnostico; no se declara `TXDONE/ACK`.
+
+## 2026-12-02 (cont. 19) - AIC8800D80: TX 5GHz REAL (probe roundtrip + TXDONE deauth)
+
+- Causa de "no TXDONE": Linux `rwnx_tx.c` solo pone `sw_txhdr->need_cfm=1` para
+  mgmt con primer byte `0xd0` (Action), `0x10`, `0x30` o ethertype `0x8e88` (EAPOL).
+  Un deauth es `0xc0` -> el firmware NO manda `USB_TYPE_CFG_DATA_CFM=0x12` salvo que
+  se pida. No era fallo del chip.
+- Fix driver (`driver_re/usb_tx/src/aic_fw.rs`):
+  - `hostdesc.ac = AIC_HWQ_VO = 3` (Linux `rwnx_txq_unk_vif_init` usa `RWNX_HWQ_VO`).
+  - `status_desc_addr`: `0` (mgmt_tx), `1<<30 | rate` (raw fixed-rate) o `1<<31`
+    (need_cfm). `rate_config = format(11)|bw(7)|mcs(0)`; 5 GHz exige OFDM:
+    `4`=6M, `8`=24M. `0`=1M CCK (invalido en 5 GHz).
+  - `send_aic_data(..., wait_cfm)` solo espera EP81 si se pidio; log raw bajo
+    `AIC_DEBUG_EP81`.
+  - Nuevos modos: `aic_probe` (barrido auto/6M/24M + roundtrip), `aic_action`
+    (Action 0xd0 + CFM), `aic_deauth ... cfm`, `aic_deauth_client` (E2E propio).
+  - `cargo test --bin aic_fw` **15 passed**; `cargo build --release` **0 warnings**.
+- MEDIDO 2026-12-02, red propia `La Fory 3H` 5 GHz, BSSID `d8:a7:56:31:bf:14`,
+  canal 36 = 5180 MHz, rebind reversible a WinUSB, vendor restaurado `oem410.inf`:
+  - `aic_probe` 3 s por variante: `auto to_us=6`, `6M to_us=7`, `24M to_us=7`
+    probe responses dirigidas a NUESTRA MAC `00:1D:43:10:0E:6A`.
+    => **TX al aire CONFIRMADO en 5 GHz** (el AP respondio a nuestro probe request).
+  - `aic_action`: `TXDONE=3/3 status=1`; bit ACK=0 (el bit3 no es fiable: en
+    broadcast el firmware pone status=9 sin ACK real).
+  - `aic_deauth ... cfm` unicast al AP: `TXDONE=true status=1`.
+    broadcast: `TXDONE=true status=9`.
+    => **TXDONE del firmware para deauth a 5180 MHz**.
+  - Sin monitor independiente 5 GHz y sin cliente real desautenticado observado aun;
+    no se afirma "deauth E2E a cliente" hasta medirlo.
+- Documentado en `driver_re/usb_tx/AIC_TX.md`; E0-31/D-13 actualizados.
+- Pendiente: E2E deauth a cliente propio (re-asociacion observada) e integracion
+  en la app (comando Tauri con rebind reversible).
+
+## 2026-12-02 (cont. 21) - AIC8800D80: E2E deauth 5GHz medido (NO efectivo) + PMF descartado
+
+- Continuacion de cont. 19 (TX 5GHz real: probe roundtrip + TXDONE deauth).
+- Nuevos modos en `driver_re/usb_tx/src/aic_fw.rs` (cargo test --bin aic_fw 15
+  passed, build 0 warnings):
+  - `aic_deauth_client <BSSID> <freq> [scan] [count] [observe] [fixed|cfm] [forced_client]`:
+    descubre clientes del AP por el monitor, deauth con SA=BSSID (spoof) y observa.
+  - `aic_rsn <BSSID> <freq>`: parsea el RSN IE del beacon/probe response.
+  - `aic_acktest <BSSID> <freq>`: compara bit ACK del CFM con SA propia vs spoofed.
+  - `aic_spoof <BSSID> <freq> [ssid] [fake_mac]`: prueba DECISIVA de spoofing de SA
+    (probe request con SA=fake; si el AP responde a a1=fake, el spoofing sale al aire).
+- MEDIDO E2E red propia `La Fory 3H` 5GHz (5180, BSSID d8:a7:56:31:bf:14), vendor
+  restaurado `oem410.inf` en las 3 corridas:
+  - corrida 1 (cfm, cliente 20:fe:00:77:a7:57): tx=5/5 TXDONE=true, frames_after=41,
+    data_after=8, reassoc=0 -> cliente SIGUE con datos.
+  - corrida 2 (fixed 6M, cliente 98:54:1b:3d:46:b8): tx=5/5, frames_after=3,
+    data_after=0, reassoc=0 -> ambiguo (quiza se fue a 2.4GHz).
+  - corrida 3 (fixed 6M, obs 20s, cliente 20:fe:00:77:a7:57): tx=5/5,
+    frames_after=101, data_after=28, reassoc=0 -> cliente SIGUE activo.
+  => deauth de-AP **NO efectivo** sobre 20:fe:00:77:a7:57.
+- PMF DESCARTADO (medido): `aic_rsn` -> `ie=0100000fac020200000fac04000fac020100000fac020c00`,
+  version=1, capab=0x000c, MFPC=0 MFPR=0, akm=PSK. El AP NO tiene 802.11w.
+- Bit ACK del CFM NO fiable: Action unicast al AP da ACK=0 (deberia ACKear) y
+  broadcast da status=9 (bit3=1) sin ACK real. No usar como prueba de aire.
+- HIPOTESIS ABIERTA: el firmware podria descartar frames con SA falsificada
+  (SA != MAC del vif). Los probe requests salen porque llevan SA = nuestra MAC
+  `00:1D:43:10:0E:6A`. Prueba decisiva `aic_spoof` implementada y compilada pero
+  **PENDIENTE DE EJECUTAR EN HW**.
+- Doc detallada: `driver_re/usb_tx/AIC_TX.md` (tabla de corridas, RSN IE, plan).
+- Scripts: `C:\Users\INdaHouse\AppData\Local\Temp\opencode\aic_e2e5.ps1`,
+  `aic_e2e5b.ps1`, `aic_rsn5.ps1`; logs en `C:\Users\Public\aic_e2e5*.log`, `aic_rsn5.log`.
+- NO se declara "deauth E2E funcionando". E0-31 sigue: TX 5GHz PASS, deauth a
+  cliente NO PASS. D-14 abierta. Sin commit.
+## 2026-12-02 (cont. 22) - AIC8800D80: spoofing de SA CONFIRMADO + deauth E2E 2.4GHz CONFIRMADO
+
+- Continuacion de cont. 21. El bloqueo anterior (\"el firmware descarta SA spoofed\")
+  era FALSO. Causa del falso negativo: `aic_spoof` usaba SA=02:11:22:33:44:55, una
+  MAC LOCALMENTE ADMINISTRADA; muchos APs ignoran probe requests de MACs locales.
+- Nuevos modos en `driver_re/usb_tx/src/aic_fw.rs` (15 tests, 0 warnings):
+  - `aic_spoofmac <BSSID> <freq> [ssid] [fake]`: crea vif con MAC=fake y probe con SA=fake.
+  - `aic_authspoof <BSSID> <freq> [vif_mac] [sa]`: Authentication (0xb0) con SA elegida;
+    el AP siempre responde. Imprime a1 de cada respuesta. Prueba determinista de spoofing.
+  - `aic_deauth_client` gana args `vifmac|bssid` (nth 9) y `reason` (nth 10, default 1).
+- MEDIDO 2026-12-02, red propia, vendor restaurado en cada corrida:
+  - SPOOFING: `aic_authspoof d8:a7:56:31:bf:14 5180 00:1d:43:10:0e:6a 00:11:22:33:44:55`
+    -> `TXDONE=true`, `auth_rsp=45 to_sa=44`, respuestas a `a1=00:11:22:33:44:55`.
+    => el frame sale al aire con SA falsificada; el firmware NO filtra SA spoofed.
+  - DEAUTH E2E DETERMINISTA 2.4GHz (victima propia RT73 `00:0e:2e:4d:ee:4b` en
+    `d8:a7:56:31:bf:13`, ch1=2412, ping continuo a 192.168.1.1 desde 192.168.1.147):
+    `aic_deauth_client ... 2412 6 10 20 fixed 00:0e:2e:4d:ee:4b bssid 1`
+    -> 10/10 deauth; `[rx] 00:0e:2e:4d:ee:4b assoc/reassoc (st=0) -> AP ...` 16 ms
+    despues; `reassoc=1`; ping `45 enviados / 42 recibidos / 3 perdidos (6%)`,
+    3x \"Tiempo de espera agotado\".
+    => **DEAUTH REAL AL AIRE CONFIRMADO** (desautenticacion + re-asociacion).
+  - 5GHz: mismo path; TX 5GHz y spoofing 5GHz ya medidos. Cliente 5GHz real
+    `42:81:41:55:4f:69` observado re-asociando una vez, pero trafico a rafagas ->
+    no determinista. Falta victima propia en 5GHz (RT73 es 2.4GHz; AIC no puede
+    ser victima y transmisor a la vez). Pendiente prueba 5GHz (log `aic_5ghz2.log`).
+- Bit ACK del CFM sigue NO fiable (0 en Action unicast; 1 en broadcast status=9).
+- Doc: `driver_re/usb_tx/AIC_TX.md` (secciones spoofing y deauth determinista).
+- Scripts: `aic_spoof5.ps1`, `aic_vifmac5.ps1`, `aic_ab5.ps1`, `aic_authspoof5.ps1`,
+  `aic_rt73.ps1`, `aic_5ghz2.ps1`; logs en `C:\Users\Public\aic_*.log`.
+- Sin commit.
+## 2026-12-02 (cont. 23) - AIC8800D80: DEAUTH 5GHz CONFIRMADO AL AIRE
+
+- Cierre del objetivo del usuario: TX/deauth en 5 GHz con el AIC8800D80 por WinUSB.
+- Prueba real 2026-12-02, red propia `La Fory 3H` 5 GHz (BSSID d8:a7:56:31:bf:14,
+  canal 36 = 5180 MHz), rebind reversible a WinUSB, vendor restaurado `oem410.inf`:
+  `aic_fw aic_deauth_client d8:a7:56:31:bf:14 5180 8 10 25 fixed none bssid 1` x2
+  - corrida 1 (cliente 42:81:41:55:4f:69): tx=10/10;
+    `[rx] 42:81:41:55:4f:69 assoc/reassoc (st=2) -> AP d8:a7:56:31:bf:14 len=230`
+    22 ms despues de los deauths; `reassoc=1`;
+    `DEAUTH E2E CONFIRMADO ... en 5180 MHz`.
+  - corrida 2 (cliente 98:54:1b:3d:46:b8): tx=10/10; `frames_after=0 data_after=0`
+    (el cliente dejo de transmitir).
+  => **DEAUTH 5GHz PASS**: Reassociation Request al BSSID 5 GHz justo tras el deauth.
+- Antes (cont. 22): spoofing SA CONFIRMADO (`aic_authspoof` -> 45 respuestas a SA
+  falsa) y deauth determinista 2.4GHz CONFIRMADO con RT73 propia (reassoc + ping 3/45).
+- Estado consolidado: TX 5GHz PASS + spoofing SA PASS + deauth 2.4GHz PASS +
+  deauth 5GHz PASS (aire). Bit ACK del CFM no fiable (no se usa).
+- Doc: `driver_re/usb_tx/AIC_TX.md` (cabecera y seccion 5GHz actualizadas).
+- Log: `C:\Users\Public\aic_5ghz2.log`. Script: `aic_5ghz2.ps1`.
+- Pendiente: integracion en la app (comando Tauri con rebind reversible) y
+  repetir 5GHz con cliente propio para evidencia determinista. Sin commit.
+## 2026-12-02 (cont. 24) - AIC8800D80: deauth 5GHz CON victima PROPIA (movil) = PASS
+
+- Objetivo del usuario: desautenticar su propio movil conectado a `La Fory 3H` 5GHz.
+- Descubrimiento (solo lectura): 5GHz clientes `20:fe:00:77:a7:57` (16 tr/10s) y
+  `42:81:41:55:4f:69` (5 tr/10s). 2.4GHz solo la RT73 -> el movil estaba en 5GHz.
+  El usuario confirmo MAC del movil = `42:81:41:55:4f:69`.
+- Deauth DIRECTO (`aic_deauth_client ... fixed 42:81:41:55:4f:69 bssid 1`, x10):
+  tx=10/10 pero el movil siguio con datos -> los moviles modernos ignoran el deauth
+  puntual (re-asocian antes de notarse).
+- NUEVOS MODOS en `src/aic_fw.rs` (15 tests, 0 warnings):
+  - `aic_kick <BSSID> <freq> <client> [count] [reason] [observe]`: N rondas de
+    3 frames (AP->cli, cli->AP, bcast) + observacion con max_gap.
+  - `aic_kick_flood <BSSID> <freq> <client> [flood_secs] [reason] [tail_secs]`:
+    flood sostenido con lectura RX entre rafagas (vence la re-conexion rapida).
+- MEDIDO 2026-12-02 12:22, red propia, vendor restaurado en finally:
+  `aic_fw aic_kick_flood d8:a7:56:31:bf:14 5180 42:81:41:55:4f:69 10 1 10`
+  -> `[rx] 42:81:41:55:4f:69 auth (st=11) -> AP` x3
+     `[rx] 42:81:41:55:4f:69 assoc/reassoc (st=0) -> AP` x4
+     `AIC_KICK_FLOOD fase1 sent=210 data=0 assoc=3 auth=2 probes=2`
+     `AIC_KICK_FLOOD_RESULT sent=210 data=16 assoc=4 auth=3 probes=2 max_gap_ms=14272`
+     `FLOOD CONFIRMADO: 42:81:41:55:4f:69 se desconecto y reconecto`
+  => **DEAUTH 5GHz CON VICTIMA PROPIA PASS**: el movil se desautentico, re-asocio
+  (auth+assoc observados) y estuvo 14,3 s sin datos.
+- Leccion: `data=0` durante el ataque NO es prueba (el movil puede estar en reposo);
+  la prueba es `assoc`/`auth` observados. El deauth puntual no basta: flood.
+- Doc: `driver_re/usb_tx/AIC_TX.md` (seccion "Deauth E2E en 5 GHz con victima
+  propia (movil): CONFIRMADO" + Uso con aic_kick/aic_kick_flood).
+- Logs: `C:\Users\Public\aic_findphone.log`, `aic_phone5.log`, `aic_kickphone.log`,
+  `aic_floodphone.log`. Scripts: `aic_findphone.ps1`, `aic_phone5.ps1`,
+  `aic_kickphone.ps1`, `aic_floodphone.ps1`.
+- Pendiente: integracion en la app (comando Tauri con rebind reversible). Sin commit.
+## 2026-12-02 (cont. 25) - documentalo: cierre documentado E0-31 + estado AGENTS.md
+
+- Peticion del usuario "genial. documentalo. y continua".
+- Completado: `driver_re/usb_tx/AIC_TX.md`, `memory.md` (cont. 22-24),
+  `spec/02-REQUISITOS.md` (E0-31 addenda 1-4), `spec/03-PENDIENTES.md` (D-14),
+  y cabecera de estado del repo `AGENTS.md` (ACTUALIZACION DE ESTADO 2026-12-02).
+- Verificado tras editar docs: `cargo test --bin aic_fw` 15 passed, build release
+  0 warnings; dispositivo `aicusbwifi / oem410.inf`, Status OK. Sin commit.
+## 2026-12-02 (cont. 26) - E0-32 integracion en la app (implementada; E2E pendiente)
+
+- Peticion: "genial. documentalo. y continua" + aprobacion "Integracion completa en la app".
+- Reglas releidas: `C:/Users/INdaHouse/.agents/AGENTS.md` (SDD, 5 reglas, plan aprobado)
+  + `AGENTS.md` repo; usado skill `plan`.
+- Implementado (sin commit):
+  - **driver_re/usb_tx/aic_deauth.ps1** (nuevo): auto-eleva UAC, rebind AIC8800D80
+    -> WinUSB (`UpdateDriverForPlugAndPlayDevices`, `pnputil /add-driver`, pkg firmado),
+    corre `aic_fw.exe aic_kick_flood`, restaura vendor `aicusbwifi/oem410.inf` en
+    `finally`, `AIC_NOHALT=1`, log `C:\Users\Public\aic_deauth_app.log`, resultado
+    `C:\Users\Public\aic_deauth_app.result[.out]`. NO `FIRMWARE(8)`, NO Kali, sin hardcode
+    (todo por param/ruta, restore inf `%windir%\INF\oem410.inf`).
+  - **driver_re/usb_tx/aic_winusb_pkg/** (nuevo): `aic8800_winusb.inf` + `.cat`
+    (paquete WinUSB firmado lab, medido) vendor-eado para instalar.
+  - **src-tauri/src/usb_raw.rs**: nuevo `#[tauri::command] aic_deauth` (E0-32):
+    valida MAC, sin hardcode, resuelve `aic_fw.exe`/`aic_deauth.ps1`/inf via
+    `usb_tx_exe`/`usb_tx_root`, lanza PS elevado, lee result file, parsea
+    `assoc`/`auth`/`max_gap_ms`/`sent`, `success = result==0 && (assoc>0||auth>0)`
+    (nada de simular efecto; honesto si sin re-asociacion; `restored_vendor`).
+    `usb_tx_dir` ahora acepta `aic_fw.exe`; pub `usb_tx_root`.
+  - **src-tauri/src/lib.rs**: registra `usb_raw::aic_deauth` (Tauri camelCase).
+  - **src-tauri/tauri.conf.json**: recursos NSIS +`aic_fw.exe`, `aic_deauth.ps1`,
+    `aic_winusb_pkg/aic8800_winusb.inf`, `.cat`. JSON validado.
+  - **index.html**: panel E0-32 `aic-deauth-panel` (`aic-bssid`, `aic-freq`,
+    `aic-client`, `aic-flood`, `aic-reason`, `aic-confirm`, `aic-result`, boton
+    `aicDeauth`; aviso UAC + restauracion + solo redes propias; no hay boton huerfano).
+  - **src/app.js**: `window.aicDeauth` -> `invoke('aic_deauth', {bssid,freq,client,
+    floodSecs,reason,tailSecs})`, confirmacion obligatoria, validacion MAC, resultado honesto.
+- Verificado: `npm run lint` OK (audit-wiring 85 invokes/74 onclicks, 0 huerfanos),
+  `npx vite build` OK, `cargo build --release` (app) **0 warnings**, `cargo test --lib`
+  **58 passed**, `cargo test --bin aic_fw` 15 passed, JSON + parse `aic_deauth.ps1` OK.
+- E2E app real: se ejecuta `aic_deauth.ps1` elevado contra red propia `La Fory 3H`
+  5180 + cliente propio; **resultado pendiente** (UAC + log `aic_deauth_app.log`).
+- spec: E0-32 APROBADA/EN IMPLEMENTACION; AGENTS.md cabecera 2026-12-02 + E0-32.
+- Pendiente: confirmar E2E PASS + driver restaurado; packaging NSIS real no recompilado;
+  no commit/push.
+## 2026-12-02 (cont. 27) - E0-32 E2E del script aic_deauth.ps1 + restauracion
+
+- Ejecutado `aic_deauth.ps1` elevado contra red propia `La Fory 3H` 5180 +
+  cliente propio `42:81:41:55:4f:69`, pkg WinUSB repo `aic_winusb_pkg`:
+  - `WinUSB bound: WinUSB`
+  - `running: aic_fw.exe aic_kick_flood d8:a7:56:31:bf:14 5180 42:81:41:55:4f:69 10 1 10`
+  - `AIC_KICK_FLOOD fase1 sent=204 data=0 assoc=0 auth=0 probes=0`
+  - `AIC_KICK_FLOOD_RESULT sent=204 data=0 assoc=0 auth=0 probes=0 max_gap_ms=0`
+  - `Vendor restored: aicusbwifi / oem410.inf`, `END result=0`, result file `result=0`,
+    dispositivo `aicusbwifi/oem410.inf` Status OK.
+- Honesto: esta corrida concreta **no** observó re-asociación (cliente inactivo/sin
+  tramas) → `aic_deauth` devolveria `success=false`. El efecto al aire ya está medido
+  en cont. 24 (`assoc`/`auth` + `max_gap_ms=14272`, `FLOOD CONFIRMADO`). Mecanismo +
+  rebind reversible + restauración verificados. `success` requiere `assoc>0||auth>0`.
+- Pendiente: packaging NSIS real (no recompilado) + commit (no pedido). E0-32
+  implementada; verificacion §1 (lint/vite/cargo 0 warnings/58+15 tests) PASS.

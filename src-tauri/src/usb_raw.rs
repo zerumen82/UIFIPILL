@@ -24,6 +24,9 @@ pub struct UsbRawResult {
     pub output: String,
 }
 
+/// Pub: carpeta base de binarios usb_tx (para localizar scripts y paquetes driver).
+pub fn usb_tx_root() -> Option<std::path::PathBuf> { usb_tx_dir() }
+
 /// Resuelve la carpeta base de los binarios usb_tx.
 fn usb_tx_dir() -> Option<std::path::PathBuf> {
     // 1) Junto al exe (dev: src-tauri/target/debug; NSIS: <inst> o <inst>/_up_)
@@ -48,7 +51,11 @@ fn usb_tx_dir() -> Option<std::path::PathBuf> {
         dirs.push(cwd.join("driver_re").join("usb_tx"));
         dirs.push(cwd.join("..").join("driver_re").join("usb_tx"));
     }
-    dirs.into_iter().find(|d| d.join("rt3070_probe.exe").exists() || d.join("target/release/rt3070_probe.exe").exists())
+    dirs.into_iter().find(|d|
+        d.join("rt3070_probe.exe").exists()
+            || d.join("target/release/rt3070_probe.exe").exists()
+            || d.join("aic_fw.exe").exists()
+            || d.join("target/release/aic_fw.exe").exists())
 }
 
 /// Ruta de un binario usb_tx (dev: target/release, instalado: junto a la app).
@@ -611,6 +618,145 @@ pub async fn usb_raw_tx_preflight(channel: u8, monitor_channel: Option<u8>) -> T
     }).await.unwrap_or_else(|_| TxPreflightResult {
         ok: false, requested: channel, actual: None, monitor_channel, message: "join error".into()
     })
+}
+
+// ── E0-32: deauth AIC8800D80 por WinUSB con rebind reversible (no Kali/RT3070) ──
+
+/// Validacion honesta de MAC. Sin hardcode.
+fn is_mac(s: &str) -> bool {
+    let b = s.trim();
+    b.len() == 17 && b.chars().enumerate().all(|(i, c)| if i % 3 == 2 { c == ':' } else { c.is_ascii_hexdigit() })
+}
+
+#[derive(Serialize)]
+pub struct AicDeauthResult {
+    pub success: bool,
+    pub message: String,
+    pub output: String,
+    pub assoc: u32,
+    pub auth: u32,
+    pub max_gap_ms: u64,
+    pub frames_sent: u32,
+    pub restored_vendor: bool,
+}
+
+fn parse_aic_kick(out: &str, key: &str) -> Option<u64> {
+    for tok in out.split(|c: char| c.is_whitespace()) {
+        if let Some(rest) = tok.strip_prefix(key) {
+            if let Ok(v) = rest.trim_matches(',').parse::<u64>() { return Some(v); }
+        }
+    }
+    None
+}
+
+/// Desautentica un cliente propio en 5/2,4 GHz con el AIC8800D80 por USB crudo
+/// WinUSB (`aic_fw.exe aic_kick_flood`). Rebind WinUSB reversible auto-elevado
+/// (UAC) via `aic_deauth.ps1`; restaura siempre vendor `aicusbwifi/oem410.inf`.
+/// Efecto REAL = `assoc`/`auth` observados; nunca simula. NO `FIRMWARE(8)`, NO Kali.
+/// Solo redes propias/autorizadas. Log + resultado en `C:\Users\Public\aic_deauth_app.*`.
+#[command]
+pub async fn aic_deauth(
+    bssid: String,
+    freq: u16,
+    client: String,
+    flood_secs: Option<u32>,
+    reason: Option<u16>,
+    tail_secs: Option<u32>,
+) -> AicDeauthResult {
+    let fail = |msg: String| AicDeauthResult {
+        success: false, message: msg, output: String::new(),
+        assoc: 0, auth: 0, max_gap_ms: 0, frames_sent: 0, restored_vendor: false,
+    };
+
+    let bssid = bssid.trim().to_lowercase();
+    let client = client.trim().to_lowercase();
+    if !is_mac(&bssid) { return fail("❌ BSSID inválido".into()); }
+    if !is_mac(&client) { return fail("❌ Cliente inválido".into()); }
+    let flood_secs = flood_secs.unwrap_or(10).clamp(1, 60);
+    let reason = reason.unwrap_or(1);
+    let tail_secs = tail_secs.unwrap_or(10).clamp(0, 60);
+
+    // Resolver rutas sin hardcode.
+    let root = match usb_tx_root() {
+        Some(d) => d,
+        None => return fail("❌ Binarios usb_tx no encontrados (aic_fw.exe). Compila driver_re/usb_tx.".into()),
+    };
+    let exe = match usb_tx_exe("aic_fw.exe") { Ok(e) => e, Err(e) => return fail(e) };
+    let script = [
+        root.join("aic_deauth.ps1"),
+        root.join("..").join("driver_re").join("usb_tx").join("aic_deauth.ps1"),
+    ].into_iter().find(|p| p.exists())
+      .or_else(|| std::env::var("CARGO_MANIFEST_DIR").ok().and_then(|m|
+            std::path::Path::new(&m).parent().map(|w| w.join("driver_re").join("usb_tx").join("aic_deauth.ps1")))
+          .filter(|p| p.exists()))
+      .map(|p| p.to_string_lossy().into_owned())
+      .unwrap_or_else(|| root.join("aic_deauth.ps1").to_string_lossy().into_owned());
+    if !std::path::Path::new(&script).exists() {
+        return fail(format!("❌ aic_deauth.ps1 no encontrado (buscado en {})", root.display()));
+    }
+    // Paquete WinUSB para AIC (firmado lab). Fallback vacío -> el script usa su ruta por defecto.
+    let usb_inf = {
+        let cands = [
+            root.join("aic_winusb_pkg").join("aic8800_winusb.inf"),
+            root.join("aic8800_winusb.inf"),
+        ];
+        cands.iter().find(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+
+    let log = "C:\\Users\\Public\\aic_deauth_app.log";
+    let result_file = "C:\\Users\\Public\\aic_deauth_app.result";
+    let _ = std::fs::remove_file(result_file);
+    let _ = std::fs::remove_file(format!("{result_file}.out"));
+
+    // PowerShell no-elevado que re-eleva el script (un solo UAC) y espera.
+    let q = |s: &str| s.replace('\'', "''");
+    let inner = format!(
+        "& '{}' -Bssid '{}' -Freq {} -Client '{}' -FloodSecs {} -Reason {} -TailSecs {} \
+         -Exe '{}' -UsbInf '{}' -LogPath '{}' -ResultPath '{}'",
+        q(&script), q(&bssid), freq, q(&client), flood_secs, reason, tail_secs,
+        q(&exe), q(&usb_inf), q(log), q(result_file),
+    );
+
+    let spawn = tauri::async_runtime::spawn_blocking(move || {
+        crate::process_util::hidden_command("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &inner])
+            .output()
+    }).await;
+
+    let _output = match spawn { Ok(Ok(o)) => o, Ok(Err(e)) => return fail(format!("❌ No se pudo lanzar elevación (UAC): {e}")), Err(_) => return fail("join error".into()) };
+
+    // Leer resultado honesto del log/resultado escrito por el script elevado.
+    let result_code = std::fs::read_to_string(result_file)
+        .ok().and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string()))
+        .and_then(|v| v.parse::<i32>().ok());
+    let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
+    let log_text = std::fs::read_to_string(log).unwrap_or_default();
+    let combined = if output.is_empty() { log_text.clone() } else { format!("{output}\n--- log ---\n{log_text}") };
+
+    let assoc = parse_aic_kick(&combined, "assoc=").unwrap_or(0) as u32;
+    let auth = parse_aic_kick(&combined, "auth=").unwrap_or(0) as u32;
+    let max_gap_ms = parse_aic_kick(&combined, "max_gap_ms=").unwrap_or(0);
+    let frames_sent = parse_aic_kick(&combined, "sent=").unwrap_or(0) as u32;
+    let restored_vendor = log_text.contains("Vendor restored:");
+    let result_code = match result_code { Some(c) => c, None => return fail(format!("❌ El script elevado no produjo resultado (¿UAC cancelado?). Log: {log}\n{combined}")) };
+
+    let effect = assoc > 0 || auth > 0;
+    let message = if result_code == 2 {
+        format!("⚠️ acción ejecutada pero vendor NO restaurado (CRITICAL). Verifica con usb_raw_restore. Log {log}")
+    } else if result_code != 0 {
+        format!("❌ deauth no completado (result={result_code}). Log {log}")
+    } else if effect {
+        format!("✅ Deauth al aire confirmado: assoc={assoc} auth={auth} max_gap_ms={max_gap_ms} sent={frames_sent}. Driver restaurado.")
+    } else {
+        format!("⚠️ TX enviado (sent={frames_sent}) pero sin re-asociación observada (assoc=0 auth=0 max_gap_ms={max_gap_ms}). No se simula efecto. Log {log}")
+    };
+
+    AicDeauthResult {
+        success: result_code == 0 && effect,
+        message,
+        output: combined,
+        assoc, auth, max_gap_ms, frames_sent, restored_vendor,
+    }
 }
 
 #[cfg(test)]
