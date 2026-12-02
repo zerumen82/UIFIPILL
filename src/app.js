@@ -4447,6 +4447,32 @@ window.usbRawDiag = async function () {
   }
 };
 
+window.aicPickClient = function (mac) {
+  if (mac && $('aic-client')) $('aic-client').value = mac;
+};
+
+window.aicDetectClients = async function () {
+  const out = $('aic-result');
+  const set = (m) => { if (out) out.textContent = m; };
+  const bssid = (($('aic-bssid') || {}).value || '').trim() || (typeof getSelectedBssid === 'function' ? (getSelectedBssid() || '') : '');
+  const freq = parseInt(($('aic-freq') || {}).value, 10) || 5180;
+  const macRe = /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/;
+  if (!macRe.test(bssid)) { set('❌ BSSID inválido.'); return; }
+  if (!($('aic-confirm') || {}).checked) { set('⚠️ Marca la confirmación (solo redes propias/autorizadas).'); return; }
+  set('Escaneando clientes (read-only, sin TX)… acepta UAC.');
+  log('[aic] scan clients ' + bssid + ' ' + freq + 'MHz', 'info');
+  try {
+    const r = await window.__invoke('aic_scan_clients', { bssid, freq, scanSecs: 8, observeSecs: 2 });
+    const sel = $('aic-clients');
+    if (sel) {
+      sel.innerHTML = '<option value="">— elige el tuyo —</option>' +
+        (r.clients || []).map(c => `<option value="${c.mac}">${c.mac} (${c.frames})</option>`).join('');
+    }
+    if ((r.clients || []).length && $('aic-client')) $('aic-client').value = r.clients[0].mac;
+    set(r.message + '\nElige TU dispositivo en la lista y confirma antes de desautenticar. restored=' + r.restored_vendor);
+    log('[aic] scan: ' + r.message, r.success ? 'ok' : 'warn');
+  } catch (e) { set('❌ ' + e); log('[aic] scan: ' + e, 'error'); }
+};
 window.aicDeauth = async function () {
   const out = $('aic-result');
   const set = (m) => { if (out) out.textContent = m; };

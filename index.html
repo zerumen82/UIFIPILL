@@ -402,6 +402,7 @@
                       <div class="field-row"><label>BSSID 5/2,4 GHz (tu red):</label><input id="aic-bssid" type="text" placeholder="d8:a7:56:31:bf:14"></div>
                       <div class="field-row"><label>Frecuencia MHz (5180=CH36, 2412=CH1):</label><input id="aic-freq" type="number" min="2412" max="5865" value="5180"></div>
                       <div class="field-row"><label>Cliente (MAC propia, obligatorio):</label><input id="aic-client" type="text" placeholder="42:81:41:55:4f:69"></div>
+                      <div class="field-row"><label>Clientes detectados (elige el tuyo):</label><select id="aic-clients" onchange="aicPickClient(this.value)"><option value="">— detectar —</option></select> <button class="atk-btn atk-btn--blue" onclick="aicDetectClients()">&#x1F50D; Detectar clientes</button></div>
                       <div class="field-row"><label>Flood segundos:</label><input id="aic-flood" type="number" min="1" max="60" value="10"></div>
                       <div class="field-row"><label>Reason code:</label><input id="aic-reason" type="number" min="0" max="255" value="1"></div>
                       <div class="field-row"><label><input id="aic-confirm" type="checkbox"> Confirmo que es mi red/cliente o tengo autorización</label></div>

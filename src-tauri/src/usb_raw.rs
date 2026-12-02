@@ -759,6 +759,95 @@ pub async fn aic_deauth(
     }
 }
 
+// ── E0-32b: escaneo read-only de clientes AIC8800D80 (sin TX) ────────────────
+
+#[derive(Serialize)]
+pub struct AicClient {
+    pub mac: String,
+    pub frames: u32,
+}
+
+#[derive(Serialize)]
+pub struct AicScanClientsResult {
+    pub success: bool,
+    pub message: String,
+    pub clients: Vec<AicClient>,
+    pub restored_vendor: bool,
+    pub output: String,
+}
+
+fn parse_aic_clients(out: &str) -> Vec<AicClient> {
+    let mut v: Vec<AicClient> = Vec::new();
+    for line in out.lines() {
+        let t = line.trim();
+        // "  client 42:81:41:55:4f:69 frames=10"
+        if let Some(rest) = t.strip_prefix("client ") {
+            let mut it = rest.split_whitespace();
+            if let (Some(mac), Some(fr)) = (it.next(), it.next()) {
+                if is_mac(mac) {
+                    let frames = fr.strip_prefix("frames=").and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+                    v.push(AicClient { mac: mac.to_lowercase(), frames });
+                }
+            }
+        }
+    }
+    v.sort_by(|a, b| b.frames.cmp(&a.frames));
+    v.dedup_by(|a, b| a.mac == b.mac);
+    v
+}
+
+/// Escaneo read-only de clientes de un AP con el AIC8800D80 (sin TX). Rebind
+/// WinUSB reversible + restaura vendor. No simula; `clients` vacío = no visto.
+/// Sin hardcode. Solo redes propias/autorizadas. NO `FIRMWARE(8)`, NO Kali.
+#[command]
+pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, observe_secs: Option<u32>) -> AicScanClientsResult {
+    let fail = |msg: String| AicScanClientsResult { success: false, message: msg, clients: vec![], restored_vendor: false, output: String::new() };
+    let bssid = bssid.trim().to_lowercase();
+    if !is_mac(&bssid) { return fail("❌ BSSID inválido".into()); }
+    let scan_secs = scan_secs.unwrap_or(8).clamp(1, 60);
+    let observe_secs = observe_secs.unwrap_or(2).clamp(1, 30);
+
+    let root = match usb_tx_root() { Some(d) => d, None => return fail("❌ Binarios usb_tx no encontrados (aic_fw.exe).".into()) };
+    let exe = match usb_tx_exe("aic_fw.exe") { Ok(e) => e, Err(e) => return fail(e) };
+    let script = match [
+        root.join("aic_deauth.ps1"),
+        root.join("..").join("driver_re").join("usb_tx").join("aic_deauth.ps1"),
+    ].into_iter().find(|p| p.exists()) { Some(p) => p.to_string_lossy().into_owned(), None => return fail("❌ aic_deauth.ps1 no encontrado".into()) };
+    let usb_inf = {
+        let cands = [root.join("aic_winusb_pkg").join("aic8800_winusb.inf"), root.join("aic8800_winusb.inf")];
+        cands.iter().find(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+
+    let log = "C:\\Users\\Public\\aic_scan_app.log";
+    let result_file = "C:\\Users\\Public\\aic_scan_app.result";
+    let _ = std::fs::remove_file(result_file);
+    let _ = std::fs::remove_file(format!("{result_file}.out"));
+
+    let q = |s: &str| s.replace('\'', "''");
+    let inner = format!(
+        "& '{}' -Mode scan -Bssid '{}' -Freq {} -FloodSecs {} -TailSecs {} -Exe '{}' -UsbInf '{}' -LogPath '{}' -ResultPath '{}'",
+        q(&script), q(&bssid), freq, scan_secs, observe_secs, q(&exe), q(&usb_inf), q(log), q(result_file),
+    );
+
+    let spawn = tauri::async_runtime::spawn_blocking(move || {
+        crate::process_util::hidden_command("powershell.exe").args(["-NoProfile","-ExecutionPolicy","Bypass","-Command",&inner]).output()
+    }).await;
+    match spawn { Ok(Ok(_)) => {}, Ok(Err(e)) => return fail(format!("❌ elevación UAC: {e}")), Err(_) => return fail("join error".into()) }
+
+    let result_code = std::fs::read_to_string(result_file).ok().and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string())).and_then(|v| v.parse::<i32>().ok());
+    let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
+    let log_text = std::fs::read_to_string(log).unwrap_or_default();
+    let combined = if output.is_empty() { log_text.clone() } else { output.clone() };
+    let restored_vendor = log_text.contains("Vendor restored:");
+    let result_code = match result_code { Some(c) => c, None => return fail(format!("❌ sin resultado (¿UAC cancelado?). {combined}")) };
+    let clients = parse_aic_clients(&combined);
+    let message = if !clients.is_empty() {
+        format!("✅ {} cliente(s) visto(s); el más activo `{}`.", clients.len(), clients[0].mac)
+    } else { "⚠️ Ningún cliente visto (¿tráfico/ventana/2,4 vs 5 GHz?). No se transmitió.".into() };
+
+    AicScanClientsResult { success: result_code == 0, message, clients, restored_vendor, output: combined }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

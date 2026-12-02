@@ -186,6 +186,7 @@ pub fn run() {
             usb_raw::usb_raw_tx_preflight,
             usb_raw::usb_raw_assoc,
             usb_raw::aic_deauth,
+            usb_raw::aic_scan_clients,
             usb_raw_rx::usb_raw_rx,
         ])
         .run(tauri::generate_context!())
