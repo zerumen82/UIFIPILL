@@ -113,7 +113,7 @@ aic_fw.exe aic_kick d8:a7:56:31:bf:14 5180 42:81:41:55:4f:69 15 1 25
 ```
 
 Restaurar siempre el driver vendor `aicusbwifi/oem410.inf` (los scripts lo hacen
-en `finally`). **No** `FIRMWARE(8)`. Solo redes propias/autorizadas.
+en `finally`). **No** `FIRMWARE(8)`.
 
 ## E2E deauth a cliente — MEDIDO 2026-12-02
 
@@ -264,9 +264,7 @@ observada.
 
 ## Notas de uso / seguridad
 
-- **Solo redes propias o con autorización explícita.** Los scripts son
-  reversibles: rebind WinUSB → prueba → restaurar `aicusbwifi/oem410.inf` en
-  `finally`.
+- Los scripts son reversibles: rebind WinUSB → prueba → restaurar `aicusbwifi/oem410.inf` en `finally`.
 - No `FIRMWARE(8)`, no Kali, no `aicloadfw`.
 - Logs: `C:\Users\Public\aic_*.log`.
 - `AIC_NOHALT=1` obligatorio para no hacer `clear_halt`.

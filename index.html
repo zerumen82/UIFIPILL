@@ -146,7 +146,7 @@
           <header class="phead">
             <div>
               <h1>Ataque</h1>
-              <p class="sub">Simple: elige red en Escanear, pulsa Atacar y mira los logs. Solo redes propias/laboratorio.</p>
+              <p class="sub">Simple: elige red en Escanear, pulsa Atacar y mira los logs.</p>
             </div>
           </header>
 
@@ -224,7 +224,7 @@
                 <button class="atk-btn atk-btn--blue" id="atb-cap" onclick="quickAttack('pmkid')"
                         title="Captura la evidencia de la contraseña (PMKID, 60 s) para crackearla después">&#x1F4F7; Capturar contrase&ntilde;a</button>
                 <button class="atk-btn atk-btn--red" id="atb-deauth" onclick="quickAttack('deauth')"
-                        title="Desconecta clientes para forzar el re-handshake (SOLO tu red)">&#x1F6AB; Desconectar</button>
+                        title="Desconecta clientes para forzar el re-handshake (tu red)">&#x1F6AB; Desconectar</button>
                 <button class="atk-btn" id="atb-change" onclick="changeTarget()" style="background:var(--gray)"
                         title="Quitar este objetivo y volver al escaneo para elegir otra red">&#x2716; Cambiar red</button>
                 <button class="atk-btn atk-stop" id="atb-stop" onclick="cancelCurrentAttack()" style="background:var(--red)"
@@ -351,7 +351,7 @@
                     <button class="atk-btn" onclick="usbRawStatus()">&#x1F50D; Estado chip</button>
                     <button class="atk-btn atk-btn--blue" onclick="usbRawInit()">&#x26A1; Init radio (canal, sin kick)</button>
                     <button class="atk-btn atk-btn--green" onclick="usbRawTxBeacon()">&#x1F4E1; TX beacons de prueba</button>
-                    <button class="atk-btn atk-btn--red" onclick="usbRawDeauth()">&#x26A1; Deauth objetivo (SOLO tu red)</button>
+                    <button class="atk-btn atk-btn--red" onclick="usbRawDeauth()">&#x26A1; Deauth objetivo</button>
                     <button class="atk-btn atk-btn--blue" onclick="usbRawSniff()">&#x1F4E1; Sniff (RX mismo chip)</button>
                     <button class="atk-btn atk-btn--blue" onclick="usbRawSniffLong()">&#x1F3A7; Escucha larga (sostenida, cancelable)</button>
                     <button class="atk-btn" onclick="usbRawRestore()">&#x21A9;&#xFE0F; Restaurar antena (WiFi normal)</button>
@@ -362,7 +362,7 @@
                   </div>
                   <div class="atk-fields" style="margin-top:8px">
                     <div class="field-row">
-                      <label>BSSID objetivo (solo tu red):</label>
+                      <label>BSSID objetivo:</label>
                       <input id="usbraw-bssid" type="text" placeholder="AA:BB:CC:DD:EE:FF">
                     </div>
                     <div class="field-row">
@@ -397,7 +397,7 @@
                   <!-- E0-32: deauth AIC8800D80 por WinUSB (no RT3070, no Kali) -->
                   <div class="wiz-step" id="aic-deauth-panel" style="margin-top:12px;border-top:1px solid var(--border,#333);padding-top:10px">
                     <h4 style="margin:4px 0">AIC8800D80 — deauth 2,4/5 GHz (WinUSB reversible)</h4>
-                    <p class="wiz-desc" style="margin:4px 0">Antena propia Wi-Fi 6. Rebind WinUSB reversible (UAC); restaura <code>aicusbwifi/oem410.inf</code>. Mientras actúa, la antena no es WiFi para Windows. <strong>Solo redes propias o con autorización.</strong> El efecto se mide por re-asociación observada, no se simula. Un cliente puntual no siempre responde al deauth puntual: se usa flood bidireccional.</p>
+                    <p class="wiz-desc" style="margin:4px 0">Antena propia Wi-Fi 6. Rebind WinUSB reversible (UAC); restaura <code>aicusbwifi/oem410.inf</code>. Mientras actúa, la antena no es WiFi para Windows. El efecto se mide por re-asociación observada, no se simula. Un cliente puntual no siempre responde al deauth puntual: se usa flood bidireccional.</p>
                     <div class="atk-fields">
                       <div class="field-row"><label>BSSID 5/2,4 GHz (tu red):</label><input id="aic-bssid" type="text" placeholder="d8:a7:56:31:bf:14"></div>
                       <div class="field-row"><label>Frecuencia MHz (5180=CH36, 2412=CH1):</label><input id="aic-freq" type="number" min="2412" max="5865" value="5180"></div>
@@ -405,10 +405,10 @@
                       <div class="field-row"><label>Clientes detectados (elige el tuyo):</label><select id="aic-clients" onchange="aicPickClient(this.value)"><option value="">— detectar —</option></select> <button class="atk-btn atk-btn--blue" onclick="aicDetectClients()">&#x1F50D; Detectar clientes</button></div>
                       <div class="field-row"><label>Flood segundos:</label><input id="aic-flood" type="number" min="1" max="60" value="10"></div>
                       <div class="field-row"><label>Reason code:</label><input id="aic-reason" type="number" min="0" max="255" value="1"></div>
-                      <div class="field-row"><label><input id="aic-confirm" type="checkbox"> Confirmo que es mi red/cliente o tengo autorización</label></div>
+                      <div class="field-row"><label><input id="aic-confirm" type="checkbox"> Confirmo la acción</label></div>
                     </div>
                     <div class="wiz-btns">
-                      <button class="atk-btn atk-btn--red" onclick="aicDeauth()">&#x26A1; Deauth AIC8800D80 (SOLO tu red)</button>
+                      <button class="atk-btn atk-btn--red" onclick="aicDeauth()">&#x26A1; Deauth AIC8800D80</button>
                     </div>
                     <div id="aic-result" class="wiz-status" style="margin-top:8px"></div>
                   </div>

@@ -115,7 +115,7 @@ Panel **AIC8800D80 — deauth 2,4/5 GHz (WinUSB reversible)**:
 1. BSSID de **tu** red (ej. `d8:a7:56:31:bf:14`) · Frecuencia **MHz** (`5180`=CH36, `2412`=CH1)
 2. **Cliente propio MAC** (ej. `42:81:41:55:4f:69`) · Flood segundos · Reason
 3. Marcar **“Confirmo que es mi red/cliente o tengo autorización”**
-4. Botón **Deauth AIC8800D80 (SOLO tu red)** → aprobar **UAC**
+4. Botón **Deauth AIC8800D80** → aprobar **UAC**
 5. Resultado honesto: `success = result==0 && (assoc>0||auth>0)` + `restored=true`
 
 Comando Tauri subyacente:
@@ -157,7 +157,7 @@ sequenceDiagram
   participant H as hashcat
   U->>A: escanear (red propia)
   A->>A: elegir BSSID/canal (hereda)
-  A->>C: deauth propio (RT3070/AIC, SOLO tu red)
+  A->>C: deauth propio (RT3070/AIC)
   C->>A: re-asociación → EAPOL M1..M4 / PMKID
   A->>A: conversor nativo .22000 (MIC real + ESSID)
   A->>H: hashcat -m 22000 + wordlist
