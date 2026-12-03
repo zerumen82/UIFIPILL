@@ -127,7 +127,8 @@ pub fn run() {
             eviltwin::verify_candidate,
             // Conexión a la red atacada: perfil netsh + keygen Comtrend
             connect::wifi_connect,
-            connect::wifi_probe_trigger,
+            // RETIRADO 2026-12-03: wifi_probe_trigger (connect.rs) — cliente
+            // falso, M2 no crackeable. No registrar de nuevo.
             connect::wifi_reset_admin,
             connect::wifi_disconnect,
             keygen::keygen_detect,

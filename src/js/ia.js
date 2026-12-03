@@ -98,13 +98,23 @@ const IA_TOOL_SPECS = {
   detect_clients:  { cmd: 'detect_clients',   args: a => ({ ifaceGuid: a.iface_guid, bssid: a.bssid, durationSecs: a.duration_seconds || ((window.IA_CONFIG && window.IA_CONFIG.detectClientsSeconds) || 12) }) },
   generate_dictionary: { cmd: 'generate_dictionary', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '' }) },
   generate_dictionary_ai: { cmd: 'generate_dictionary_ai', args: a => ({ ssid: a.ssid || '', bssid: a.bssid || '', hints: a.hints || '', limit: a.limit || ((window.IA_CONFIG && window.IA_CONFIG.generateLimit) || 400) }) },
-  trigger_handshake:  { cmd: 'wifi_probe_trigger', experimental: true, note: 'fabrica cliente con clave inventada; su M2 no es crackeable', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || null, duration_seconds: ((window.IA_CONFIG && window.IA_CONFIG.triggerSeconds) || 15) }) },
+  // RETIRADO 2026-12-03: `trigger_handshake` (wifi_probe_trigger) fabricaba un
+  // cliente con clave inventada → su M2 no es crackeable. Nunca estuvo en el
+  // catálogo del backend, así que el modelo no podía proponerlo. Se elimina de
+  // la lista blanca para que tampoco pueda ejecutarse por nombre.
   pmkid_probe:        { cmd: 'usb_raw_assoc', experimental: true, note: 'provocar PMKID; verifica material real', args: a => ({ ssid: a.ssid, bssid: a.bssid, channel: a.channel || ((window.IA_CONFIG && window.IA_CONFIG.pmkidChannel) || 11) }) },
+  // AIC8800D80: única vía RF MEDIDA con esta antena (deauth + EAPOL + .22000 +
+  // hashcat por WinUSB, 2026-12-03). NO tiene monitor (0 tramas, medido
+  // 2026-11-27). Los argumentos al invoke van en camelCase (regla del proyecto):
+  // Tauri v2 los convierte a los snake_case de Rust.
+  aic_handshake:      { cmd: 'aic_handshake', args: a => ({ bssid: a.bssid, freq: (a.freq || (window.channelToFreqMhz ? window.channelToFreqMhz(a.channel) : null)), ssid: a.ssid, client: a.client || null, count: (a.count != null ? a.count : 8), scanSecs: (a.scan_secs != null ? a.scan_secs : (a.scanSecs != null ? a.scanSecs : 10)), observeSecs: (a.observe_secs != null ? a.observe_secs : (a.observeSecs != null ? a.observeSecs : 15)) }) },
+  aic_deauth:         { cmd: 'aic_deauth', args: a => ({ bssid: a.bssid, freq: (a.freq || (window.channelToFreqMhz ? window.channelToFreqMhz(a.channel) : null)), client: a.client, floodSecs: (a.flood_secs != null ? a.flood_secs : (a.floodSecs != null ? a.floodSecs : 10)), reason: (a.reason != null ? a.reason : 1), tailSecs: (a.tail_secs != null ? a.tail_secs : (a.tailSecs != null ? a.tailSecs : 10)) }) },
+  aic_scan_clients:   { cmd: 'aic_scan_clients', args: a => ({ bssid: a.bssid, freq: (a.freq || (window.channelToFreqMhz ? window.channelToFreqMhz(a.channel) : null)), scanSecs: (a.scan_secs != null ? a.scan_secs : (a.scanSecs != null ? a.scanSecs : 8)), observeSecs: (a.observe_secs != null ? a.observe_secs : (a.observeSecs != null ? a.observeSecs : 2)) }) },
   // P0 (2026-11-26): diagnóstico reactivo — herramientas de SOLO LECTURA (salvo rx).
   verify_channel_rf:  { cmd: 'verify_channel_rf', args: a => ({ guid: a.guid, secs: a.secs || 3, bssid: a.bssid }) },
   usb_raw_status:     { cmd: 'usb_raw_status', args: () => ({}) },
-  usb_raw_rx:         { cmd: 'usb_raw_rx', args: a => ({ duration_secs: a.duration_secs || ((window.IA_CONFIG && window.IA_CONFIG.usbRxSeconds) || 15) }) },
-  convert_ethernet_eapol: { cmd: 'convert_ethernet_eapol', args: a => ({ pcap_path: a.pcap_path, ssid: a.ssid, bssid: a.bssid }) },
+  usb_raw_rx:         { cmd: 'usb_raw_rx', args: a => ({ durationSecs: (a.duration_secs != null ? a.duration_secs : (a.durationSecs != null ? a.durationSecs : ((window.IA_CONFIG && window.IA_CONFIG.usbRxSeconds) || 15))) }) },
+  convert_ethernet_eapol: { cmd: 'convert_ethernet_eapol', args: a => ({ pcapPath: (a.pcap_path || a.pcapPath), ssid: a.ssid, bssid: a.bssid }) },
 };
 
 window.iaValidateTool = function (name, args) {
@@ -162,10 +172,23 @@ window.iaValidateTool = function (name, args) {
     if (!reBssid.test(a.bssid || '')) return { ok: false, error: 'BSSID inválido' };
     if (a.channel != null && (!Number.isInteger(a.channel) || a.channel < 1 || a.channel > 14)) return { ok: false, error: 'Canal inválido' };
   }
-  if (name === 'trigger_handshake') {
-    if (!String(a.ssid || '').trim()) return { ok: false, error: 'SSID requerido para el auto-gatillo' };
+  // AIC8800D80 (WinUSB): trabaja con FRECUENCIA real (MHz), no con canal.
+  if (name === 'aic_handshake' || name === 'aic_deauth' || name === 'aic_scan_clients') {
     if (!reBssid.test(a.bssid || '')) return { ok: false, error: 'BSSID inválido' };
-    if (a.channel != null && (!Number.isInteger(a.channel) || a.channel < 1 || a.channel > 14)) return { ok: false, error: 'Canal inválido' };
+    const freq = Number(a.freq);
+    if (!Number.isInteger(freq) || freq < 2412 || freq > 5865) return { ok: false, error: 'Frecuencia inválida (2412..5865 MHz)' };
+    if (name === 'aic_handshake' && (typeof a.ssid !== 'string' || !a.ssid.trim() || a.ssid.length > 64)) return { ok: false, error: 'SSID requerido (≤64)' };
+    if ((name === 'aic_handshake' || name === 'aic_deauth') && a.client && !reBssid.test(a.client)) return { ok: false, error: 'MAC de cliente inválida' };
+    if (name === 'aic_deauth') {
+      if (!reBssid.test(a.client || '')) return { ok: false, error: 'Cliente requerido para aic_deauth' };
+      if (/^ff:ff:ff:ff:ff:ff$/i.test(a.client || '')) return { ok: false, error: 'aic_deauth no permite broadcast ciego (cliente real requerido)' };
+      if (a.flood_secs != null && (!Number.isInteger(a.flood_secs) || a.flood_secs < 1 || a.flood_secs > 60)) return { ok: false, error: 'flood_secs fuera de rango (1..60)' };
+      if (a.reason != null && (!Number.isInteger(a.reason) || a.reason < 1 || a.reason > 255)) return { ok: false, error: 'reason fuera de rango (1..255)' };
+      if (a.tail_secs != null && (!Number.isInteger(a.tail_secs) || a.tail_secs < 0 || a.tail_secs > 60)) return { ok: false, error: 'tail_secs fuera de rango (0..60)' };
+    }
+    if (name === 'aic_handshake' && a.count != null && (!Number.isInteger(a.count) || a.count < 1 || a.count > 30)) return { ok: false, error: 'count fuera de rango (1..30)' };
+    if ((name === 'aic_handshake' || name === 'aic_scan_clients') && a.scan_secs != null && (!Number.isInteger(a.scan_secs) || a.scan_secs < 1 || a.scan_secs > 60)) return { ok: false, error: 'scan_secs fuera de rango (1..60)' };
+    if ((name === 'aic_handshake' || name === 'aic_scan_clients') && a.observe_secs != null && (!Number.isInteger(a.observe_secs) || a.observe_secs < 0 || a.observe_secs > 60)) return { ok: false, error: 'observe_secs fuera de rango (0..60)' };
   }
   if ((name === 'profile_target' || name === 'deauth_burst') && !reBssid.test(a.bssid || '')) return { ok: false, error: 'BSSID inválido' };
   if (name === 'deauth_burst') {
@@ -192,9 +215,12 @@ window.iaValidateTool = function (name, args) {
     if (!reBssid.test(a.bssid || '')) return { ok: false, error: 'BSSID inválido' };
     if (a.secs != null && (!Number.isInteger(a.secs) || a.secs < 2 || a.secs > 10)) return { ok: false, error: 'Segundos fuera de rango (2..10)' };
   }
-  if (name === 'usb_raw_rx' && a.duration_secs != null && (!Number.isInteger(a.duration_secs) || a.duration_secs < 5 || a.duration_secs > 120)) return { ok: false, error: 'Duración RX fuera de rango (5..120)' };
+  if (name === 'usb_raw_rx') {
+    const d = (a.duration_secs != null ? a.duration_secs : a.durationSecs);
+    if (d != null && (!Number.isInteger(d) || d < 5 || d > 120)) return { ok: false, error: 'Duración RX fuera de rango (5..120)' };
+  }
   if (name === 'convert_ethernet_eapol') {
-    if (!pathOk(a.pcap_path)) return { ok: false, error: 'Ruta pcap inválida' };
+    if (!pathOk(a.pcap_path || a.pcapPath)) return { ok: false, error: 'Ruta pcap inválida' };
     if (typeof a.ssid !== 'string' || !a.ssid.length || a.ssid.length > 64) return { ok: false, error: 'SSID inválido' };
     if (!reBssid.test(a.bssid || '')) return { ok: false, error: 'BSSID inválido' };
   }
@@ -288,8 +314,9 @@ window.iaConsoleAsk = async function (q) {
   var strict = [
     'Eres el orquestador de herramientas de seguridad WiFi (redes propias o autorizadas).',
     'RESPONDE SOLO con bloques <tool_call>{"name":"nombre","arguments":{...}}</tool_call>, uno por herramienta, sin texto ni numeración.',
-    'Herramientas: scan_networks, detect_adapters, profile_target, activate_monitor, capture_packets, convert_pcap, inspect_hash, crack_hash, restore_managed.',
-    'Plan sugerido: scan_networks y detect_adapters; si el usuario pide atacar, añade profile_target, activate_monitor, capture_packets (60s), convert_pcap, inspect_hash, crack_hash y restore_managed.',
+    'Herramientas: scan_networks, detect_adapters, profile_target, activate_monitor, capture_packets, convert_pcap, inspect_hash, crack_hash, restore_managed, verify_channel_rf, detect_clients, deauth_burst, aic_handshake, aic_scan_clients, aic_deauth.',
+    'Plan sugerido: scan_networks y detect_adapters; si el usuario pide atacar, añade profile_target, verify_channel_rf, detect_clients, deauth_burst (solo con clientes reales), capture_packets (60s), convert_pcap, inspect_hash, crack_hash y restore_managed.',
+    'Con un AIC8800D80 (sin monitor) usa aic_handshake: deauth + captura EAPOL + .22000 + crack en un solo paso por WinUSB. NO uses trigger_handshake (retirado).',
     'Petición del usuario: ' + text
   ].join('\n') + await window.iaMemoryContext();
   var reply = '';
@@ -353,7 +380,7 @@ window.iaConsoleAsk = async function (q) {
 
 window.iaConsoleAskCommand = async function (q) {
   var cmd = String(q || '').trim().toLowerCase();
-  if (cmd === 'ayuda' || cmd === 'help') return 'Comandos: escanear | atacar | estado | diccionario | ayuda. O pide algo con herramientas (p. ej. «usa las tools para atacar»).';
+  if (cmd === 'ayuda' || cmd === 'help') return 'Comandos: escanear | atacar | handshake aic | estado | diccionario | ayuda. O pide algo con herramientas (p. ej. «usa las tools para atacar»).';
   if (/^(recuerda|aprende|guarda)/.test(cmd)) {
     var val = String(q || '').replace(/^(recuerda|aprende|guarda)\s*/i, '').trim();
     if (!val) return 'Dime qué quieres que recuerde: «recuerda usar PMKID primero».';
@@ -369,6 +396,15 @@ window.iaConsoleAskCommand = async function (q) {
       return ns.map(function (n) { return '• ' + n.key + ': ' + n.value; }).join('\n');
     } catch (e) { return 'No se pudo leer la memoria: ' + e; }
   }
+  if (/^(aic|handshake aic|aic.?handshake|handshake r[aá]pido)/.test(cmd)) {
+    var bA = (window.getSelectedBssid && window.getSelectedBssid()) || (document.getElementById('attack-bssid') || {}).value || '';
+    var sA = (document.getElementById('simple-target-label')?.textContent || '').replace('Objetivo: ', '');
+    var chA = (window.selectedChannel && window.selectedChannel()) || 0;
+    if (!bA || !sA || !chA) return 'Selecciona la red en Escanear (BSSID, SSID y canal) para el handshake AIC de 1 paso.';
+    if (typeof window.runAicHandshake !== 'function') return 'Handshake AIC no disponible en esta versión.';
+    try { var rA = await window.runAicHandshake({ bssid: bA, ssid: sA, channel: chA }); return (rA && rA.message) || JSON.stringify(rA); }
+    catch (e) { return 'Handshake AIC falló: ' + e; }
+  }
   if (/^(pmkid|provocar pmkid)/.test(cmd)) {
     var b = (window.getSelectedBssid && window.getSelectedBssid()) || (document.getElementById('attack-bssid') || {}).value || '';
     var s = (document.getElementById('simple-target-label')?.textContent || '').replace('Objetivo: ', '');
@@ -377,13 +413,8 @@ window.iaConsoleAskCommand = async function (q) {
     catch (e) { return 'pmkid_probe falló: ' + e; }
   }
   if (/^(gatillo|trigger|auto.?gatillo)/.test(cmd)) {
-    var b = (window.getSelectedBssid && window.getSelectedBssid()) || (document.getElementById('attack-bssid') || {}).value || '';
-    var s = (document.getElementById('simple-target-label')?.textContent || '').replace('Objetivo: ', '');
-    if (!b || !s) return 'Selecciona primero una red objetivo en Escanear.';
-    try {
-      var t = await window.iaTriggerHandshake({ ssid: s, bssid: b, channel: null });
-      return (t && t.message) || 'Auto-gatillo terminado.';
-    } catch (e) { return 'Auto-gatillo falló: ' + e; }
+    return 'El «gatillo» de cliente falso está RETIRADO: fabricaba un M2 con clave inventada (no crackeable). ' +
+      'Usa «handshake aic» (AIC8800D80: deauth + EAPOL + crack en 1 paso) o «atacar» con un cliente real detectado.';
   }
   if (/^(diccionario.?ia|wordlist.?ia|diccionario con ia|genera diccionario.?ia)/.test(cmd)) {
     var bssid = (window.getSelectedBssid && window.getSelectedBssid()) || (document.getElementById('attack-bssid') || {}).value || '';
@@ -534,7 +565,15 @@ window.runToolLoop = async function (toolCalls, opts) {
     if (name === 'crack_hash' && lastHash) args.hash_file = lastHash;
 
     const v = window.iaValidateTool(name, args);
-    if (v.ok && v.experimental) { lines.push('… ' + name + ' (experimental: ' + (v.note || 'manual') + ')'); if (window.log) window.log('[IA] ' + name + ' experimental', 'warn'); }
+    // 2026-12-03: las herramientas `experimental` (fabrican material no
+    // crackeable o dependen de HW retirado) NO se ejecutan en un flujo
+    // automático. Se omiten con nota honesta; el usuario puede lanzarlas a mano.
+    if (v.ok && v.experimental && !opts.allowExperimental) {
+      skipped++;
+      lines.push('… ' + name + ' OMITIDO (experimental en modo automático: ' + (v.note || 'manual') + ')');
+      if (window.log) window.log('[IA] ' + name + ' omitido: experimental en modo automático.', 'warn');
+      continue;
+    }
     if (!v.ok) { rejected++; lines.push('✗ ' + name + ': ' + v.error); if (window.log) window.log('[IA] ' + name + ': ' + v.error, 'warn'); continue; }
     const msg = (typeof opts.confirmMessage === 'function')
       ? await opts.confirmMessage(name, args, stepIdx, calls.length)
@@ -563,6 +602,7 @@ window.runToolLoop = async function (toolCalls, opts) {
       rejected++;
       lines.push('✗ ' + name + ': ' + e);
       if (window.log) window.log('[IA] ' + name + ' error: ' + e, 'error');
+      if (typeof opts.onError === 'function') { try { await opts.onError(name, e, args, stepIdx, calls.length); } catch (_) {} }
     }
   }
   if ((ranMonitor || ranMonitorLocal) && !calls.some(c => c && c.name === 'restore_managed')) {

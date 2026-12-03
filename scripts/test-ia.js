@@ -68,6 +68,36 @@ async function main() {
   const r3 = await W.runToolLoop([{ name: 'scan_networks', arguments: {} }]);
   ok(r3.cancelled === true && invoked.length === 0, 'iaCancel cancela antes del primer paso');
 
+  // ── 2026-12-03: AIC8800D80 + argumentos camelCase + trigger retirado ───────
+  ok(W.iaValidateTool('trigger_handshake', { ssid: 'x', bssid: 'd8:a7:56:31:bf:13' }).ok === false,
+    'trigger_handshake retirado de la lista blanca');
+  const aic = W.iaValidateTool('aic_handshake', { bssid: 'd8:a7:56:31:bf:13', freq: 2412, ssid: 'Red' });
+  ok(aic.ok === true && aic.cmd === 'aic_handshake' && aic.invokeArgs.bssid === 'd8:a7:56:31:bf:13' &&
+     aic.invokeArgs.freq === 2412 && aic.invokeArgs.ssid === 'Red', 'aic_handshake válido');
+  ok(aic.invokeArgs.scanSecs === 10 && aic.invokeArgs.observeSecs === 15 && aic.invokeArgs.count === 8,
+    'aic_handshake defaults camelCase (scanSecs/observeSecs/count)');
+  ok(W.iaValidateTool('aic_handshake', { bssid: 'd8:a7:56:31:bf:13', freq: 2412, ssid: '' }).ok === false,
+    'aic_handshake sin SSID rechazado');
+  ok(W.iaValidateTool('aic_handshake', { bssid: 'd8:a7:56:31:bf:13', freq: 99999, ssid: 'x' }).ok === false,
+    'aic_handshake frecuencia inválida rechazada');
+  const aicDa = W.iaValidateTool('aic_deauth', { bssid: 'd8:a7:56:31:bf:13', freq: 5180, client: '00:11:22:33:44:55' });
+  ok(aicDa.ok === true && aicDa.cmd === 'aic_deauth' && aicDa.invokeArgs.client === '00:11:22:33:44:55', 'aic_deauth válido');
+  ok(W.iaValidateTool('aic_deauth', { bssid: 'd8:a7:56:31:bf:13', freq: 5180, client: 'ff:ff:ff:ff:ff:ff' }).ok === false,
+    'aic_deauth rechaza broadcast ciego');
+  ok(W.iaValidateTool('aic_deauth', { bssid: 'd8:a7:56:31:bf:13', freq: 5180, client: '00:11:22:33:44' }).ok === false,
+    'aic_deauth cliente MAC inválida rechazado');
+  const aicScan = W.iaValidateTool('aic_scan_clients', { bssid: 'd8:a7:56:31:bf:13', freq: 2412 });
+  ok(aicScan.ok === true && aicScan.cmd === 'aic_scan_clients' && aicScan.invokeArgs.scanSecs === 8, 'aic_scan_clients válido');
+  const rx = W.iaValidateTool('usb_raw_rx', { duration_secs: 15 });
+  ok(rx.ok === true && rx.invokeArgs.durationSecs === 15 && rx.invokeArgs.duration_secs === undefined, 'usb_raw_rx -> durationSecs (camelCase)');
+  ok(W.iaValidateTool('usb_raw_rx', { duration_secs: 3 }).ok === false, 'usb_raw_rx duración fuera de rango rechazada');
+  const ep = W.iaValidateTool('convert_ethernet_eapol', { pcap_path: '/tmp/a.pcap', ssid: 'x', bssid: 'd8:a7:56:31:bf:13' });
+  ok(ep.ok === true && ep.invokeArgs.pcapPath === '/tmp/a.pcap' && ep.invokeArgs.pcap_path === undefined, 'convert_ethernet_eapol -> pcapPath');
+  // experimental bloqueado en modo automático
+  invoked.length = 0;
+  const r4 = await W.runToolLoop([{ name: 'pmkid_probe', arguments: { ssid: 'x', bssid: 'd8:a7:56:31:bf:13', channel: 1 } }]);
+  ok(r4.executed === 0 && r4.skipped === 1 && !invoked.some(([c]) => c === 'usb_raw_assoc'), 'experimental no se ejecuta en modo automático');
+
   console.log(`\nIA offline: ${pass} PASS, ${fail} FAIL`);
   process.exitCode = fail ? 1 : 0;
 }

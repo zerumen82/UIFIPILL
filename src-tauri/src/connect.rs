@@ -132,7 +132,10 @@ pub async fn wifi_connect(app: AppHandle, ssid: String, password: String, iface_
     }
 }
 
-// ── E0-24 fase A: auto-gatillo M1/M2 con la ÚNICA radio WiFi (RT73) ─────────
+// ── RETIRADO 2026-12-03: auto-gatillo M1/M2 (wifi_probe_trigger) ────────────
+// Se conserva el código histórico pero NO se registra como comando Tauri: el
+// cliente se asocia con una clave inventada y su M2 no es crackeable. La vía
+// medida es deauth a un cliente REAL o, con AIC8800D80, `aic_handshake`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProbeResult {
     pub success: bool,
@@ -145,7 +148,7 @@ pub struct ProbeResult {
 /// Intenta asociarse con una clave falsa para provocar el 4-way handshake de un
 /// AP SIN clientes, capturando EAPOL en la propia interfaz managed (DLT 1).
 /// El perfil es temporal (nombre único) y se borra siempre al terminar.
-#[command]
+#[allow(dead_code)]
 pub async fn wifi_probe_trigger(
     app: AppHandle,
     ssid: String,

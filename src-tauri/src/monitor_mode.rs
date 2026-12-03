@@ -236,6 +236,47 @@ pub struct ChannelResult {
     pub message:  String,
 }
 
+/// Veredicto de `verify_channel_rf`. Antes devolvía solo un texto y el
+/// frontend no podía distinguir "no veo el AP" (canal equivocado) de
+/// "no veo NADA" (RX muerto / interfaz que no captura). Esa confusión hacía
+/// que el cazador reintentara en bucle contra un monitor sordo.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChannelVerifyResult {
+    pub success: bool,
+    pub message: String,
+    /// Tramas reales entregadas por wpcap en la ventana de captura.
+    pub packets: u64,
+    /// Beacons 802.11 parseados (todos los canales).
+    pub beacons: usize,
+    /// Canal con más beacons (0 = ninguno).
+    pub dominant: u8,
+    /// Beacons del BSSID objetivo.
+    pub target_hits: usize,
+    /// packets > 0: la radio entrega tramas en monitor. false = RX muerto.
+    pub rx_alive: bool,
+    pub error: Option<String>,
+}
+
+impl ChannelVerifyResult {
+    fn error(msg: String, packets: u64) -> Self {
+        ChannelVerifyResult {
+            success: false, message: msg.clone(), packets, beacons: 0,
+            dominant: 0, target_hits: 0, rx_alive: packets > 0, error: Some(msg),
+        }
+    }
+}
+
+/// MAC "aa:bb:cc:dd:ee:ff" (también con '-') → bytes. None si no es válida.
+fn parse_mac6(s: &str) -> Option<[u8; 6]> {
+    let p: Vec<&str> = s.trim().split([':', '-']).collect();
+    if p.len() != 6 { return None; }
+    let mut o = [0u8; 6];
+    for (i, x) in p.iter().enumerate() {
+        o[i] = u8::from_str_radix(x, 16).ok()?;
+    }
+    if o.iter().all(|&x| x != 0) { Some(o) } else { None }
+}
+
 /// Canal 2.4 GHz → kHz para OID_DOT11_CURRENT_FREQUENCY (1→2412000 … 14→2484000).
 pub(crate) fn channel_to_khz(ch: u8) -> Option<u32> {
     match ch {
@@ -388,44 +429,54 @@ pub async fn set_monitor_channel(iface_guid: String, channel: u8) -> ChannelResu
 
     let r = match handle {
         Some((h, path)) => {
-            // 1) OID estándar
-            let mut set_res = npf_set_oid(h, OID_DOT11_CURRENT_CHANNEL, &ulong_le(channel as u32));
-            // 2) Fallback por frecuencia
-            if set_res.is_err() {
-                if let Some(khz) = channel_to_khz(channel) {
-                    set_res = npf_set_oid(h, OID_DOT11_CURRENT_FREQUENCY, &khz.to_le_bytes());
+            // 1) OID estándar (canal). 2) Fallback por frecuencia. 3) OID
+            // privado Ralink (best-effort: algunos miniports aceptan OIDs
+            // desconocidos sin mover la radio, así que NO cuenta como éxito).
+            let mut detail: Vec<String> = Vec::new();
+            let mut ok = false;
+            match npf_set_oid(h, OID_DOT11_CURRENT_CHANNEL, &ulong_le(channel as u32)) {
+                Ok(()) => ok = true,
+                Err(e) => detail.push(format!("OID canal: {e}")),
+            }
+            if !ok {
+                match channel_to_khz(channel) {
+                    Some(khz) => match npf_set_oid(h, OID_DOT11_CURRENT_FREQUENCY, &khz.to_le_bytes()) {
+                        Ok(()) => ok = true,
+                        Err(e) => detail.push(format!("OID frecuencia: {e}")),
+                    },
+                    None => detail.push("sin frecuencia para ese canal".into()),
                 }
             }
-            // 3) OID privado Ralink (RT2870/RT3070) — el que realmente mueve la radio
-            let _ = npf_set_oid(h, OID_RT2870_CHANNEL, &ulong_le(channel as u32));
+            if let Err(e) = npf_set_oid(h, OID_RT2870_CHANNEL, &ulong_le(channel as u32)) {
+                detail.push(format!("OID privado Ralink: {e}"));
+            }
             close_handle(h);
-            match set_res {
-                Err(e) => ChannelResult { success: false, channel: 0,
-                    message: format!("[X] No se pudo cambiar canal: {}", e) },
-                Ok(()) => {
-                    // Verificado con HW + driver parcheado (2026-09-21): el GET de
-                    // OID_DOT11_CURRENT_CHANNEL devuelve un valor CACHEADO (siempre el
-                    // canal previo), aunque la radio SÍ cambió (probado leyendo los
-                    // beacons DS Param de una captura: solo aparecen APs del canal
-                    // pedido). Reintentamos el GET por si acaso; si el SET fue aceptado
-                    // sin error, damos éxito con nota del readback.
-                    let mut actual = read_channel(&guid);
-                    for _ in 0..3 {
-                        if actual == Some(channel) { break; }
-                        std::thread::sleep(std::time::Duration::from_millis(300));
-                        actual = read_channel(&guid);
-                    }
-                    if actual == Some(channel) {
-                        ChannelResult { success: true, channel,
-                            message: format!("[OK] Canal {} confirmado en {}", channel, path) }
-                    } else {
-                        ChannelResult { success: true, channel,
-                            message: format!(
-                                "[OK] Canal {} aplicado (SET aceptado). Readback GET da {:?}: \
-                                 valor cacheado del driver, no fiable — verificado por beacons \
-                                 capturados ({}).",
-                                channel, actual, path) }
-                    }
+            if !ok {
+                ChannelResult { success: false, channel: 0,
+                    message: format!("[X] No se pudo cambiar canal {}: {}", channel, detail.join(" | ")) }
+            } else {
+                // Verificado con HW + driver parcheado (2026-09-21): el GET de
+                // OID_DOT11_CURRENT_CHANNEL devuelve un valor CACHEADO (siempre el
+                // canal previo), aunque la radio SÍ cambió (probado leyendo los
+                // beacons DS Param de una captura: solo aparecen APs del canal
+                // pedido). Reintentamos el GET por si acaso; si el SET fue aceptado
+                // sin error, damos éxito con nota del readback.
+                let mut actual = read_channel(&guid);
+                for _ in 0..3 {
+                    if actual == Some(channel) { break; }
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    actual = read_channel(&guid);
+                }
+                if actual == Some(channel) {
+                    ChannelResult { success: true, channel,
+                        message: format!("[OK] Canal {} confirmado en {}", channel, path) }
+                } else {
+                    ChannelResult { success: true, channel,
+                        message: format!(
+                            "[OK] Canal {} aplicado (SET aceptado). Readback GET da {:?}: \
+                             valor cacheado del driver, no fiable — verificado por beacons \
+                             capturados ({}).",
+                            channel, actual, path) }
                 }
             }
         }
@@ -558,6 +609,37 @@ mod lab_tests {
     //! - `lab_channel_rf`: IGNORADO; prueba RF dura del cambio de canal
     //!   (captura + IE DS Parameter Set). `cargo test --lib lab_channel_rf -- --ignored --nocapture`
     use super::*;
+
+    /// 2026-12-03: el parser de BSSID decide si se cuentan beacons del
+    /// objetivo. Un fallo silencioso (BSSID inválido tratado como "n/d")
+    /// hacía que el cazador nunca pudiera confirmar el canal.
+    #[test]
+    fn parse_mac6_valid_and_invalid() {
+        assert_eq!(parse_mac6("d8:a7:56:31:bf:14"), Some([0xd8, 0xa7, 0x56, 0x31, 0xbf, 0x14]));
+        assert_eq!(parse_mac6("D8-A7-56-31-BF-14"), Some([0xd8, 0xa7, 0x56, 0x31, 0xbf, 0x14]));
+        assert_eq!(parse_mac6("00:00:00:00:00:00"), None);
+        assert_eq!(parse_mac6("d8:a7:56:31:bf"), None);
+        assert_eq!(parse_mac6("zz:a7:56:31:bf:14"), None);
+    }
+
+    #[test]
+    fn channel_to_khz_2g_only() {
+        assert_eq!(channel_to_khz(1), Some(2_412_000));
+        assert_eq!(channel_to_khz(6), Some(2_437_000));
+        assert_eq!(channel_to_khz(13), Some(2_472_000));
+        assert_eq!(channel_to_khz(14), Some(2_484_000));
+        assert_eq!(channel_to_khz(36), None);
+    }
+
+    /// rx_alive se deriva de las tramas reales, no de los beacons: una captura
+    /// con 0 tramas debe poder distinguirse de "canal equivocado".
+    #[test]
+    fn verify_error_keeps_rx_flag() {
+        let r = ChannelVerifyResult::error("captura fallo".into(), 0);
+        assert!(!r.success && !r.rx_alive);
+        let r = ChannelVerifyResult::error("pcap invalido".into(), 7);
+        assert!(!r.success && r.rx_alive);
+    }
 
     /// Histograma de beacons por canal leído de un .pcap Npcap (DLT 105/127).
     /// Devuelve (canal→nº beacons, total de beacons). Canal 0 = beacon sin IE DS.
@@ -804,43 +886,40 @@ mod lab_tests {
 }
 
 #[tauri::command]
-pub async fn verify_channel_rf(guid: String, secs: Option<u64>, bssid: Option<String>) -> String {
+pub async fn verify_channel_rf(guid: String, secs: Option<u64>, bssid: Option<String>) -> ChannelVerifyResult {
     // P5-x (2026-11-26): bssid obligatorio cuando se verifica el canal de una red objetivo.
     // Si no se provee, el comando no puede contar beacons del objetivo y el resultado
     // sería incompleto. Obligar su uso evita resultados engañosos.
     let bssid_str = match bssid {
-        Some(b) => b,
-        None => return "Error: parámetro bssid obligatorio para verify_channel_rf. Provee el BSSID del objetivo.".into(),
+        Some(b) if !b.trim().is_empty() => b,
+        _ => return ChannelVerifyResult::error(
+            "Error: parámetro bssid obligatorio para verify_channel_rf. Provee el BSSID del objetivo.".into(), 0),
     };
-    let s = secs.unwrap_or(3).clamp(2, 10);
     // Objetivo: si se da el BSSID, contamos SUS beacons. Es la prueba fiable
     // de que la radio escucha en el canal del AP (el "canal dominante" solo
     // dice en qué canal estábamos escuchando, no si allí está el objetivo).
-    let want: Option<[u8; 6]> = {
-        let b = bssid_str.trim();
-        let p: Vec<&str> = b.split([':', '-']).collect();
-        if p.len() != 6 { None } else {
-            let mut o = [0u8; 6];
-            let mut ok = true;
-            for (i, x) in p.iter().enumerate() {
-                match u8::from_str_radix(x, 16) {
-                    Ok(v) => o[i] = v,
-                    Err(_) => { ok = false; break; }
-                }
-            }
-            if ok && o.iter().all(|&x| x != 0) { Some(o) } else { None }
-        }
+    let want = match parse_mac6(&bssid_str) {
+        Some(w) => w,
+        None => return ChannelVerifyResult::error(format!("BSSID inválido: {bssid_str}"), 0),
     };
+    let s = secs.unwrap_or(3).clamp(2, 10);
     let tmp = std::env::temp_dir().join("chan_verify.pcap");
     let _ = std::fs::remove_file(&tmp);
     let cap = crate::capture::native_capture(guid.clone(), Some(s), Some(tmp.to_string_lossy().to_string())).await;
     if !cap.success {
-        return format!("captura fallo: {}", cap.message);
+        return ChannelVerifyResult::error(format!("captura fallo: {}", cap.message), cap.packets);
     }
-    let bytes = match std::fs::read(&tmp) { Ok(b) => b, Err(e) => return format!("leer pcap: {e}") };
-    if bytes.len() < 24 { return "pcap vacio".into(); }
+    let bytes = match std::fs::read(&tmp) {
+        Ok(b) => b,
+        Err(e) => return ChannelVerifyResult::error(format!("leer pcap: {e}"), cap.packets),
+    };
+    if bytes.len() < 24 { return ChannelVerifyResult::error("pcap vacio".into(), cap.packets); }
     let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    let swap = match magic { 0xa1b2c3d4|0xa1b23c4d => false, 0xd4c3b2a1|0x4d3cb2a1 => true, _ => return "magic desconocido".into() };
+    let swap = match magic {
+        0xa1b2c3d4|0xa1b23c4d => false,
+        0xd4c3b2a1|0x4d3cb2a1 => true,
+        _ => return ChannelVerifyResult::error("magic desconocido".into(), cap.packets),
+    };
     let rd = |b:&[u8],o:usize| -> u32 { if o+4>b.len(){return 0;} let v=u32::from_le_bytes([b[o],b[o+1],b[o+2],b[o+3]]); if swap{v.swap_bytes()}else{v} };
     let linktype = rd(&bytes,20);
     let mut hist = std::collections::BTreeMap::new();
@@ -862,10 +941,8 @@ pub async fn verify_channel_rf(guid: String, secs: Option<u64>, bssid: Option<St
         //    SSID IE y leía caracteres del SSID como canal (71,77,227,43...).
         // 2) Contamos TODOS los beacons para el histograma (no solo los del
         //    objetivo), y el objetivo se cuenta aparte en target_hits.
-        if let Some(w) = want.as_ref() {
-            let wb: &[u8] = w;
-            if frame.len() >= 22 && &frame[16..22] == wb { target_hits += 1; }
-        }
+        let wb: &[u8] = &want;
+        if frame.len() >= 22 && &frame[16..22] == wb { target_hits += 1; }
         let body=&frame[24..];
         // Buscar el inicio de los IEs: timestamp(8)+interval(2)+cap(2)=12,
         // luego IEs consecutivos (id,len,data). Empezamos en 12 y avanzamos
@@ -883,6 +960,15 @@ pub async fn verify_channel_rf(guid: String, secs: Option<u64>, bssid: Option<St
     v.sort_by(|a,b| b.1.cmp(&a.1));
     let total:usize=v.iter().map(|x|x.1).sum();
     let dom=v.first().map(|x|x.0).unwrap_or(0);
-    let tgt = match &want { Some(_) => target_hits.to_string(), None => "n/d".into() };
-    format!("canal dominante: {} ({} beacons, {} total) {:?} · beacons objetivo: {}", dom, v.first().map(|x|x.1).unwrap_or(0), total, v, tgt)
+    let packets = cap.packets;
+    // "tramas" es el dato que distingue un canal equivocado (hay tramas, pero
+    // no del objetivo) de una radio sorda (0 tramas). El frontend usa
+    // rx_alive para NO reintentar contra un monitor que no entrega nada.
+    let message = format!(
+        "canal dominante: {} ({} beacons, {} total) {:?} · beacons objetivo: {} · tramas: {}",
+        dom, v.first().map(|x|x.1).unwrap_or(0), total, v, target_hits, packets);
+    ChannelVerifyResult {
+        success: true, message, packets, beacons: total, dominant: dom,
+        target_hits, rx_alive: packets > 0, error: None,
+    }
 }

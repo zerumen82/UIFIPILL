@@ -4535,3 +4535,140 @@ Windows.
 - Verificacion: `npm run lint` OK (86 invokes/75 onclicks), `vite build` OK,
   `cargo build --release` 0 warnings, `cargo test --lib` 58 passed / 9 ignored.
 - Sin commit (sin peticion). Basura `1` en raiz pendiente de borrar.
+
+## 2026-12-03 (cont. 2) — cazador: gate de RX real, roles estrictos y `aic_handshake` en la UI
+
+Diagnóstico del log aportado por el usuario (`0xE0010017` + `canal dominante: 0
+(0 beacons, 0 total)`): **no era un bug de canal**. Con el AIC8800D80 como única
+radio, `uifipillPickRoles` caía a `list[0]` (`app.js:865`), el cazador activaba
+"monitor" en esa radio (que entrega 0 tramas: veredicto 2026-11-27) y
+`verify_channel_rf` devolvía un **string** sin forma de distinguir "no veo el AP"
+de "no veo NADA", así que el bucle repetía cada 15 s culpando al canal. Además
+`set_monitor_channel` se ignoraba y no se logueaba su error.
+
+Cambios:
+- `monitor_mode.rs`: `verify_channel_rf` devuelve `ChannelVerifyResult`
+  (`success,message,packets,beacons,dominant,target_hits,rx_alive,error`) en vez
+  de un `String`. `rx_alive = packets > 0` (tramas reales de wpcap), por lo que 0
+  tramas ya NO se confunde con canal equivocado. `set_monitor_channel` acumula el
+  error de los 3 OIDs (canal/frecuencia/privado Ralink) en el mensaje. Nuevo
+  helper `parse_mac6` (BSSID inválido → error explícito, antes "n/d"). 3 tests
+  nuevos: `parse_mac6_valid_and_invalid`, `channel_to_khz_2g_only`,
+  `verify_error_keeps_rx_flag`.
+- `app.js` — roles: `uifipillPickRoles` ya NO cae a `list[0]`; añade `any` y
+  `monitorReason`. Todos los llamadores usan `roles.monitor || roles.any`.
+- `app.js` — cazador: `channelVerify()` normaliza objeto/string. Gate nuevo:
+  `!rx_alive` → DETIENE con mensaje accionable (RT73 o panel AIC) sin reintentar;
+  `target_hits === 0` con RX vivo → reintenta hasta `MAX_CHANNEL_MISS_CYCLES` (5)
+  y luego para (AP en 5 GHz/otro canal); `set_monitor_channel` fallido aborta.
+  Si la única radio es AIC y hay SSID/canal, **deriva automáticamente** a
+  `aic_handshake` (UAC) en vez de morir en bucle.
+- `app.js` — carrera de objetivo: token `_hunterGen` incrementado en
+  `stopHunter`/`pauseHunterForAttack`/`startHunter`; `hunterCycle(gen)` aborta
+  antes de TX (`stale()`) si el objetivo cambió, y `finally` solo reprograma el
+  ciclo vigente. `startHunter` llama `stopHunter('', true)` (sin doble log).
+- `app.js` — `checkPmfGate`: un fallo de medición ya no se cachea como veredicto
+  (`_pmfCheckedFor = null`); textos del "gatillo universal" (retirado) sustituidos
+  por "el cazador verificará RX/canal antes de TX".
+- `app.js`/`index.html` — `aic_handshake` cableado en la UI: botón «Handshake +
+  crack (1 paso)» + `window.aicHandshake()` (valida MAC/SSID, exige confirmación,
+  usa `channelToFreqMhz`). `syncTargetEverywhere` rellena `aic-bssid`/`aic-ssid`/
+  `aic-freq`. `ctxDiag.rf` guarda el JSON estructurado.
+- `wifi_adapter.rs`: AIC8800D80 (`A69C:8D83`) declarado `monitor_capable=false`
+  con motivo medido, para que no se elija como radio de captura.
+- `commands.rs` (tool IA) y `scripts/audit-wiring.cjs`: descripción de
+  `verify_channel_rf` actualizada + 4 regresiones nuevas (no `list[0]`, `rx_alive`,
+  `aicHandshake`/`aic-ssid`, `_hunterGen`).
+
+Verificación: `npm run lint` OK (87 invokes/76 onclicks), `vite build` OK,
+`node scripts/test-ia.js` 11 PASS, `cargo build --release` 0 warnings,
+`cargo test --lib` 61 passed / 9 ignored. Sin commit (sin petición).
+
+## 2026-12-03 (cont. 3) — Cableado completo del Modo IA + modo automático
+
+Revisión E2E del Modo IA (`src/js/ia.js`) y el modo automático
+(`simpleAttack` + `startAutoAttack`) contra el hardware real (solo AIC8800D80
+`A69C:8D83`). Hallazgos y correcciones (no se toca hardware; todo verificado
+offline):
+
+### `src/js/ia.js`
+- **Argumentos camelCase a Tauri v2** (regla del proyecto; el invoke con
+  snake_case se rechaza). Antes `usb_raw_rx` enviaba `duration_secs` y
+  `convert_ethernet_eapol` enviaba `pcap_path`. Ahora `durationSecs` /
+  `pcapPath`. Rust sigue con `duration_secs`/`pcap_path`; Tauri los convierte.
+  La validación acepta el nombre del modelo (`duration_secs`/`pcap_path`) y el
+  de salida.
+- **`trigger_handshake` RETIRADO.** Fuera de `IA_TOOL_SPECS`, su validación,
+  su rama de la Consola `gatillo` (ahora devuelve un mensaje honesto +
+  `handshake aic`), su `execute`, el comando backend `wifi_probe_trigger` (ya no
+  registrado en `lib.rs`; `connect::wifi_probe_trigger` no registrado, marcado
+  `#[allow(dead_code)]`, `ProbeResult` conservado para sus tests) y
+  `window.iaTriggerHandshake` eliminado. Era una clave inventada → M2 no
+  crackeable. La herramienta `wifi_probe_trigger` deja de estar ofrecida; el
+  catálogo `ollama_tools` no la incluyó.
+- **`huntAllNetworks` (caza masiva E0-29)** ya no invoca `wifi_probe_trigger`
+  (comando inexistente). Con un monitor real usa `detect_clients` → **cliente
+  REAL** → `window.iaDeauthBurst` (deauth + watcher EAPOL + `.22000`, sin
+  fabricar M2). Sin monitor y con AIC8800D80 sola usa `window.runAicHandshake`
+  por red (un UAC por objetivo).
+- **`experimental` bloqueado en modo automático.** `runToolLoop` ya no ejecuta
+  `pmkid_probe` (ni `trigger_handshake`) cuando no se pasa `allowExperimental`.
+  Antes solo logueaba una nota. Sigue válida para invocación manual.
+- **Gate `onError`.** Nuevo hook; `iaAttack` lo usa. Si `detect_clients` falla,
+  `ctxDiag.clients=[]`, no se deautentica a ciegas.
+
+### `src/app.js` — Modo IA (`iaAttack`)
+- **Única fuente AIC.** `window.uifipillIsAic(a)` (AIC8800/`a69c:8d83`) y
+  `window.runAicHandshake({bssid, ssid, channel|freq, client?, count?,
+  scanSecs?, observeSecs?})`. Reemplaza las detecciones inline y el `invoke`
+  duplicado en cazador/AIC. `runAicHandshake` exige BSSID+SSID+freq reales,
+  `channelToFreqMhz`, `client` MAC válida o vacío; llama `aic_handshake`
+  (camelCase) y reenvía `.22000`/`.cracked`. Éxito = `.cracked` real del backend.
+- **Plan de 1 paso sin monitor.** En `iaAttack`, si `!roles.monitor` y es AIC,
+  **no se consulta a Ollama**: se planifica `aic_handshake(bssid, freq, ssid)`.
+  Sin BSSID+SSID+canal reales → error honesto (red oculta: escribe el SSID).
+- **Gate RX en el bucle IA.** `ctxDiag.rxAlive` se fija desde
+  `verify_channel_rf.rx_alive`. Si es `false`, `mapArgs` omite `activate_monitor`,
+  `capture_packets`, `detect_clients`, `deauth_burst`, `restore_managed`,
+  `usb_raw_rx`. `deauth_burst` omitido si `rx_alive===false`. Sin `ctx.guid`
+  (sin monitor) se omiten los pasos de monitor. `detect_clients` que falla → no
+  deauth ciego. `ctxDiag.rf` sigue con el JSON estructurado.
+- `iaDeauthBurst`: `useAicDeauth` solo si el hardware real es AIC
+  (`uifipillIsAic`), no siempre que hay `target_mac`. Frecuencia vía
+  `channelToFreqMhz` (5 GHz incluido, no `5180 + ch*5`). `ssid` propagado.
+- Cazador: `ssid` pasado a `iaDeauthBurst`; `maybeStartAutoHunt` ahora async y
+  exige `roles.monitor` (sin monitor no lanza el bucle; con AIC ya se intentó el
+  1 paso); no se solapa tras un intento AIC.
+
+### `src/app.js` — modo automático
+- `simpleAttack`: si no hay `roles.monitor` y el único adaptador es AIC8800D80,
+  en vez de solo loguear «sin monitor» ejecuta `runAicHandshake` (con
+  BSSID+SSID+canal), hereda `.22000`, marca `cracked`, y **omite** la
+  captura/deauth Npcap (`natGuid` null) y el re-crack duplicado. La ráfaga de
+  deauth antes requiere `natGuid`. Sin SSID/canal → log honesto.
+- `startAutoAttack`: sonda de adaptadores; con AIC sola **delega** a
+  `window.simpleAttack()` (flujo de 1 paso) en vez de fallar en el paso 3.
+- `iaConsoleAskCommand` `handshake aic` nuevo; `gatillo`/`trigger` devuelve
+  mensaje de retirado.
+
+### Backend `src-tauri`
+- `commands.rs` `ollama_tools`: añadidas `aic_handshake`, `aic_scan_clients`,
+  `aic_deauth` (propiedades snake_case; frecuencia en MHz; `aic_deauth` exige
+  cliente real, nunca broadcast; `aic_handshake` exige SSID). `wifi_probe_trigger`
+  no ofrecida.
+- `lib.rs`: retirado `connect::wifi_probe_trigger`. `connect.rs`: comando no
+  registrado + `#[allow(dead_code)]` + nota.
+
+### Anti-regresión `scripts/audit-wiring.cjs`
+- `wifi_probe_trigger`/`iaTriggerHandshake` no cableados; `trigger_handshake`
+  fuera de `IA_TOOL_SPECS`; `aic_handshake`/`aic_deauth`/`aic_scan_clients` en
+  IA + `ollama_tools`; camelCase `durationSecs`/`pcapPath`; `experimental &&
+  !opts.allowExperimental`; `ctxDiag.rxAlive`; `onError`; `aicOnly` +
+  `runAicHandshake`. E0-24 marcado RETIRADO. `scripts/test-ia.js`: 24 PASS
+  (+13 nuevos).
+
+Verificación: `npm run lint` OK (86 invokes/76 onclicks), `vite build` OK,
+`node scripts/test-ia.js` 24 PASS / 0 FAIL, `cargo build --release` 0 warnings
+(1m25s), `cargo test --lib` 61 passed / 9 ignored. Sin commit (en esa entrada).
+
+- **1.0.50** (2026-12-03): bump de versión (package.json + Cargo.toml + tauri.conf.json); instalador NSIS recompilado `UIFIPILL_1.0.50_x64-setup.exe`; commit + push.

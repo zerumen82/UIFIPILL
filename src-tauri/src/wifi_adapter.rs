@@ -26,6 +26,10 @@ const CHIPS: &[(&str, &str, bool, &str, &str)] = &[
     ("Ralink RT3070",         "148F:3070", true, "Driver NPcap modificado",        "https://github.com/aircrack-ng/rtl93xx"),
     ("Ralink RT3071/RT3072",  "148F:3071", true, "Driver NPcap modificado",        "https://github.com/aircrack-ng/rtl93xx"),
     ("Ralink RT5572",         "148F:5572", true, "Driver NPcap modificado",        "https://github.com/aircrack-ng/rtl93xx"),
+    // AIC8800D80 (HOCO HI34): monitor NO entrega RX en Windows (medido 2026-11-27
+    // con dos drivers WHQL: 0 tramas en todos los canales). TX/deauth por WinUSB
+    // sí funcionan (aic_deauth / aic_handshake). NO se anuncia como monitor.
+    ("AIC8800D80",            "A69C:8D83", false, "Monitor sin RX en Windows (medido 0 tramas). TX/deauth solo por WinUSB: panel AIC8800D80 o aic_handshake.", ""),
     ("MediaTek MT7612U",      "0E8D:7612", true, "Driver NPcap modificado",        "https://github.com/aircrack-ng/mt7612u"),
     ("MediaTek MT7921",       "0E8D:7921", true, "Driver NPcap modificado",        "https://github.com/aircrack-ng/mt76"),
     ("Intel AX200",           "8086:2723", false,"No soporta modo monitor en Windows nativo. Driver Intel limitado.",               ""),

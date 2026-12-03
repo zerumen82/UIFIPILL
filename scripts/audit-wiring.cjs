@@ -184,9 +184,11 @@ if (!/generate_dictionary/.test(lib) || !/generate_dictionary/.test(iaSrc) || !/
 if (!/ia_memory_list/.test(lib) || !/iaMemoryContext/.test(iaSrc) || !/iaMemoryContext/.test(appSrc)) {
   console.error('REGRESSION: falta la memoria local de la IA inyectada en el prompt (E0-23).'); bad++;
 }
-// E0-24: auto-gatillo M1/M2
-if (!/wifi_probe_trigger/.test(lib) || !/convert_ethernet_eapol/.test(lib) || !/iaTriggerHandshake/.test(appSrc)) {
-  console.error('REGRESSION: falta el auto-gatillo M1/M2 o su conversor (E0-24).'); bad++;
+// E0-24 RETIRADO 2026-12-03: el auto-gatillo (wifi_probe_trigger) fabricaba un
+// cliente con clave inventada → su M2 no es crackeable. No debe volver a
+// registrarse ni a estar en la lista blanca del Modo IA.
+if (/connect::wifi_probe_trigger/.test(lib) || /cmd:\s*'wifi_probe_trigger'/.test(iaSrc) || /window\.iaTriggerHandshake\s*=/.test(appSrc)) {
+  console.error('REGRESSION: el auto-gatillo retirado (wifi_probe_trigger/iaTriggerHandshake) vuelve a estar cableado.'); bad++;
 }
 // E0-25: PMKID provocado por Association Request
 if (!/usb_raw_assoc/.test(lib) || !/convert_assoc_pmkid/.test(lib) || !/iaPmkidProbe/.test(appSrc) || !/rt3070_assoc/.test(usbTxToml)) {
@@ -233,6 +235,60 @@ if (!/const roles = window\.uifipillPickRoles/.test(appSrc) || !/roles\.monitor/
 if (!/usb_raw_prepare/.test(lib) || !/usb_raw_prepare/.test(usbRawSrc) ||
     !tauriConf?.bundle?.resources?.some(r => /winusb_prepare\.ps1/.test(r))) {
   console.error('REGRESSION: falta «Preparar TX (WinUSB)» (comando + script + recurso NSIS).'); bad++;
+}
+
+// 2026-12-03: el cazador se quedaba en bucle contra un monitor que no entrega
+// nada. Reglas que no deben volver a romperse:
+//  - monitor = SIEMPRE monitor_capable (nunca list[0]: el AIC8800 no tiene RX
+//    en monitor y el cazador reintentaba cada 15 s culpando al canal).
+//  - verify_channel_rf debe exponer rx_alive/packets (0 tramas ≠ canal malo).
+//  - el handshake AIC de 1 paso debe estar cableado (única vía medida sin RT73).
+const monitorSrc = fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'monitor_mode.rs'), 'utf8');
+if (/const monitor = [\s\S]{0,600}\|\|\s*list\[0\]/.test(appSrc)) {
+  console.error('REGRESSION: uifipillPickRoles vuelve a caer a list[0] como monitor (AIC8800 sin RX en monitor).'); bad++;
+}
+if (!/rx_alive/.test(appSrc) || !/rx_alive/.test(monitorSrc) || !/monitor sin RX/.test(appSrc)) {
+  console.error('REGRESSION: falta el gate rx_alive del monitor (0 tramas ≠ canal equivocado).'); bad++;
+}
+if (!/aicHandshake/.test(appSrc) || !/id="aic-ssid"/.test(html) || !/aic_handshake/.test(lib)) {
+  console.error('REGRESSION: falta el handshake AIC 1 paso en la UI (única vía medida con AIC sola).'); bad++;
+}
+if (!/_hunterGen/.test(appSrc)) {
+  console.error('REGRESSION: falta el token de generación del cazador (un ciclo viejo puede transmitir al objetivo anterior).'); bad++;
+}
+
+// 2026-12-03: cableado del Modo IA / modo automático con la única vía medida
+// cuando solo hay AIC8800D80 (monitor sin RX). Reglas que no deben romperse:
+//  - el Modo IA conoce aic_handshake/aic_deauth/aic_scan_clients;
+//  - los argumentos al invoke van en camelCase (durationSecs/pcapPath), no en
+//    snake_case (Tauri v2 rechaza `duration_secs`);
+//  - `trigger_handshake` NO está en la lista blanca;
+//  - las herramientas `experimental` no se ejecutan en flujo automático;
+//  - sin monitor o con RX muerta se omiten los pasos de captura/deauth;
+//  - Atacar/Auto con AIC sola derivan al handshake de 1 paso.
+if (!/aic_handshake\s*:/.test(iaSrc) || !/aic_deauth\s*:/.test(iaSrc) || !/aic_scan_clients\s*:/.test(iaSrc)) {
+  console.error('REGRESSION: el Modo IA no conoce aic_handshake/aic_deauth/aic_scan_clients (única vía medida con AIC sola).'); bad++;
+}
+if (/trigger_handshake\s*:/.test(iaSrc)) {
+  console.error('REGRESSION: trigger_handshake vuelve a la lista blanca del Modo IA (M2 no crackeable).'); bad++;
+}
+if (!/durationSecs:/.test(iaSrc) || !/pcapPath:/.test(iaSrc) || /usb_raw_rx[^\n]*args:\s*a\s*=>\s*\(\{\s*duration_secs:/.test(iaSrc)) {
+  console.error('REGRESSION: usb_raw_rx/convert_ethernet_eapol envían snake_case a Tauri (duration_secs/pcap_path) — invoke inválido.'); bad++;
+}
+if (!/experimental\s*&&\s*!opts\.allowExperimental/.test(iaSrc)) {
+  console.error('REGRESSION: runToolLoop vuelve a ejecutar herramientas experimental en modo automático.'); bad++;
+}
+if (!/ctxDiag\.rxAlive/.test(appSrc) || !/RX muerta en monitor/.test(appSrc)) {
+  console.error('REGRESSION: falta el gate rx_alive en el plan del Modo IA (deauth a ciegas con monitor sordo).'); bad++;
+}
+if (!/onError:\s*async/.test(appSrc) || !/detect_clients falló/.test(appSrc)) {
+  console.error('REGRESSION: si detect_clients falla, el Modo IA vuelve a deautenticar a ciegas.'); bad++;
+}
+if (!/const aicOnly = /.test(appSrc) || !/aic_handshake/.test(appSrc) || !/runAicHandshake/.test(appSrc)) {
+  console.error('REGRESSION: Atacar/Modo IA no derivan al handshake AIC de 1 paso cuando no hay monitor.'); bad++;
+}
+if (!/aic_handshake/.test(toolsBlock) || !/aic_scan_clients/.test(toolsBlock) || !/aic_deauth/.test(toolsBlock)) {
+  console.error('REGRESSION: ollama_tools no ofrece las herramientas AIC (la IA no puede usar la vía medida).'); bad++;
 }
 
 // ── E0-19: Consola con tool-calling real ────────────────────────────────────
