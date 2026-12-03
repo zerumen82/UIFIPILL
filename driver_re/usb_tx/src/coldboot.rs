@@ -203,7 +203,7 @@ fn main() {
         }
     }
     println!("\n📡 {frames} frames — {}", if frames > 0 {
-        "🎉 ¡RX FUNCIONA EN BOOT FRÍO (la misma antena, sin Kali)!"
+        "🎉 ¡RX FUNCIONA EN BOOT FRÍO (la misma antena)!"
     } else {
         "0 frames"
     });

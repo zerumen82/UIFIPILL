@@ -10,7 +10,7 @@
 # disabling the device or touching USB power. Re-enumeration is an interface
 # reconfiguration, not a chip reset.
 #
-# Run AS ADMIN. Lab-only.
+# Run AS ADMIN. Solo redes propias/autorizadas.
 # Usage: hot_rebind.ps1 [to-winusb | to-netr28ux | status]
 $ErrorActionPreference = 'Continue'
 $dir  = $PSScriptRoot

@@ -1,7 +1,7 @@
 ﻿# ============================================================================
 # hotswap_tx1.ps1 — Desplegar la variante TX-1 (validador TX en 0x140015d18
 # parcheado: xor edi,edi) EN CALIENTE via ciclo PnP, sin reiniciar.
-# Ejecutar COMO ADMINISTRADOR. Lab-only. Rollback: re-ejecutar hotswap_driver.ps1
+# Ejecutar COMO ADMINISTRADOR. Solo redes propias/autorizadas. Rollback: re-ejecutar hotswap_driver.ps1
 # (vuelve a netr28ux_patched_clean.sys) o restore_driver.ps1 (original).
 # ============================================================================
 $ErrorActionPreference = 'Continue'

@@ -8,7 +8,7 @@
 # consume el valor sin ejecutar el rename). El driver es DEMAND_START y el
 # adaptador es USB\VID_148F&PID_3070\1.0 — desactivarlo por PnP descarga el
 # driver y libera netr28ux.sys.
-# Ejecutar COMO ADMINISTRADOR. Lab-only. Rollback: restore_driver.ps1
+# Ejecutar COMO ADMINISTRADOR. Solo redes propias/autorizadas. Rollback: restore_driver.ps1
 # Sin cmdlets de modulos (reg/certutil/pnputil/sc.exe) — a prueba de
 # PSModulePath roto en sesiones elevadas de este equipo.
 # ============================================================================

@@ -13,7 +13,7 @@ Get-PnpDevice | Where-Object { $_.InstanceId -like '*VID_148F*' } |
 pnputil /disable-device $inst 2>&1 | Out-String
 Start-Sleep -Seconds 2
 
-"== 3/7 Instalar paquete WinUSB en el store (cat firmado lab) =="
+"== 3/7 Instalar paquete WinUSB en el store (cat firmado) =="
 $add = pnputil /add-driver "$dir\rt3070_winusb.inf" /install 2>&1 | Out-String
 $add
 

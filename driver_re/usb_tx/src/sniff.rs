@@ -4,7 +4,7 @@
 // compartido)] + 802.11. Para beacons/datos básicos basta parsear el primer
 // descriptor: USB DMA length y RXWI wireless header de 32 bytes.
 // Uso: rt3070_sniff <segundos> [salida.pcap] [canal]
-// Requiere rt3070_init previo (firmware + radio ON + canal). Lab-only.
+// Requiere rt3070_init previo (firmware + radio ON + canal). Solo redes propias/autorizadas.
 mod common;
 
 use common::*;

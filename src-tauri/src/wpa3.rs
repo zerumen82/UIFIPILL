@@ -1,4 +1,4 @@
-// Módulo WPA3 — auditoría + generador de rogue conf para downgrade (lab).
+// Módulo WPA3 — auditoría + generador de rogue conf para downgrade.
 //
 // Honestidad de diseño (sin WSL ni inyección en este Windows, no se finge):
 // - wpa3_audit: solo lectura (netsh). Distingue "WPA3 visto" de "transición
@@ -6,9 +6,9 @@
 //   como "posible" hasta confirmar con tshark en Linux. Devuelve los comandos
 //   exactos de confirmación.
 // - gen_rogue_conf: genera el .conf de hostapd-mana (rogue solo-WPA2) para usar
-//   en el lab Linux. No lanza nada aquí.
+//   en Linux. No lanza nada aquí.
 // - Wacker (online SAE) no se ejecuta desde Windows: la UI muestra la guía con
-//   el comando ya relleno, para ejecutar en Kali con adaptador en managed mode.
+//   el comando ya relleno, para ejecutar en Linux con adaptador en managed mode.
 use serde::Serialize;
 use tauri::{command, AppHandle};
 use crate::commands::CmdResponse;
@@ -68,7 +68,7 @@ pub async fn wpa3_audit(app: AppHandle, bssid: String) -> Result<Wpa3Audit, Stri
             bssid.to_uppercase()
         ),
         next_steps: vec![
-            "1. En Kali: confirma AKMs (PSK 00-0F-AC:2 + SAE 00-0F-AC:8) y MFPC/MFPR con tshark.".into(),
+            "1. En Linux: confirma AKMs (PSK 00-0F-AC:2 + SAE 00-0F-AC:8) y MFPC/MFPR con tshark.".into(),
             "2. Si transición + MFPR=0: genera el rogue .conf aquí abajo y lánzalo con hostapd-mana en Linux.".into(),
             "3. Deauth al cliente (aireplay-ng, Linux), captura el handshake WPA2 y crackéalo en la sección Estrategia.".into(),
             "4. Si SAE puro: solo Wacker online o portal cautivo. Expectativas bajas salvo clave débil.".into(),
@@ -79,7 +79,7 @@ pub async fn wpa3_audit(app: AppHandle, bssid: String) -> Result<Wpa3Audit, Stri
 /// Genera el contenido del .conf de hostapd-mana (rogue solo-WPA2). Puro, testeable.
 pub fn rogue_conf_text(ssid: &str, channel: u8, iface: &str, out_path: &str) -> String {
     format!(
-        "# UIFIPILL — rogue WPA2-only para downgrade de transición (lab Linux)\n\
+        "# UIFIPILL — rogue WPA2-only para downgrade de transición (Linux)\n\
          # Uso: sudo hostapd-mana {out}\n\
          interface={iface}\n\
          driver=nl80211\n\
@@ -124,7 +124,7 @@ pub async fn gen_rogue_conf(
     std::fs::write(&out, &text).map_err(|e| format!("No se pudo escribir {}: {}", out, e))?;
     Ok(CmdResponse {
         success: true,
-        output: format!("Rogue .conf escrito → {}\n\n{}\nLanza en Kali: sudo hostapd-mana {}", out, text, out),
+        output: format!("Rogue .conf escrito → {}\n\n{}\nLanza en Linux: sudo hostapd-mana {}", out, text, out),
         stderr: String::new(),
         exit_code: Some(0),
     })

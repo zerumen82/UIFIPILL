@@ -551,7 +551,7 @@ pub async fn restore_managed(iface_guid: String) -> MonitorCapResult {
 
 #[cfg(test)]
 mod lab_tests {
-    //! Pruebas de laboratorio con hardware real (Npcap + adaptador USB).
+    //! Pruebas con hardware real (Npcap + adaptador USB).
     //! - `lab_detect_and_status`: solo lectura, corre en CI (no exige HW).
     //! - `lab_monitor_cycle`: IGNORADO por defecto; cambia el modo de la radio.
     //!   Ejecutar con HW: `cargo test --lib lab_monitor_cycle -- --ignored --nocapture`

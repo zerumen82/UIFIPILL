@@ -1,7 +1,7 @@
-// Puente WSL2/Kali — motor RF dual (ver memory.md §2, Fase 5).
+// Puente WSL2 — motor RF dual (ver memory.md §2, Fase 5).
 //
 // La UI sigue en Windows; la RF que Windows no puede (inyección, cambio de
-// canal, hcxdumptool…) se ejecuta en Kali-WSL2 con el RT3070 movido vía usbipd.
+// canal, hcxdumptool…) se ejecuta en WSL2 con el RT3070 movido vía usbipd.
 // Sin dependencias nuevas: usa tauri-plugin-shell como el resto de commands.rs.
 // Respuestas en snake_case (este módulo es nuevo; el frontend las lee tal cual).
 use serde::Serialize;
@@ -10,8 +10,8 @@ use tauri::{command, AppHandle, Emitter};
 use tauri_plugin_shell::process::CommandEvent;
 use tauri_plugin_shell::ShellExt;
 
-/// Distro verificada en lab (Fase 3): Kali Rolling 2026.2 + herramientas RF.
-pub const DEFAULT_DISTRO: &str = "kali-linux";
+/// Distro verificada (Fase 3): WSL2 Rolling 2026.2 + herramientas RF.
+pub const DEFAULT_DISTRO: &str = "uifipill-linux";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WslExecResult {
@@ -69,7 +69,7 @@ pub async fn wsl_is_available(app: AppHandle) -> WslExecResult {
     }
 }
 
-/// Ejecuta `comando + args` DENTRO de Kali sin shell intermedia (sin inyección
+/// Ejecuta `comando + args` DENTRO de WSL2 sin shell intermedia (sin inyección
 /// sh): `wsl -d {distro} -- {command} {args…}`. Timeout 5–600 s (def. 60 s).
 #[command]
 pub async fn wsl_exec(
@@ -127,7 +127,7 @@ pub async fn wsl_exec(
     )
 }
 
-/// Mueve un USB a Kali: `usbipd attach --wsl --busid {busid}` (p. ej. `1-5`
+/// Mueve un USB a WSL2: `usbipd attach --wsl --busid {busid}` (p. ej. `1-5`
 /// para el RT3070 148f:3070). Requiere usbipd-win (Fase 2, winget).
 #[command]
 pub async fn wsl_attach(app: AppHandle, busid: String) -> WslExecResult {
@@ -152,7 +152,7 @@ pub async fn wsl_attach(app: AppHandle, busid: String) -> WslExecResult {
                 stderr: stderr.clone(),
                 exit_code: o.status.code(),
                 message: if ok {
-                    format!("USB {} movido a WSL (verifica con `iw dev` en Kali).", busid)
+                    format!("USB {} movido a WSL (verifica con `iw dev` en WSL2).", busid)
                 } else {
                     format!("usbipd attach falló: {}", stderr.lines().next().unwrap_or(""))
                 },
@@ -202,7 +202,7 @@ pub async fn wsl_detach(app: AppHandle, busid: String) -> WslExecResult {
 }
 
 /// `D:\capturas\x.pcapng` → `/mnt/d/capturas/x.pcapng` (para pasar rutas del
-/// proyecto a los comandos Kali). Solo traduce letra de unidad + `\`→`/`; el
+/// proyecto a los comandos WSL2). Solo traduce letra de unidad + `\`→`/`; el
 /// resto se deja intacto.
 #[command]
 pub fn wsl_from_win(path: String) -> String {
@@ -245,8 +245,8 @@ fn wsl_to_win_path(p: &str) -> String {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// FASE 6 — Recetas de ataque v1 (requieren RF funcional en Kali; ver ROADMAP).
-// Todas usan `sudo -n` (NOPASSWD en /etc/sudoers.d/uifipill-lab, solo lab) +
+// FASE 6 — Recetas de ataque v1 (requieren RF funcional en WSL2; ver ROADMAP).
+// Todas usan `sudo -n` (NOPASSWD en /etc/sudoers.d/uifipill-lab) +
 // `timeout -s INT` DENTRO de la VM para autolimitarse (el timeout de wsl_exec
 // es solo backstop: matar el cliente `wsl` NO mata el proceso en la VM).
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -289,7 +289,7 @@ async fn sudo_timeout(
     let mut args = vec!["-n".into(), "/usr/bin/timeout".into(), "-s".into(), "INT".into(), dur.to_string()];
     args.extend(tool_args);
     let mut r = wsl_exec(app.clone(), "sudo".into(), Some(args), None, Some(dur + 30)).await;
-    r.message = format!("{} ({}s en Kali): {}", what, dur, r.message);
+    r.message = format!("{} ({}s en WSL2): {}", what, dur, r.message);
     r
 }
 
@@ -303,7 +303,7 @@ fn staging_path(prefix: &str, ext: &str) -> (String, String) {
     (win_s.clone(), win_to_wsl(&win_s))
 }
 
-/// Diagnóstico completo del puente RF en Kali, en un tirón (solo lectura +
+/// Diagnóstico completo del puente RF en WSL2, en un tirón (solo lectura +
 /// probe RX de 6 s con tcpdump sobre /dev/shm — NO transmite):
 /// 1) distro arranca  2) iface existe  3) modo monitor  4) canal  5) RX VIVA.
 /// La RX es el bloqueador medido del transporte usbipd (0 pkts donde Windows
@@ -321,11 +321,11 @@ pub async fn wsl_health(app: AppHandle, iface: Option<String>) -> WslExecResult 
     // 1) Distro + whoami
     let d = wsl_exec(app.clone(), "/usr/bin/whoami".into(), None, None, Some(20)).await;
     let who = d.stdout.trim().to_string();
-    let distro_ok = d.success && (who == "root" || who == "kali");
-    report.push_str(&format!("1. Distro kali-linux: {}\n", if distro_ok { format!("OK ({})", who) } else { "NO ARRANCA".to_string() }));
+    let distro_ok = d.success && (who == "root" || who == "uifipill");
+    report.push_str(&format!("1. Distro uifipill-linux: {}\n", if distro_ok { format!("OK ({})", who) } else { "NO ARRANCA".to_string() }));
     ok_all &= distro_ok;
     if !distro_ok {
-        return WslExecResult { success: false, message: format!("SALUD KALI: FALLO\n{}\n{}", report, d.stderr), stdout: report, stderr: d.stderr, exit_code: d.exit_code };
+        return WslExecResult { success: false, message: format!("SALUD WSL2: FALLO\n{}\n{}", report, d.stderr), stdout: report, stderr: d.stderr, exit_code: d.exit_code };
     }
 
     // 2) Interfaz presente
@@ -334,13 +334,13 @@ pub async fn wsl_health(app: AppHandle, iface: Option<String>) -> WslExecResult 
     report.push_str(&format!("2. {} existe: {}\n", iface, if iface_ok { "OK".to_string() } else { "AUSENTE — attach el USB (usbipd attach --wsl --busid)".to_string() }));
     ok_all &= iface_ok;
     if !iface_ok {
-        return WslExecResult { success: false, message: format!("SALUD KALI: FALLO\n{}\n{}", report, i.stderr), stdout: report, stderr: i.stderr, exit_code: i.exit_code };
+        return WslExecResult { success: false, message: format!("SALUD WSL2: FALLO\n{}\n{}", report, i.stderr), stdout: report, stderr: i.stderr, exit_code: i.exit_code };
     }
 
     // 3) Tipo de interfaz (monitor?)
     let t = wsl_exec(app.clone(), "/usr/sbin/iw".into(), Some(vec!["dev".into(), iface.clone(), "info".into()]), None, Some(20)).await;
     let is_monitor = t.stdout.contains("type monitor");
-    report.push_str(&format!("3. Modo: {}\n", if is_monitor { "monitor OK".to_string() } else { "managed (los ataques RF requieren monitor: usa 'Monitor de Kali' o sudo iw wlan0 set monitor control)".to_string() }));
+    report.push_str(&format!("3. Modo: {}\n", if is_monitor { "monitor OK".to_string() } else { "managed (los ataques RF requieren monitor: usa 'Monitor de WSL2' o sudo iw wlan0 set monitor control)".to_string() }));
 
     // 4) Canal actual
     let ch = t.stdout.lines().find(|l| l.trim().starts_with("channel")).map(|l| l.trim().to_string()).unwrap_or_else(|| "canal ?".into());
@@ -373,17 +373,17 @@ pub async fn wsl_health(app: AppHandle, iface: Option<String>) -> WslExecResult 
 
     WslExecResult {
         success: ok_all,
-        message: format!("SALUD KALI ({}): {}", iface, if ok_all { "TODO OK — RF operativa" } else { "CON FALLOS (ver pasos arriba)" }),
+        message: format!("SALUD WSL2 ({}): {}", iface, if ok_all { "TODO OK — RF operativa" } else { "CON FALLOS (ver pasos arriba)" }),
         stdout: report,
         stderr: rx.stderr,
         exit_code: if ok_all { Some(0) } else { Some(1) },
     }
 }
 
-/// Lanza una receta RF en Kali CON STREAMING en vivo hacia la UI:
+/// Lanza una receta RF en WSL2 CON STREAMING en vivo hacia la UI:
 /// emite `attack-progress` (id, stdout/stderr) por chunk igual que run_bin_bg,
 /// `attack-started` al arrancar y `attack-completed` al terminar. El frontend
-/// ya sabe pintar esos eventos — el verbose de Kali se ve en el panel en vivo.
+/// ya sabe pintar esos eventos — el verbose de WSL2 se ve en el panel en vivo.
 /// Cancelable con cancel_attack porque el child se registra en running_attacks.
 async fn wsl_stream_run(
     app: &AppHandle,
@@ -407,10 +407,10 @@ async fn wsl_stream_run(
         "");
     let _ = app.emit("attack-progress", serde_json::json!({
         "id": attack_id, "type": "stdout",
-        "data": format!("$ (Kali) {}\n", cmdline)
+        "data": format!("$ (WSL2) {}\n", cmdline)
     }));
     let _ = app.emit("attack-started", serde_json::json!({
-        "id": attack_id, "bg": true, "cmdline": format!("(Kali) {}", cmdline)
+        "id": attack_id, "bg": true, "cmdline": format!("(WSL2) {}", cmdline)
     }));
 
     let shell = app.shell();
@@ -493,11 +493,11 @@ async fn wsl_stream_run(
         stdout: stdout_all,
         stderr: String::new(),
         exit_code,
-        message: format!("Kali: exit {:?} tras {}s", exit_code, dur),
+        message: format!("WSL2: exit {:?} tras {}s", exit_code, dur),
     }
 }
 
-/// Receta PMKID con streaming: hcxdumptool en Kali, verbose en vivo en la UI.
+/// Receta PMKID con streaming: hcxdumptool en WSL2, verbose en vivo en la UI.
 #[command]
 pub async fn wsl_pmkid_stream(
     app: AppHandle,
@@ -806,7 +806,7 @@ pub async fn wsl_kill(app: AppHandle, pattern: String) -> WslExecResult {
 // ═══════════════════════════════════════════════════════════════════════════════
 // FASE 6b — VirtualHere (transporte USB alternativo a usbipd; ver ROADMAP).
 // El servidor Windows (trial: 1 dispositivo) expone el RT3070 en el puerto
-// 7575; el cliente consola `vhclientx86_64` en Kali lo reclama con USE.
+// 7575; el cliente consola `vhclientx86_64` en WSL2 lo reclama con USE.
 // OJO licencia: el USE por cliente consola exige servidor con licencia de
 // pago (respuesta oficial en foro VirtualHere #4683); con trial responde
 // `FAILED: API Timeout` y así se reporta en el mensaje.
@@ -818,8 +818,8 @@ pub async fn wsl_kill(app: AppHandle, pattern: String) -> WslExecResult {
 /// URL oficial del cliente consola Linux amd64 (estático, verificado 2026-09-15).
 pub const VH_CLIENT_URL: &str =
     "https://www.virtualhere.com/sites/default/files/usbclient/vhclientx86_64";
-/// Ruta del cliente dentro de Kali (home del usuario de lab).
-pub const VH_CLIENT_PATH: &str = "/home/kali/vhclientx86_64";
+/// Ruta del cliente dentro de WSL2 (home del usuario).
+pub const VH_CLIENT_PATH: &str = "/home/uifipill/vhclientx86_64";
 /// Puerto del servidor VirtualHere Windows.
 pub const VH_DEFAULT_PORT: u16 = 7575;
 
@@ -982,7 +982,7 @@ pub async fn vh_provision(app: AppHandle) -> WslExecResult {
     .await;
     if dl.exit_code != Some(0) {
         return WslExecResult::err(format!(
-            "Descarga del cliente VH falló: {} (¿red en Kali?).",
+            "Descarga del cliente VH falló: {} (¿red en WSL2?).",
             dl.stderr.lines().next().unwrap_or("?")
         ));
     }
@@ -1067,7 +1067,7 @@ pub async fn vh_list(app: AppHandle) -> WslExecResult {
     r
 }
 
-/// `USE,<addr>`: reclama el USB en Kali (lo quita de Windows).
+/// `USE,<addr>`: reclama el USB en WSL2 (lo quita de Windows).
 /// Con servidor trial responde `FAILED: API Timeout` (exige licencia de pago).
 #[command]
 pub async fn vh_use(app: AppHandle, address: String) -> WslExecResult {
@@ -1113,7 +1113,7 @@ pub async fn vh_stop(app: AppHandle, address: String) -> WslExecResult {
     .await;
     if r.stdout.contains("API Timeout") || r.stderr.contains("API Timeout") {
         r.message = format!(
-            "{}\nSTOP no aplicado (el dispositivo no estaba en uso en Kali o el servidor no respondió). Nada que devolver.",
+            "{}\nSTOP no aplicado (el dispositivo no estaba en uso en WSL2 o el servidor no respondió). Nada que devolver.",
             r.message
         );
     } else {
@@ -1144,7 +1144,7 @@ pub async fn vh_rf_check(
     .await;
     if info.exit_code != Some(0) {
         return WslExecResult::err(format!(
-            "Sin {} en Kali (¿USE hecho? `iw dev` vacío). STDERR: {}",
+            "Sin {} en WSL2 (¿USE hecho? `iw dev` vacío). STDERR: {}",
             iface,
             info.stderr.lines().next().unwrap_or("nl80211 not found")
         ));
@@ -1188,7 +1188,7 @@ pub async fn vh_rf_check(
     let captured_zero = cap.stderr.contains("0 packets captured");
     let captured_some = cap.stderr.contains("packets captured") && !captured_zero;
     let verdict = if captured_some {
-        "RF VIVA (hay paquetes 802.11 en Kali)"
+        "RF VIVA (hay paquetes 802.11 en WSL2)"
     } else if captured_zero {
         "RF MUERTA (0 paquetes: mismo síntoma que usbipd)"
     } else {
@@ -1237,8 +1237,8 @@ mod tests {
 
     #[test]
     fn validators_reject_injection() {
-        assert!(valid_distro("kali-linux"));
-        assert!(!valid_distro("kali; rm -rf /"));
+        assert!(valid_distro("uifipill-linux"));
+        assert!(!valid_distro("uifipill; rm -rf /"));
         assert!(!valid_distro(""));
         assert!(valid_busid("1-5"));
         assert!(!valid_busid("1-5; evil"));

@@ -1,5 +1,5 @@
 // Diagnóstico C: ¿abre rusb el AIC8800 tras el rebind a WinUSB?
-// Lee descriptores, prueba control transfers y lista endpoints. Lab-only.
+// Lee descriptores, prueba control transfers y lista endpoints. Solo redes propias/autorizadas.
 use rusb::{Context, UsbContext};
 use std::time::Duration;
 

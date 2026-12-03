@@ -1,0 +1,44 @@
+[package]
+name = "rt3070_wdk_tx"
+version = "0.1.0"
+edition = "2021"
+
+# Mismos binarios y mismo código de protocolo que driver_re/usb_tx, pero con
+# el transporte USB redirigido a rt3070raw.sys mediante el shim rusb local.
+[[bin]]
+name = "wdk_info"
+path = "src/wdk_info.rs"
+
+[[bin]]
+name = "rt3070_probe"
+path = "../../usb_tx/src/probe.rs"
+
+[[bin]]
+name = "rt3070_init"
+path = "../../usb_tx/src/init.rs"
+
+[[bin]]
+name = "rt3070_deauth"
+path = "../../usb_tx/src/deauth.rs"
+
+[[bin]]
+name = "rt3070_linuxfull"
+path = "../../usb_tx/src/linuxfull.rs"
+
+[[bin]]
+name = "rt3070_sniff"
+path = "../../usb_tx/src/sniff.rs"
+
+[[bin]]
+name = "rt3070_scan"
+path = "../../usb_tx/src/scan.rs"
+
+[[bin]]
+name = "rt3070_assoc"
+path = "../../usb_tx/src/rt3070_assoc.rs"
+
+[dependencies]
+rusb = "0.9"
+
+[patch.crates-io]
+rusb = { path = "../rusb_shim" }

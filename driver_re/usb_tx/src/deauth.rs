@@ -5,7 +5,7 @@
 // 100 ms de separación y 1 Mbps (CCK) para alcance. Sin radiotap: este es
 // acceso USB crudo (TXINFO + TXWI + 802.11), no inyección pcap.
 // Requiere rt3070_init previo (firmware + radio ON + canal).
-// Lab-only: usar SOLO contra redes propias.
+// Solo redes propias/autorizadas.
 mod common;
 
 use common::*;
@@ -134,7 +134,7 @@ fn main() {
     }
     println!("\n{ok}/{count} deauth frames escritos al chip");
     if ok > 0 {
-        println!("➡️  Verifica: la captura Npcap (otro driver, otra tarjeta o Kali) debería");
+        println!("➡️  Verifica: la captura Npcap (otro driver u otra tarjeta) debería");
         println!("   mostrar EAPOL: el cliente se reconecta → handshake capturable.");
         println!("   (Las líneas [status] TXDONE success=true confirman TX real)");
     }

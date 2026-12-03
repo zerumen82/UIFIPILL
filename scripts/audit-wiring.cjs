@@ -99,7 +99,7 @@ if (/\bmod\s+wpa2_trigger\b|wpa2_trigger::/.test(lib)) {
 // Tauri inyecta hashes sha256 en el CSP declarado en tauri.conf.json. En cuanto
 // hay hashes, el navegador IGNORA 'unsafe-inline' y bloquea TODOS los
 // onclick="..." del HTML (Atacar, Detener, pestañas...): medido 2026-11-22 en
-// el WebView con CDP. La app es lab-only y no carga contenido remoto, así que
+// el WebView con CDP. La app no carga contenido remoto, así que
 // el CSP se desactiva explícitamente (csp: null). No volver a poner un string.
 const tauriConf = JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8'));
 if (tauriConf?.app?.security?.csp !== null) {
@@ -242,8 +242,8 @@ if (!/t\.tool_calls/.test(iaSrc) || !/window\.iaConsoleAsk\s*=\s*async function/
 if (!/window\._iaConsoleTools/.test(iaSrc)) {
   console.error('REGRESSION: falta la confirmación interactiva de la Consola (E0-19).'); bad++;
 }
-if (!/Contexto: laboratorio WiFi/.test(iaSrc)) {
-  console.error('REGRESSION: falta el contexto lab-only en el chat de la Consola (E0-19).'); bad++;
+if (!/Contexto: seguridad WiFi/.test(iaSrc)) {
+  console.error('REGRESSION: falta el contexto de seguridad en el chat de la Consola (E0-19).'); bad++;
 }
 
 if (bad) { console.error('audit: ' + bad + ' issue(s)'); process.exit(1); }

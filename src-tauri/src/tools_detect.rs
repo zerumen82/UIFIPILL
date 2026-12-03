@@ -190,13 +190,13 @@ pub(crate) fn install_hint_for(exe: &str) -> &'static str {
         "airbase-ng.exe" => INSTALL_HINTS[6],
         "hashcat.exe" => INSTALL_HINTS[7],
         "hcxdumptool.exe" => "hcxdumptool NO es portable a Windows (necesita nl80211/Linux). \
-            Captura en Kali/WSL2 con hcxdumptool y convierte aquí con pcap_to_22000 (nativo), \
+            Captura en Linux/WSL2 con hcxdumptool y convierte aquí con pcap_to_22000 (nativo), \
             o define HCXDUMPTOOL_PATH a un binario externo.",
         "hcxpcapngtool.exe" => "hcxpcapngtool NO es portable a Windows. \
             Usa la conversión NATIVA (pcap_to_22000, sin binario externo) desde la tarjeta \
             «Convertir .pcapng (Rust nativo)».",
         "mdk3.exe" => "mdk3 NO es portable a MinGW puro (sockets POSIX). Fuentes en tools/build/mdk3/. \
-            Alternativa: beacon flood desde Kali, o define MDK3_PATH a un binario externo.",
+            Alternativa: beacon flood desde Linux, o define MDK3_PATH a un binario externo.",
         _ => "Binario no encontrado. Revisa la pestaña de herramientas (detect_tools).",
     }
 }

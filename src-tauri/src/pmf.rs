@@ -2,7 +2,7 @@
 // Lee un .pcap clásico con radiotap (DLT 127) y extrae del RSN IE (tag 48)
 // las capabilities: bit6=MFPR (obligatorio), bit7=MFPC (opcional).
 // Fail-closed: si no hay beacon del BSSID o no hay RSN IE, MFPR/MFPC = None
-// y el frontend debe BLOQUEAR el ataque con mensaje accionable (usar Kali).
+// y el frontend debe BLOQUEAR el ataque con mensaje accionable (usar Linux).
 use serde::Serialize;
 use std::fs;
 
@@ -133,7 +133,7 @@ pub fn parse_pmf_file(path: &str, bssid: &str) -> PmfInfo {
         info.error = Some(if info.beacons == 0 {
             "No se vieron beacons del BSSID en la captura; reintenta con más tiempo o comprueba el canal del monitor.".into()
         } else {
-            "Los beacons del BSSID no incluyen RSN IE; no se puede confirmar MFPC/MFPR. Fail-closed: usar Kali.".into()
+            "Los beacons del BSSID no incluyen RSN IE; no se puede confirmar MFPC/MFPR. Fail-closed: usar Linux.".into()
         });
     }
     info

@@ -1,7 +1,7 @@
-// Diagnostico de potencia de TX de la RT3070 (laboratorio).
+// Diagnostico de potencia de TX de la RT3070 (entorno).
 //   rt3070_txdiag            -> lee los registros de potencia y los contadores TX
 //   rt3070_txdiag set        -> escribe TX_PWR_CFG_0..4 al maximo y BBP R1 ctrl=0
-//                               (solo lab, red propia) y vuelve a leer
+//                               (solo red propia) y vuelve a leer
 // Objetivo: comprobar si la causa de "TXDONE pero nada en el aire" es que la
 // potencia de TX esta a cero (nunca programamos TX_PWR_CFG_*).
 mod common;

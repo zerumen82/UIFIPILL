@@ -369,7 +369,7 @@ pub async fn scan_wifi(app: AppHandle) -> ScanResult {
             log::warn!("scan_wifi: el adaptador ve 0 redes (radio sin escanear o recién re-enumerada)");
             return ScanResult::err(
                 "El adaptador WiFi ve 0 redes ahora mismo. Causas típicas:\n\
-                 · El adaptador acaba de volver de Kali-WSL (usbipd detach) — espera 5-10 s y reescanea.\n\
+                 · El adaptador acaba de volver del motor WSL2 (usbipd detach) — espera 5-10 s y reescanea.\n\
                  · Radio recién cambiada monitor↔managed.\n\
                  · Señal demasiado débil. Pulsa «Escanear ahora» de nuevo.",
             );
@@ -567,7 +567,7 @@ pub async fn wps_pin_bruteforce(app: AppHandle, bssid: String, interface: String
     let pin_warn = pin_channel_best_effort(&interface, None).await;
     let inj = crate::capture::check_injection_capability(interface.clone()).await;
     let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa 'wsl (Kali-WSL2)' en la UI.", inj.message))
+        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
     };
     let args = vec!["-i".into(), interface.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
     let r = run_bin(&app, &prog, &args).await;
@@ -887,7 +887,7 @@ pub async fn wps_pixiedust(app: AppHandle, bssid: String, iface: Option<String>,
     let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
     let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
     let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa 'wsl (Kali-WSL2)' en la UI.", inj.message))
+        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
     };
     let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-K".into(), "1".into(), "-vv".into(), "-L".into(), "-F".into()];
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
@@ -1074,7 +1074,7 @@ pub async fn wps_bruteforce_reaver(app: AppHandle, bssid: String, iface: Option<
     let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
     let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
     let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa 'wsl (Kali-WSL2)' en la UI.", inj.message))
+        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
     };
     let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
@@ -1407,7 +1407,7 @@ pub async fn wps_pin_bruteforce_bg(app: AppHandle, state: State<'_, AppState>, b
     let prog_s = reaver_cmd();
     let inj = crate::capture::check_injection_capability(interface.clone()).await;
     let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa 'wsl (Kali-WSL2)' en la UI.", inj.message))
+        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
     };
     let mut args = vec!["-i".into(), interface.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
@@ -1433,7 +1433,7 @@ pub async fn wps_bruteforce_reaver_bg(app: AppHandle, state: State<'_, AppState>
     let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
     let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
     let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa la opción 'wsl (Kali-WSL2)' en la UI para ejecutar reaver en Kali.", inj.message))
+        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa la opción WSL2 en la UI para ejecutar reaver en Linux.", inj.message))
     };
     let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
@@ -1478,7 +1478,7 @@ pub async fn wps_pbc_attack_bg(app: AppHandle, state: State<'_, AppState>, bssid
     let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
     let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
     let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa 'wsl (Kali-WSL2)' en la UI.", inj.message))
+        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
     };
     let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-S".into(), "-vv".into(), "-L".into(), "-F".into()];
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
@@ -1504,7 +1504,7 @@ pub async fn wps_pixiedust_bg(app: AppHandle, state: State<'_, AppState>, bssid:
     let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
     let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
     let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa 'wsl (Kali-WSL2)' en la UI.", inj.message))
+        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
     };
     let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-K".into(), "1".into(), "-vv".into(), "-L".into(), "-F".into()];
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
@@ -1735,7 +1735,7 @@ pub struct OllamaToolsResult {
     pub error: Option<String>,
 }
 
-/// Config local del orquestador Ollama (lab). Valores MEDIDOS: 180 s de timeout
+/// Config local del orquestador Ollama. Valores MEDIDOS: 180 s de timeout
 /// y num_predict=256 permiten tool_calls reales en qwen2.5:7b; hermes3:8b es el
 /// default usado por `ollama_tools`. (NOTA: sin sistema de config en Rust; cuando
 /// se añada `spec/01`, mover estos valores a él.)
@@ -1769,7 +1769,7 @@ pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsR
         {"type":"function","function":{"name":"restore_managed","description":"Devuelve la antena a modo managed al terminar","parameters":{"type":"object","properties":{"iface_guid":{"type":"string"}},"required":["iface_guid"]}}},
         {"type":"function","function":{"name":"deauth_burst","description":"Rafaga de deauth por USB crudo (RT3070) contra el BSSID, con preflight de canal y watcher EAPOL","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"channel":{"type":"integer"},"target_mac":{"type":"string"}},"required":["bssid","channel"]}}},
         {"type":"function","function":{"name":"generate_dictionary","description":"Genera un diccionario real de candidatos del objetivo en tools/wordlists/ y devuelve ruta y numero de lineas","parameters":{"type":"object","properties":{"ssid":{"type":"string"},"bssid":{"type":"string"},"hints":{"type":"string"}},"required":["ssid"]}}},
-        {"type":"function","function":{"name":"generate_dictionary_ai","description":"Pide a Ollama (LOCAL) que proponga candidatas de contraseña y escribe un wordlist REAL en tools/wordlists/; devuelve ruta y numero REAL de lineas. Solo laboratorio propio/autorizado","parameters":{"type":"object","properties":{"ssid":{"type":"string"},"bssid":{"type":"string"},"hints":{"type":"string"},"limit":{"type":"integer"}},"required":["ssid"]}}},
+        {"type":"function","function":{"name":"generate_dictionary_ai","description":"Pide a Ollama (LOCAL) que proponga candidatas de contraseña y escribe un wordlist REAL en tools/wordlists/; devuelve ruta y numero REAL de lineas. Solo redes propias/autorizadas","parameters":{"type":"object","properties":{"ssid":{"type":"string"},"bssid":{"type":"string"},"hints":{"type":"string"},"limit":{"type":"integer"}},"required":["ssid"]}}},
         {"type":"function","function":{"name":"detect_clients","description":"Detecta STAs/clientes REALES asociados a un BSSID desde captura en monitor; imprescindible antes de deautenticar","parameters":{"type":"object","properties":{"iface_guid":{"type":"string"},"bssid":{"type":"string"},"duration_seconds":{"type":"integer"}},"required":["iface_guid","bssid"]}}},
         {"type":"function","function":{"name":"pmkid_probe","description":"FABRICA Association Request por RT3070 WinUSB para provocar PMKID del AP sin cliente; captura con RT73 y devuelve .22000","parameters":{"type":"object","properties":{"ssid":{"type":"string"},"bssid":{"type":"string"},"channel":{"type":"integer"}},"required":["ssid","bssid"]}}},
         // P0 (2026-11-26): herramientas de DIAGNÓSTICO para el orquestador reactivo.
@@ -1851,12 +1851,12 @@ mod ollama_lab {
     #[ignore = "requiere Ollama en localhost:11434 con qwen2.5:7b"]
     async fn lab_ollama_tools_real() {
         let r = ollama_tools(
-            "Laboratorio WiFi propio. Empieza con scan_networks. Solo tool_calls.".to_string(),
+            "Seguridad WiFi, redes propias o autorizadas. Empieza con scan_networks. Solo tool_calls.".to_string(),
             Some("qwen2.5:7b".to_string()),
         ).await;
         assert!(r.success, "ollama_tools falló: {:?}", r.error);
         let names: Vec<String> = r.tool_calls.iter().map(|t| t.name.clone()).collect();
-        eprintln!("[lab] ollama_tools tool_calls reales: {:?}", names);
+        eprintln!("[ia] ollama_tools tool_calls reales: {:?}", names);
         assert!(!names.is_empty(), "sin tool_calls; response={}", r.response);
         assert!(names.iter().any(|n| n == "scan_networks" || n == "verify_channel_rf" || n == "detect_clients"),
             "ninguna herramienta de la lista blanca: {:?}", names);

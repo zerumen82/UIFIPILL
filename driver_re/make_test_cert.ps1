@@ -1,4 +1,4 @@
-# Cert de testsigning para firmar netr28ux_patched.sys (lab-only)
+# Cert de testsigning para firmar netr28ux_patched.sys (solo redes propias/autorizadas)
 $ErrorActionPreference = 'Stop'
 $pw = ConvertTo-SecureString -String 'uifipill-lab' -Force -AsPlainText
 # 1) crear cert self-signed con private key en CurrentUser\My

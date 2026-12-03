@@ -305,7 +305,7 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
     for (i, (m, why)) in masks.into_iter().enumerate() {
         let ks = mask_keyspace(&m);
         // M-10: acotar máscaras del plan a 10^8 (8 dígitos). 10^9/10^10 son
-        // horas de GPU y en este lab agotan el presupuesto antes de llegar a
+        // horas de GPU y en este entorno agotan el presupuesto antes de llegar a
         // los diccionarios. Siguen disponibles manualmente con crack_custom.
         let enabled = hc_ok && ks.map(|k| k > 0 && k <= 100_000_000u64).unwrap_or(false);
         stages.push(PlanStage {

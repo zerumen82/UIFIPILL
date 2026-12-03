@@ -1,0 +1,2272 @@
+[    0]    0.000s ep=0x81 BULK IN  len= 384 180048010a6d00000000000000000000
+[    1]    0.000s ep=0x81 BULK IN  len=   0 
+[    2]    0.000s ep=0x80 CTRL len=8
+[    3]    0.000s ep=0x80 CTRL data=0x00000000
+[    4]    0.014s ep=0x81 INT  IN  len=   4 00000000
+[    5]    0.014s ep=0x81 INT  IN  len=   0 
+[    6]    0.022s ep=0x81 BULK IN  len= 256 1800d3000a6500000000000000000000
+[    7]    0.022s ep=0x80 CTRL len=8
+[    8]    0.022s ep=0x81 BULK IN  len=   0 
+[    9]    0.023s ep=0x80 CTRL data=0x00000000
+[   10]    0.072s ep=0x81 BULK IN  len= 320 180001010a6600000000000000000000
+[   11]    0.072s ep=0x81 BULK IN  len=   0 
+[   12]    0.072s ep=0x80 CTRL len=8
+[   13]    0.072s ep=0x80 CTRL data=0x00000000
+[   14]    0.082s ep=0x80 CTRL len=8
+[   15]    0.082s ep=0x80 CTRL data=0x00001100
+[   16]    0.082s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x111c wIndex=0x308c wLen=0
+[   17]    0.082s ep=0x00 CTRL len=0
+[   18]    0.082s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[   19]    0.082s ep=0x00 CTRL len=0
+[   20]    0.082s ep=0x80 CTRL len=8
+[   21]    0.082s ep=0x80 CTRL data=0x140d4a0b
+[   22]    0.082s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[   23]    0.082s ep=0x00 CTRL len=0
+[   24]    0.082s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[   25]    0.082s ep=0x00 CTRL len=0
+[   26]    0.082s ep=0x80 CTRL len=8
+[   27]    0.082s ep=0x80 CTRL data=0x14002c0c
+[   28]    0.083s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x079a wIndex=0x3090 wLen=0
+[   29]    0.083s ep=0x00 CTRL len=0
+[   30]    0.083s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[   31]    0.083s ep=0x00 CTRL len=0
+[   32]    0.083s ep=0x80 CTRL len=8
+[   33]    0.083s ep=0x80 CTRL data=0x1400079a
+[   34]    0.083s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x8a51 wIndex=0x3090 wLen=0
+[   35]    0.083s ep=0x00 CTRL len=0
+[   36]    0.083s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[   37]    0.083s ep=0x00 CTRL len=0
+[   38]    0.083s ep=0x80 CTRL len=8
+[   39]    0.083s ep=0x80 CTRL data=0x14068a51
+[   40]    0.083s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a1f wIndex=0x3090 wLen=0
+[   41]    0.083s ep=0x00 CTRL len=0
+[   42]    0.084s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[   43]    0.084s ep=0x00 CTRL len=0
+[   44]    0.084s ep=0x80 CTRL len=8
+[   45]    0.084s ep=0x80 CTRL data=0x140d4a1f
+[   46]    0.084s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[   47]    0.084s ep=0x00 CTRL len=0
+[   48]    0.084s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[   49]    0.084s ep=0x00 CTRL len=0
+[   50]    0.084s ep=0x80 CTRL len=8
+[   51]    0.084s ep=0x80 CTRL data=0x14002c0c
+[   52]    0.084s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x079a wIndex=0x3090 wLen=0
+[   53]    0.084s ep=0x00 CTRL len=0
+[   54]    0.084s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[   55]    0.084s ep=0x00 CTRL len=0
+[   56]    0.084s ep=0x80 CTRL len=8
+[   57]    0.085s ep=0x80 CTRL data=0x1400079a
+[   58]    0.085s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x8a55 wIndex=0x3090 wLen=0
+[   59]    0.085s ep=0x00 CTRL len=0
+[   60]    0.085s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[   61]    0.085s ep=0x00 CTRL len=0
+[   62]    0.085s ep=0x80 CTRL len=8
+[   63]    0.085s ep=0x80 CTRL data=0x14068a55
+[   64]    0.085s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a1f wIndex=0x3090 wLen=0
+[   65]    0.085s ep=0x00 CTRL len=0
+[   66]    0.085s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[   67]    0.085s ep=0x00 CTRL len=0
+[   68]    0.085s ep=0x80 CTRL len=8
+[   69]    0.085s ep=0x80 CTRL data=0x140d4a1f
+[   70]    0.085s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[   71]    0.085s ep=0x00 CTRL len=0
+[   72]    0.085s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[   73]    0.086s ep=0x00 CTRL len=0
+[   74]    0.086s ep=0x80 CTRL len=8
+[   75]    0.086s ep=0x80 CTRL data=0x14002c0c
+[   76]    0.086s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x079a wIndex=0x3090 wLen=0
+[   77]    0.086s ep=0x00 CTRL len=0
+[   78]    0.086s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[   79]    0.086s ep=0x00 CTRL len=0
+[   80]    0.086s ep=0x80 CTRL len=8
+[   81]    0.086s ep=0x80 CTRL data=0x1400079a
+[   82]    0.086s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x8a51 wIndex=0x3090 wLen=0
+[   83]    0.086s ep=0x00 CTRL len=0
+[   84]    0.086s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[   85]    0.086s ep=0x00 CTRL len=0
+[   86]    0.086s ep=0x80 CTRL len=8
+[   87]    0.086s ep=0x80 CTRL data=0x14068a51
+[   88]    0.086s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a1f wIndex=0x3090 wLen=0
+[   89]    0.087s ep=0x00 CTRL len=0
+[   90]    0.087s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[   91]    0.087s ep=0x00 CTRL len=0
+[   92]    0.097s ep=0x80 CTRL len=8
+[   93]    0.098s ep=0x80 CTRL data=0x00001100
+[   94]    0.098s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e04 wIndex=0x308c wLen=0
+[   95]    0.098s ep=0x00 CTRL len=0
+[   96]    0.098s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[   97]    0.098s ep=0x00 CTRL len=0
+[   98]    0.098s ep=0x80 CTRL len=8
+[   99]    0.098s ep=0x80 CTRL data=0x00003e00
+[  100]    0.098s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x111c wIndex=0x308c wLen=0
+[  101]    0.098s ep=0x00 CTRL len=0
+[  102]    0.098s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  103]    0.098s ep=0x00 CTRL len=0
+[  104]    0.098s ep=0x01 BULK OUT len=  66 02002a0020a400100104b800000000000000000000820000
+[  105]    0.098s ep=0x01 BULK OUT len=   0 
+[  106]    0.174s ep=0x81 INT  IN  len=   4 00010100
+[  107]    0.174s ep=0x81 INT  IN  len=   0 
+[  108]    0.239s ep=0x80 CTRL len=8
+[  109]    0.239s ep=0x80 CTRL data=0x00001100
+[  110]    0.239s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x111c wIndex=0x308c wLen=0
+[  111]    0.239s ep=0x00 CTRL len=0
+[  112]    0.239s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  113]    0.239s ep=0x00 CTRL len=0
+[  114]    0.239s ep=0x80 CTRL len=8
+[  115]    0.240s ep=0x80 CTRL data=0x140d4a1f
+[  116]    0.240s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[  117]    0.240s ep=0x00 CTRL len=0
+[  118]    0.240s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  119]    0.240s ep=0x00 CTRL len=0
+[  120]    0.240s ep=0x80 CTRL len=8
+[  121]    0.240s ep=0x80 CTRL data=0x14002c0c
+[  122]    0.240s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x079e wIndex=0x3090 wLen=0
+[  123]    0.240s ep=0x00 CTRL len=0
+[  124]    0.240s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  125]    0.240s ep=0x00 CTRL len=0
+[  126]    0.240s ep=0x80 CTRL len=8
+[  127]    0.240s ep=0x80 CTRL data=0x1400079e
+[  128]    0.240s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x8a51 wIndex=0x3090 wLen=0
+[  129]    0.241s ep=0x00 CTRL len=0
+[  130]    0.241s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[  131]    0.241s ep=0x00 CTRL len=0
+[  132]    0.241s ep=0x80 CTRL len=8
+[  133]    0.241s ep=0x80 CTRL data=0x14068a51
+[  134]    0.241s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a0b wIndex=0x3090 wLen=0
+[  135]    0.241s ep=0x00 CTRL len=0
+[  136]    0.241s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[  137]    0.241s ep=0x00 CTRL len=0
+[  138]    0.241s ep=0x80 CTRL len=8
+[  139]    0.241s ep=0x80 CTRL data=0x140d4a0b
+[  140]    0.241s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[  141]    0.241s ep=0x00 CTRL len=0
+[  142]    0.241s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  143]    0.242s ep=0x00 CTRL len=0
+[  144]    0.242s ep=0x80 CTRL len=8
+[  145]    0.242s ep=0x80 CTRL data=0x14002c0c
+[  146]    0.242s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x079e wIndex=0x3090 wLen=0
+[  147]    0.242s ep=0x00 CTRL len=0
+[  148]    0.242s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  149]    0.242s ep=0x00 CTRL len=0
+[  150]    0.242s ep=0x80 CTRL len=8
+[  151]    0.242s ep=0x80 CTRL data=0x1400079e
+[  152]    0.242s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x8a55 wIndex=0x3090 wLen=0
+[  153]    0.242s ep=0x00 CTRL len=0
+[  154]    0.242s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[  155]    0.242s ep=0x00 CTRL len=0
+[  156]    0.242s ep=0x80 CTRL len=8
+[  157]    0.243s ep=0x80 CTRL data=0x14068a55
+[  158]    0.243s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a0b wIndex=0x3090 wLen=0
+[  159]    0.243s ep=0x00 CTRL len=0
+[  160]    0.243s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[  161]    0.243s ep=0x00 CTRL len=0
+[  162]    0.243s ep=0x80 CTRL len=8
+[  163]    0.243s ep=0x80 CTRL data=0x140d4a0b
+[  164]    0.243s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[  165]    0.243s ep=0x00 CTRL len=0
+[  166]    0.243s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  167]    0.243s ep=0x00 CTRL len=0
+[  168]    0.243s ep=0x80 CTRL len=8
+[  169]    0.243s ep=0x80 CTRL data=0x14002c0c
+[  170]    0.243s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x079e wIndex=0x3090 wLen=0
+[  171]    0.243s ep=0x00 CTRL len=0
+[  172]    0.243s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  173]    0.243s ep=0x00 CTRL len=0
+[  174]    0.243s ep=0x80 CTRL len=8
+[  175]    0.244s ep=0x80 CTRL data=0x1400079e
+[  176]    0.244s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x8a51 wIndex=0x3090 wLen=0
+[  177]    0.244s ep=0x00 CTRL len=0
+[  178]    0.244s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[  179]    0.244s ep=0x00 CTRL len=0
+[  180]    0.244s ep=0x80 CTRL len=8
+[  181]    0.244s ep=0x80 CTRL data=0x14068a51
+[  182]    0.244s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a0b wIndex=0x3090 wLen=0
+[  183]    0.244s ep=0x00 CTRL len=0
+[  184]    0.244s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[  185]    0.244s ep=0x00 CTRL len=0
+[  186]    0.255s ep=0x80 CTRL len=8
+[  187]    0.255s ep=0x80 CTRL data=0x00001100
+[  188]    0.255s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e04 wIndex=0x308c wLen=0
+[  189]    0.255s ep=0x00 CTRL len=0
+[  190]    0.255s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  191]    0.255s ep=0x00 CTRL len=0
+[  192]    0.255s ep=0x80 CTRL len=8
+[  193]    0.255s ep=0x80 CTRL data=0x00003e00
+[  194]    0.255s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x111c wIndex=0x308c wLen=0
+[  195]    0.256s ep=0x00 CTRL len=0
+[  196]    0.256s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  197]    0.256s ep=0x00 CTRL len=0
+[  198]    0.256s ep=0x01 BULK OUT len=  66 02002a0020a400100104b800000000000000000000820000
+[  199]    0.256s ep=0x01 BULK OUT len=   0 
+[  200]    0.264s ep=0x81 BULK IN  len= 448 240084010a6800000000000000000000
+[  201]    0.264s ep=0x81 BULK IN  len=   0 
+[  202]    0.264s ep=0x80 CTRL len=8
+[  203]    0.264s ep=0x80 CTRL data=0x00000000
+[  204]    0.337s ep=0x81 BULK IN  len= 448 180086010a6500000000000000000000
+[  205]    0.337s ep=0x81 BULK IN  len=   0 
+[  206]    0.337s ep=0x80 CTRL len=8
+[  207]    0.337s ep=0x80 CTRL data=0x00000000
+[  208]    0.347s ep=0x81 BULK IN  len= 384 18003b010a6800000000000000000000
+[  209]    0.347s ep=0x81 BULK IN  len=   0 
+[  210]    0.347s ep=0x80 CTRL len=8
+[  211]    0.348s ep=0x80 CTRL data=0x00000000
+[  212]    0.395s ep=0x80 CTRL len=8
+[  213]    0.395s ep=0x80 CTRL data=0x00001100
+[  214]    0.395s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x111c wIndex=0x308c wLen=0
+[  215]    0.396s ep=0x00 CTRL len=0
+[  216]    0.396s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  217]    0.396s ep=0x00 CTRL len=0
+[  218]    0.396s ep=0x80 CTRL len=8
+[  219]    0.396s ep=0x80 CTRL data=0x140d4a0b
+[  220]    0.396s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[  221]    0.396s ep=0x00 CTRL len=0
+[  222]    0.396s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  223]    0.396s ep=0x00 CTRL len=0
+[  224]    0.396s ep=0x80 CTRL len=8
+[  225]    0.396s ep=0x80 CTRL data=0x14002c0c
+[  226]    0.396s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0786 wIndex=0x3090 wLen=0
+[  227]    0.396s ep=0x00 CTRL len=0
+[  228]    0.396s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  229]    0.396s ep=0x00 CTRL len=0
+[  230]    0.396s ep=0x80 CTRL len=8
+[  231]    0.396s ep=0x80 CTRL data=0x14000786
+[  232]    0.396s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9051 wIndex=0x3090 wLen=0
+[  233]    0.397s ep=0x00 CTRL len=0
+[  234]    0.397s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[  235]    0.397s ep=0x00 CTRL len=0
+[  236]    0.397s ep=0x80 CTRL len=8
+[  237]    0.397s ep=0x80 CTRL data=0x14069051
+[  238]    0.397s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a0b wIndex=0x3090 wLen=0
+[  239]    0.397s ep=0x00 CTRL len=0
+[  240]    0.397s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[  241]    0.397s ep=0x00 CTRL len=0
+[  242]    0.397s ep=0x80 CTRL len=8
+[  243]    0.397s ep=0x80 CTRL data=0x140d4a0b
+[  244]    0.397s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[  245]    0.397s ep=0x00 CTRL len=0
+[  246]    0.397s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  247]    0.397s ep=0x00 CTRL len=0
+[  248]    0.397s ep=0x80 CTRL len=8
+[  249]    0.398s ep=0x80 CTRL data=0x14002c0c
+[  250]    0.398s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0786 wIndex=0x3090 wLen=0
+[  251]    0.398s ep=0x00 CTRL len=0
+[  252]    0.398s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  253]    0.398s ep=0x00 CTRL len=0
+[  254]    0.398s ep=0x80 CTRL len=8
+[  255]    0.398s ep=0x80 CTRL data=0x14000786
+[  256]    0.398s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9055 wIndex=0x3090 wLen=0
+[  257]    0.398s ep=0x00 CTRL len=0
+[  258]    0.398s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[  259]    0.398s ep=0x00 CTRL len=0
+[  260]    0.398s ep=0x80 CTRL len=8
+[  261]    0.398s ep=0x80 CTRL data=0x14069055
+[  262]    0.398s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a0b wIndex=0x3090 wLen=0
+[  263]    0.398s ep=0x00 CTRL len=0
+[  264]    0.398s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[  265]    0.398s ep=0x00 CTRL len=0
+[  266]    0.398s ep=0x80 CTRL len=8
+[  267]    0.399s ep=0x80 CTRL data=0x140d4a0b
+[  268]    0.399s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x2c0c wIndex=0x3090 wLen=0
+[  269]    0.399s ep=0x00 CTRL len=0
+[  270]    0.399s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  271]    0.399s ep=0x00 CTRL len=0
+[  272]    0.399s ep=0x80 CTRL len=8
+[  273]    0.399s ep=0x80 CTRL data=0x14002c0c
+[  274]    0.399s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0786 wIndex=0x3090 wLen=0
+[  275]    0.399s ep=0x00 CTRL len=0
+[  276]    0.399s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9400 wIndex=0x3092 wLen=0
+[  277]    0.399s ep=0x00 CTRL len=0
+[  278]    0.399s ep=0x80 CTRL len=8
+[  279]    0.399s ep=0x80 CTRL data=0x14000786
+[  280]    0.399s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9051 wIndex=0x3090 wLen=0
+[  281]    0.399s ep=0x00 CTRL len=0
+[  282]    0.399s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x9406 wIndex=0x3092 wLen=0
+[  283]    0.400s ep=0x00 CTRL len=0
+[  284]    0.400s ep=0x80 CTRL len=8
+[  285]    0.400s ep=0x80 CTRL data=0x14069051
+[  286]    0.400s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x4a0b wIndex=0x3090 wLen=0
+[  287]    0.400s ep=0x00 CTRL len=0
+[  288]    0.400s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x940d wIndex=0x3092 wLen=0
+[  289]    0.400s ep=0x00 CTRL len=0
+[  290]    0.411s ep=0x80 CTRL len=8
+[  291]    0.412s ep=0x80 CTRL data=0x00001100
+[  292]    0.412s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  293]    0.412s ep=0x00 CTRL len=0
+[  294]    0.412s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  295]    0.412s ep=0x00 CTRL len=0
+[  296]    0.426s ep=0x80 CTRL len=8
+[  297]    0.426s ep=0x80 CTRL data=0x0002007c
+[  298]    0.426s ep=0x80 CTRL len=8
+[  299]    0.426s ep=0x80 CTRL data=0x06770045
+[  300]    0.426s ep=0x80 CTRL len=8
+[  301]    0.427s ep=0x80 CTRL data=0x00000000
+[  302]    0.427s ep=0x80 CTRL len=8
+[  303]    0.427s ep=0x80 CTRL data=0x00000000
+[  304]    0.427s ep=0x80 CTRL len=8
+[  305]    0.427s ep=0x80 CTRL data=0x00000006
+[  306]    0.427s ep=0x80 CTRL len=8
+[  307]    0.427s ep=0x80 CTRL data=0x00000000
+[  308]    0.427s ep=0x80 CTRL len=8
+[  309]    0.427s ep=0x80 CTRL data=0x00003e00
+[  310]    0.427s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  311]    0.427s ep=0x00 CTRL len=0
+[  312]    0.427s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  313]    0.428s ep=0x00 CTRL len=0
+[  314]    0.436s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[  315]    0.436s ep=0x81 BULK IN  len=   0 
+[  316]    0.454s ep=0x81 BULK IN  len= 384 180031010a6500000000000000000000
+[  317]    0.454s ep=0x81 BULK IN  len=   0 
+[  318]    0.456s ep=0x81 BULK IN  len= 192 180090000a6500000000000000000000
+[  319]    0.456s ep=0x81 BULK IN  len=   0 
+[  320]    0.478s ep=0x81 INT  IN  len=   4 00010100
+[  321]    0.478s ep=0x81 INT  IN  len=   0 
+[  322]    0.486s ep=0x81 INT  IN  len=   4 0002ff00
+[  323]    0.486s ep=0x81 INT  IN  len=   0 
+[  324]    0.494s ep=0x81 INT  IN  len=   4 0001ff00
+[  325]    0.494s ep=0x81 INT  IN  len=   0 
+[  326]    0.502s ep=0x81 INT  IN  len=   4 0002fe00
+[  327]    0.502s ep=0x81 INT  IN  len=   0 
+[  328]    0.508s ep=0x81 BULK IN  len= 320 0800fa000a6d00000000000000000000
+[  329]    0.508s ep=0x81 BULK IN  len=   0 
+[  330]    0.510s ep=0x81 INT  IN  len=   4 0002fe00
+[  331]    0.510s ep=0x81 INT  IN  len=   0 
+[  332]    0.518s ep=0x81 INT  IN  len=   4 0001ff00
+[  333]    0.518s ep=0x81 INT  IN  len=   0 
+[  334]    0.526s ep=0x81 INT  IN  len=   4 0001ff00
+[  335]    0.526s ep=0x81 INT  IN  len=   0 
+[  336]    0.534s ep=0x81 INT  IN  len=   4 0002fe00
+[  337]    0.534s ep=0x81 INT  IN  len=   0 
+[  338]    0.542s ep=0x81 INT  IN  len=   4 0002ff00
+[  339]    0.542s ep=0x81 INT  IN  len=   0 
+[  340]    0.558s ep=0x81 INT  IN  len=   4 0001ff00
+[  341]    0.558s ep=0x81 INT  IN  len=   0 
+[  342]    0.566s ep=0x81 INT  IN  len=   4 0001ff00
+[  343]    0.566s ep=0x81 INT  IN  len=   0 
+[  344]    0.570s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[  345]    0.570s ep=0x81 BULK IN  len=   0 
+[  346]    0.574s ep=0x81 INT  IN  len=   4 0002ff00
+[  347]    0.574s ep=0x81 INT  IN  len=   0 
+[  348]    0.582s ep=0x81 INT  IN  len=   4 0001ff00
+[  349]    0.582s ep=0x81 INT  IN  len=   0 
+[  350]    0.590s ep=0x81 INT  IN  len=   4 0001ff00
+[  351]    0.590s ep=0x81 INT  IN  len=   0 
+[  352]    0.598s ep=0x81 INT  IN  len=   4 0001ff00
+[  353]    0.598s ep=0x81 INT  IN  len=   0 
+[  354]    0.606s ep=0x81 INT  IN  len=   4 00010000
+[  355]    0.606s ep=0x81 INT  IN  len=   0 
+[  356]    0.622s ep=0x81 INT  IN  len=   4 0002ff00
+[  357]    0.622s ep=0x81 INT  IN  len=   0 
+[  358]    0.640s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[  359]    0.640s ep=0x81 BULK IN  len=   0 
+[  360]    0.686s ep=0x81 INT  IN  len=   4 00010000
+[  361]    0.686s ep=0x81 INT  IN  len=   0 
+[  362]    0.694s ep=0x81 INT  IN  len=   4 00020000
+[  363]    0.694s ep=0x81 INT  IN  len=   0 
+[  364]    0.702s ep=0x81 INT  IN  len=   4 00010000
+[  365]    0.702s ep=0x81 INT  IN  len=   0 
+[  366]    0.734s ep=0x81 INT  IN  len=   4 00010000
+[  367]    0.734s ep=0x81 INT  IN  len=   0 
+[  368]    0.758s ep=0x81 INT  IN  len=   4 00010000
+[  369]    0.758s ep=0x81 INT  IN  len=   0 
+[  370]    0.774s ep=0x81 INT  IN  len=   4 00020000
+[  371]    0.774s ep=0x81 INT  IN  len=   0 
+[  372]    0.790s ep=0x81 INT  IN  len=   4 00010000
+[  373]    0.790s ep=0x81 INT  IN  len=   0 
+[  374]    0.798s ep=0x81 INT  IN  len=   4 00010000
+[  375]    0.798s ep=0x81 INT  IN  len=   0 
+[  376]    0.806s ep=0x81 INT  IN  len=   4 00010000
+[  377]    0.806s ep=0x81 INT  IN  len=   0 
+[  378]    0.830s ep=0x81 INT  IN  len=   4 00020000
+[  379]    0.830s ep=0x81 INT  IN  len=   0 
+[  380]    0.926s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[  381]    0.926s ep=0x81 BULK IN  len=   0 
+[  382]    0.926s ep=0x81 INT  IN  len=   4 00010000
+[  383]    0.926s ep=0x81 INT  IN  len=   0 
+[  384]    0.942s ep=0x81 INT  IN  len=   4 00010000
+[  385]    0.942s ep=0x81 INT  IN  len=   0 
+[  386]    1.078s ep=0x81 INT  IN  len=   4 00010300
+[  387]    1.078s ep=0x81 INT  IN  len=   0 
+[  388]    1.086s ep=0x81 INT  IN  len=   4 00000200
+[  389]    1.086s ep=0x81 INT  IN  len=   0 
+[  390]    1.094s ep=0x81 INT  IN  len=   4 00000400
+[  391]    1.094s ep=0x81 INT  IN  len=   0 
+[  392]    1.102s ep=0x81 INT  IN  len=   4 00fe0500
+[  393]    1.102s ep=0x81 INT  IN  len=   0 
+[  394]    1.110s ep=0x81 INT  IN  len=   4 00fe0400
+[  395]    1.110s ep=0x81 INT  IN  len=   0 
+[  396]    1.118s ep=0x81 INT  IN  len=   4 00ff0500
+[  397]    1.118s ep=0x81 INT  IN  len=   0 
+[  398]    1.126s ep=0x81 INT  IN  len=   4 00fe0700
+[  399]    1.126s ep=0x81 INT  IN  len=   0 
+[  400]    1.134s ep=0x81 INT  IN  len=   4 00ff0400
+[  401]    1.134s ep=0x81 INT  IN  len=   0 
+[  402]    1.142s ep=0x81 INT  IN  len=   4 00ff0500
+[  403]    1.142s ep=0x81 INT  IN  len=   0 
+[  404]    1.150s ep=0x81 INT  IN  len=   4 00000500
+[  405]    1.150s ep=0x81 INT  IN  len=   0 
+[  406]    1.158s ep=0x81 INT  IN  len=   4 00ff0500
+[  407]    1.158s ep=0x81 INT  IN  len=   0 
+[  408]    1.166s ep=0x81 INT  IN  len=   4 00000500
+[  409]    1.166s ep=0x81 INT  IN  len=   0 
+[  410]    1.174s ep=0x81 INT  IN  len=   4 00ff0400
+[  411]    1.174s ep=0x81 INT  IN  len=   0 
+[  412]    1.182s ep=0x81 INT  IN  len=   4 00ff0400
+[  413]    1.182s ep=0x81 INT  IN  len=   0 
+[  414]    1.190s ep=0x81 INT  IN  len=   4 00000200
+[  415]    1.190s ep=0x81 INT  IN  len=   0 
+[  416]    1.198s ep=0x81 INT  IN  len=   4 00000300
+[  417]    1.198s ep=0x81 INT  IN  len=   0 
+[  418]    1.206s ep=0x81 INT  IN  len=   4 00000100
+[  419]    1.206s ep=0x81 INT  IN  len=   0 
+[  420]    1.286s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[  421]    1.286s ep=0x81 BULK IN  len=   0 
+[  422]    1.294s ep=0x81 INT  IN  len=   4 00010100
+[  423]    1.294s ep=0x81 INT  IN  len=   0 
+[  424]    1.302s ep=0x81 INT  IN  len=   4 0001ff00
+[  425]    1.302s ep=0x81 INT  IN  len=   0 
+[  426]    1.310s ep=0x81 INT  IN  len=   4 0004fc00
+[  427]    1.310s ep=0x81 INT  IN  len=   0 
+[  428]    1.318s ep=0x81 INT  IN  len=   4 0002fb00
+[  429]    1.318s ep=0x81 INT  IN  len=   0 
+[  430]    1.326s ep=0x81 INT  IN  len=   4 0004fe00
+[  431]    1.326s ep=0x81 INT  IN  len=   0 
+[  432]    1.334s ep=0x81 INT  IN  len=   4 0003fb00
+[  433]    1.334s ep=0x81 INT  IN  len=   0 
+[  434]    1.342s ep=0x81 INT  IN  len=   4 0002fe00
+[  435]    1.342s ep=0x81 INT  IN  len=   0 
+[  436]    1.350s ep=0x81 INT  IN  len=   4 0003fd00
+[  437]    1.350s ep=0x81 INT  IN  len=   0 
+[  438]    1.358s ep=0x81 INT  IN  len=   4 0001ff00
+[  439]    1.358s ep=0x81 INT  IN  len=   0 
+[  440]    1.366s ep=0x81 INT  IN  len=   4 0001ff00
+[  441]    1.366s ep=0x81 INT  IN  len=   0 
+[  442]    1.376s ep=0x81 BULK IN  len= 128 980050000b6600000000000000000000
+[  443]    1.376s ep=0x81 BULK IN  len=   0 
+[  444]    1.382s ep=0x81 INT  IN  len=   4 0003ff00
+[  445]    1.382s ep=0x81 INT  IN  len=   0 
+[  446]    1.411s ep=0x80 CTRL len=8
+[  447]    1.411s ep=0x80 CTRL data=0x0008014e
+[  448]    1.411s ep=0x80 CTRL len=8
+[  449]    1.412s ep=0x80 CTRL data=0x15a7009f
+[  450]    1.412s ep=0x80 CTRL len=8
+[  451]    1.412s ep=0x80 CTRL data=0x00000000
+[  452]    1.412s ep=0x80 CTRL len=8
+[  453]    1.412s ep=0x80 CTRL data=0x00000000
+[  454]    1.412s ep=0x80 CTRL len=8
+[  455]    1.412s ep=0x80 CTRL data=0x00000000
+[  456]    1.412s ep=0x80 CTRL len=8
+[  457]    1.412s ep=0x80 CTRL data=0x00000000
+[  458]    1.412s ep=0x80 CTRL len=8
+[  459]    1.413s ep=0x80 CTRL data=0x00003e00
+[  460]    1.413s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  461]    1.413s ep=0x00 CTRL len=0
+[  462]    1.413s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  463]    1.413s ep=0x00 CTRL len=0
+[  464]    1.455s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[  465]    1.456s ep=0x81 BULK IN  len=   0 
+[  466]    1.502s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[  467]    1.502s ep=0x81 BULK IN  len=   0 
+[  468]    1.526s ep=0x81 INT  IN  len=   4 00000500
+[  469]    1.526s ep=0x81 INT  IN  len=   0 
+[  470]    1.534s ep=0x81 INT  IN  len=   4 00000400
+[  471]    1.534s ep=0x81 INT  IN  len=   0 
+[  472]    1.542s ep=0x81 INT  IN  len=   4 00000400
+[  473]    1.542s ep=0x81 INT  IN  len=   0 
+[  474]    1.550s ep=0x81 INT  IN  len=   4 00000500
+[  475]    1.550s ep=0x81 INT  IN  len=   0 
+[  476]    1.558s ep=0x81 INT  IN  len=   4 00ff0300
+[  477]    1.558s ep=0x81 INT  IN  len=   0 
+[  478]    1.566s ep=0x81 INT  IN  len=   4 00ff0700
+[  479]    1.566s ep=0x81 INT  IN  len=   0 
+[  480]    1.574s ep=0x81 INT  IN  len=   4 00000600
+[  481]    1.574s ep=0x81 INT  IN  len=   0 
+[  482]    1.582s ep=0x81 INT  IN  len=   4 00000700
+[  483]    1.582s ep=0x81 INT  IN  len=   0 
+[  484]    1.590s ep=0x81 INT  IN  len=   4 00000900
+[  485]    1.590s ep=0x81 INT  IN  len=   0 
+[  486]    1.598s ep=0x81 INT  IN  len=   4 00000900
+[  487]    1.598s ep=0x81 INT  IN  len=   0 
+[  488]    1.606s ep=0x81 INT  IN  len=   4 00030900
+[  489]    1.606s ep=0x81 INT  IN  len=   0 
+[  490]    1.614s ep=0x81 INT  IN  len=   4 00020b00
+[  491]    1.614s ep=0x81 INT  IN  len=   0 
+[  492]    1.622s ep=0x81 INT  IN  len=   4 00030900
+[  493]    1.622s ep=0x81 INT  IN  len=   0 
+[  494]    1.630s ep=0x81 INT  IN  len=   4 00010c00
+[  495]    1.630s ep=0x81 INT  IN  len=   0 
+[  496]    1.638s ep=0x81 INT  IN  len=   4 00000b00
+[  497]    1.638s ep=0x81 INT  IN  len=   0 
+[  498]    1.646s ep=0x81 INT  IN  len=   4 00000d00
+[  499]    1.646s ep=0x81 INT  IN  len=   0 
+[  500]    1.654s ep=0x81 INT  IN  len=   4 00000b00
+[  501]    1.654s ep=0x81 INT  IN  len=   0 
+[  502]    1.662s ep=0x81 INT  IN  len=   4 00fd0a00
+[  503]    1.662s ep=0x81 INT  IN  len=   0 
+[  504]    1.664s ep=0x81 BULK IN  len= 320 1800fb000a6300000000000000000000
+[  505]    1.664s ep=0x81 BULK IN  len=   0 
+[  506]    1.670s ep=0x81 INT  IN  len=   4 00fc0800
+[  507]    1.670s ep=0x81 INT  IN  len=   0 
+[  508]    1.678s ep=0x81 INT  IN  len=   4 00fe0500
+[  509]    1.678s ep=0x81 INT  IN  len=   0 
+[  510]    1.686s ep=0x81 INT  IN  len=   4 00ff0300
+[  511]    1.686s ep=0x81 INT  IN  len=   0 
+[  512]    1.694s ep=0x81 INT  IN  len=   4 00fd0400
+[  513]    1.694s ep=0x81 INT  IN  len=   0 
+[  514]    1.702s ep=0x81 INT  IN  len=   4 00ff0100
+[  515]    1.702s ep=0x81 INT  IN  len=   0 
+[  516]    1.710s ep=0x81 INT  IN  len=   4 00ff0300
+[  517]    1.710s ep=0x81 INT  IN  len=   0 
+[  518]    1.718s ep=0x81 INT  IN  len=   4 00ff0100
+[  519]    1.718s ep=0x81 INT  IN  len=   0 
+[  520]    1.726s ep=0x81 INT  IN  len=   4 00ff0100
+[  521]    1.726s ep=0x81 INT  IN  len=   0 
+[  522]    1.761s ep=0x81 BULK IN  len= 320 18001c010a6d00000000000000000000
+[  523]    1.761s ep=0x81 BULK IN  len=   0 
+[  524]    1.958s ep=0x81 INT  IN  len=   4 00fe0300
+[  525]    1.958s ep=0x81 INT  IN  len=   0 
+[  526]    1.966s ep=0x81 INT  IN  len=   4 00ff0100
+[  527]    1.966s ep=0x81 INT  IN  len=   0 
+[  528]    1.974s ep=0x81 INT  IN  len=   4 00ff0400
+[  529]    1.974s ep=0x81 INT  IN  len=   0 
+[  530]    1.982s ep=0x81 INT  IN  len=   4 00fe0200
+[  531]    1.982s ep=0x81 INT  IN  len=   0 
+[  532]    1.990s ep=0x81 INT  IN  len=   4 00ff0100
+[  533]    1.990s ep=0x81 INT  IN  len=   0 
+[  534]    1.998s ep=0x81 INT  IN  len=   4 00fd0300
+[  535]    1.998s ep=0x81 INT  IN  len=   0 
+[  536]    2.003s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[  537]    2.003s ep=0x81 BULK IN  len=   0 
+[  538]    2.006s ep=0x81 INT  IN  len=   4 00fe0200
+[  539]    2.006s ep=0x81 INT  IN  len=   0 
+[  540]    2.014s ep=0x81 INT  IN  len=   4 00ff0200
+[  541]    2.014s ep=0x81 INT  IN  len=   0 
+[  542]    2.030s ep=0x81 INT  IN  len=   4 00ff0100
+[  543]    2.030s ep=0x81 INT  IN  len=   0 
+[  544]    2.038s ep=0x81 INT  IN  len=   4 00ff0100
+[  545]    2.038s ep=0x81 INT  IN  len=   0 
+[  546]    2.208s ep=0x81 BULK IN  len= 320 180001010a6400000000000000000000
+[  547]    2.208s ep=0x81 BULK IN  len=   0 
+[  548]    2.297s ep=0x81 BULK IN  len= 384 180031010a6600000000000000000000
+[  549]    2.297s ep=0x81 BULK IN  len=   0 
+[  550]    2.310s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[  551]    2.311s ep=0x81 BULK IN  len=   0 
+[  552]    2.377s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[  553]    2.377s ep=0x81 BULK IN  len=   0 
+[  554]    2.390s ep=0x81 INT  IN  len=   4 00ffff00
+[  555]    2.390s ep=0x81 INT  IN  len=   0 
+[  556]    2.398s ep=0x81 INT  IN  len=   4 0000fd00
+[  557]    2.398s ep=0x81 INT  IN  len=   0 
+[  558]    2.406s ep=0x81 INT  IN  len=   4 0000fd00
+[  559]    2.406s ep=0x81 INT  IN  len=   0 
+[  560]    2.413s ep=0x80 CTRL len=8
+[  561]    2.413s ep=0x80 CTRL data=0x00030146
+[  562]    2.413s ep=0x80 CTRL len=8
+[  563]    2.413s ep=0x80 CTRL data=0x13e9009e
+[  564]    2.413s ep=0x80 CTRL len=8
+[  565]    2.413s ep=0x80 CTRL data=0x00000000
+[  566]    2.414s ep=0x80 CTRL len=8
+[  567]    2.414s ep=0x80 CTRL data=0x00000000
+[  568]    2.414s ep=0x80 CTRL len=8
+[  569]    2.414s ep=0x80 CTRL data=0x00000000
+[  570]    2.414s ep=0x80 CTRL len=8
+[  571]    2.414s ep=0x80 CTRL data=0x00000000
+[  572]    2.414s ep=0x80 CTRL len=8
+[  573]    2.414s ep=0x80 CTRL data=0x00003e00
+[  574]    2.414s ep=0x81 INT  IN  len=   4 0000fe00
+[  575]    2.414s ep=0x81 INT  IN  len=   0 
+[  576]    2.414s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  577]    2.414s ep=0x00 CTRL len=0
+[  578]    2.415s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  579]    2.415s ep=0x00 CTRL len=0
+[  580]    2.422s ep=0x81 INT  IN  len=   4 0001fd00
+[  581]    2.422s ep=0x81 INT  IN  len=   0 
+[  582]    2.430s ep=0x81 INT  IN  len=   4 0001fe00
+[  583]    2.430s ep=0x81 INT  IN  len=   0 
+[  584]    2.438s ep=0x81 INT  IN  len=   4 0001fc00
+[  585]    2.438s ep=0x81 INT  IN  len=   0 
+[  586]    2.446s ep=0x81 INT  IN  len=   4 0001ff00
+[  587]    2.446s ep=0x81 INT  IN  len=   0 
+[  588]    2.454s ep=0x81 INT  IN  len=   4 0001fd00
+[  589]    2.454s ep=0x81 INT  IN  len=   0 
+[  590]    2.462s ep=0x81 INT  IN  len=   4 0001ff00
+[  591]    2.462s ep=0x81 INT  IN  len=   0 
+[  592]    2.486s ep=0x81 INT  IN  len=   4 0001ff00
+[  593]    2.486s ep=0x81 INT  IN  len=   0 
+[  594]    2.516s ep=0x81 BULK IN  len= 320 0800fa000a6d00000000000000000000
+[  595]    2.516s ep=0x81 BULK IN  len=   0 
+[  596]    2.567s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[  597]    2.567s ep=0x81 BULK IN  len=   0 
+[  598]    2.568s ep=0x81 BULK IN  len= 128 080050000a6300000000000000000000
+[  599]    2.568s ep=0x81 BULK IN  len=   0 
+[  600]    2.907s ep=0x81 BULK IN  len= 128 180062000a6c00000000000000000000
+[  601]    2.907s ep=0x81 BULK IN  len=   0 
+[  602]    2.908s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[  603]    2.908s ep=0x81 BULK IN  len=   0 
+[  604]    2.992s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[  605]    2.992s ep=0x81 BULK IN  len=   0 
+[  606]    3.016s ep=0x02 BULK OUT len=  31 55534243106078bf0020000080000a280000000000000010
+[  607]    3.016s ep=0x02 BULK OUT len=   0 
+[  608]    3.016s ep=0x81 BULK IN  len=   0 
+[  609]    3.017s ep=0x81 BULK IN  len=8192 33c08ed0bc007c8ec08ed8be007cbf00
+[  610]    3.017s ep=0x81 BULK IN  len=   0 
+[  611]    3.017s ep=0x81 BULK IN  len=  13 55534253106078bf0000000000
+[  612]    3.126s ep=0x81 BULK IN  len=1216 080088040a6d00000000000000000000
+[  613]    3.126s ep=0x81 BULK IN  len=   0 
+[  614]    3.179s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[  615]    3.179s ep=0x81 BULK IN  len=   0 
+[  616]    3.282s ep=0x81 BULK IN  len=1216 080088040a6d00000000000000000000
+[  617]    3.282s ep=0x81 BULK IN  len=   0 
+[  618]    3.386s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[  619]    3.386s ep=0x81 BULK IN  len=   0 
+[  620]    3.417s ep=0x80 CTRL len=8
+[  621]    3.417s ep=0x80 CTRL data=0x00020159
+[  622]    3.417s ep=0x80 CTRL len=8
+[  623]    3.417s ep=0x80 CTRL data=0x13be008b
+[  624]    3.417s ep=0x80 CTRL len=8
+[  625]    3.417s ep=0x80 CTRL data=0x00000000
+[  626]    3.417s ep=0x80 CTRL len=8
+[  627]    3.417s ep=0x80 CTRL data=0x00000000
+[  628]    3.417s ep=0x80 CTRL len=8
+[  629]    3.418s ep=0x80 CTRL data=0x00000000
+[  630]    3.418s ep=0x80 CTRL len=8
+[  631]    3.418s ep=0x80 CTRL data=0x00000000
+[  632]    3.418s ep=0x80 CTRL len=8
+[  633]    3.418s ep=0x80 CTRL data=0x00003e00
+[  634]    3.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  635]    3.418s ep=0x00 CTRL len=0
+[  636]    3.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  637]    3.418s ep=0x00 CTRL len=0
+[  638]    3.504s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[  639]    3.504s ep=0x81 BULK IN  len=   0 
+[  640]    3.654s ep=0x81 INT  IN  len=   4 0004ff00
+[  641]    3.654s ep=0x81 INT  IN  len=   0 
+[  642]    3.662s ep=0x81 INT  IN  len=   4 0005fe00
+[  643]    3.662s ep=0x81 INT  IN  len=   0 
+[  644]    3.670s ep=0x81 INT  IN  len=   4 0004ff00
+[  645]    3.670s ep=0x81 INT  IN  len=   0 
+[  646]    3.678s ep=0x81 INT  IN  len=   4 0003ff00
+[  647]    3.678s ep=0x81 INT  IN  len=   0 
+[  648]    3.686s ep=0x81 INT  IN  len=   4 0004ff00
+[  649]    3.686s ep=0x81 INT  IN  len=   0 
+[  650]    3.691s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[  651]    3.691s ep=0x81 BULK IN  len=   0 
+[  652]    3.694s ep=0x81 INT  IN  len=   4 0004fe00
+[  653]    3.694s ep=0x81 INT  IN  len=   0 
+[  654]    3.702s ep=0x81 INT  IN  len=   4 0004fe00
+[  655]    3.702s ep=0x81 INT  IN  len=   0 
+[  656]    3.710s ep=0x81 INT  IN  len=   4 0002ff00
+[  657]    3.710s ep=0x81 INT  IN  len=   0 
+[  658]    3.718s ep=0x81 INT  IN  len=   4 0003fe00
+[  659]    3.718s ep=0x81 INT  IN  len=   0 
+[  660]    3.726s ep=0x81 INT  IN  len=   4 00020000
+[  661]    3.726s ep=0x81 INT  IN  len=   0 
+[  662]    3.734s ep=0x81 INT  IN  len=   4 0001ff00
+[  663]    3.734s ep=0x81 INT  IN  len=   0 
+[  664]    3.742s ep=0x81 INT  IN  len=   4 0002ff00
+[  665]    3.742s ep=0x81 INT  IN  len=   0 
+[  666]    3.750s ep=0x81 INT  IN  len=   4 00010000
+[  667]    3.750s ep=0x81 INT  IN  len=   0 
+[  668]    3.758s ep=0x81 INT  IN  len=   4 0002ff00
+[  669]    3.758s ep=0x81 INT  IN  len=   0 
+[  670]    3.782s ep=0x81 INT  IN  len=   4 0001ff00
+[  671]    3.782s ep=0x81 INT  IN  len=   0 
+[  672]    3.790s ep=0x81 INT  IN  len=   4 0001ff00
+[  673]    3.790s ep=0x81 INT  IN  len=   0 
+[  674]    3.907s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[  675]    3.907s ep=0x81 BULK IN  len=   0 
+[  676]    3.950s ep=0x81 BULK IN  len= 320 180001010a6400000000000000000000
+[  677]    3.950s ep=0x81 BULK IN  len=   0 
+[  678]    4.025s ep=0x81 BULK IN  len= 384 180037010a6900000000000000000000
+[  679]    4.025s ep=0x81 BULK IN  len=   0 
+[  680]    4.067s ep=0x81 BULK IN  len=1216 080088040a6e00000000000000000000
+[  681]    4.067s ep=0x81 BULK IN  len=   0 
+[  682]    4.140s ep=0x81 BULK IN  len= 384 180031010a6500000000000000000000
+[  683]    4.140s ep=0x81 BULK IN  len=   0 
+[  684]    4.203s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[  685]    4.203s ep=0x81 BULK IN  len=   0 
+[  686]    4.270s ep=0x81 INT  IN  len=   4 00010100
+[  687]    4.270s ep=0x81 INT  IN  len=   0 
+[  688]    4.278s ep=0x81 INT  IN  len=   4 00000100
+[  689]    4.278s ep=0x81 INT  IN  len=   0 
+[  690]    4.286s ep=0x81 INT  IN  len=   4 00ff0300
+[  691]    4.286s ep=0x81 INT  IN  len=   0 
+[  692]    4.294s ep=0x81 INT  IN  len=   4 00000100
+[  693]    4.294s ep=0x81 INT  IN  len=   0 
+[  694]    4.302s ep=0x81 INT  IN  len=   4 00ff0200
+[  695]    4.302s ep=0x81 INT  IN  len=   0 
+[  696]    4.310s ep=0x81 INT  IN  len=   4 00000100
+[  697]    4.310s ep=0x81 INT  IN  len=   0 
+[  698]    4.318s ep=0x81 INT  IN  len=   4 00000100
+[  699]    4.318s ep=0x81 INT  IN  len=   0 
+[  700]    4.326s ep=0x81 INT  IN  len=   4 00000100
+[  701]    4.326s ep=0x81 INT  IN  len=   0 
+[  702]    4.342s ep=0x81 INT  IN  len=   4 00000100
+[  703]    4.342s ep=0x81 INT  IN  len=   0 
+[  704]    4.421s ep=0x80 CTRL len=8
+[  705]    4.421s ep=0x80 CTRL data=0x00090162
+[  706]    4.421s ep=0x80 CTRL len=8
+[  707]    4.421s ep=0x80 CTRL data=0x13c20085
+[  708]    4.421s ep=0x80 CTRL len=8
+[  709]    4.421s ep=0x80 CTRL data=0x00000000
+[  710]    4.421s ep=0x80 CTRL len=8
+[  711]    4.422s ep=0x80 CTRL data=0x00000000
+[  712]    4.422s ep=0x80 CTRL len=8
+[  713]    4.422s ep=0x80 CTRL data=0x00000000
+[  714]    4.422s ep=0x80 CTRL len=8
+[  715]    4.422s ep=0x80 CTRL data=0x00000000
+[  716]    4.422s ep=0x80 CTRL len=8
+[  717]    4.422s ep=0x80 CTRL data=0x00003e00
+[  718]    4.422s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  719]    4.422s ep=0x00 CTRL len=0
+[  720]    4.422s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  721]    4.422s ep=0x00 CTRL len=0
+[  722]    4.513s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[  723]    4.513s ep=0x81 BULK IN  len=   0 
+[  724]    4.595s ep=0x81 BULK IN  len= 128 080054000a6300000000000000000000
+[  725]    4.595s ep=0x81 BULK IN  len=   0 
+[  726]    4.768s ep=0x81 BULK IN  len= 320 180001010a6400000000000000000000
+[  727]    4.768s ep=0x81 BULK IN  len=   0 
+[  728]    4.835s ep=0x81 BULK IN  len= 448 180067010a6700000000000000000000
+[  729]    4.835s ep=0x81 BULK IN  len=   0 
+[  730]    4.907s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[  731]    4.907s ep=0x81 BULK IN  len=   0 
+[  732]    4.908s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[  733]    4.908s ep=0x81 BULK IN  len=   0 
+[  734]    4.909s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[  735]    4.909s ep=0x81 BULK IN  len=   0 
+[  736]    5.014s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[  737]    5.014s ep=0x81 BULK IN  len=   0 
+[  738]    5.022s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[  739]    5.022s ep=0x81 BULK IN  len=   0 
+[  740]    5.026s ep=0x81 BULK IN  len= 256 1800d9000a6400000000000000000000
+[  741]    5.026s ep=0x81 BULK IN  len=   0 
+[  742]    5.142s ep=0x81 BULK IN  len= 448 180067010a6700000000000000000000
+[  743]    5.142s ep=0x81 BULK IN  len=   0 
+[  744]    5.244s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[  745]    5.244s ep=0x81 BULK IN  len=   0 
+[  746]    5.246s ep=0x81 BULK IN  len= 192 080075000a6a00000000000000000000
+[  747]    5.246s ep=0x81 BULK IN  len=   0 
+[  748]    5.247s ep=0x81 BULK IN  len= 192 080089000a6900000000000000000000
+[  749]    5.247s ep=0x81 BULK IN  len=   0 
+[  750]    5.333s ep=0x81 BULK IN  len= 128 18005e000a6500000000000000000000
+[  751]    5.333s ep=0x81 BULK IN  len=   0 
+[  752]    5.424s ep=0x80 CTRL len=8
+[  753]    5.424s ep=0x80 CTRL data=0x00080175
+[  754]    5.424s ep=0x80 CTRL len=8
+[  755]    5.424s ep=0x80 CTRL data=0x128800c0
+[  756]    5.424s ep=0x80 CTRL len=8
+[  757]    5.424s ep=0x80 CTRL data=0x00000000
+[  758]    5.424s ep=0x80 CTRL len=8
+[  759]    5.424s ep=0x80 CTRL data=0x00000000
+[  760]    5.424s ep=0x80 CTRL len=8
+[  761]    5.425s ep=0x80 CTRL data=0x00000000
+[  762]    5.425s ep=0x80 CTRL len=8
+[  763]    5.425s ep=0x80 CTRL data=0x00000000
+[  764]    5.425s ep=0x80 CTRL len=8
+[  765]    5.425s ep=0x80 CTRL data=0x00003e00
+[  766]    5.425s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  767]    5.425s ep=0x00 CTRL len=0
+[  768]    5.425s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  769]    5.425s ep=0x00 CTRL len=0
+[  770]    5.449s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[  771]    5.449s ep=0x81 BULK IN  len=   0 
+[  772]    5.534s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[  773]    5.534s ep=0x81 BULK IN  len=   0 
+[  774]    5.654s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[  775]    5.654s ep=0x81 BULK IN  len=   0 
+[  776]    5.686s ep=0x81 INT  IN  len=   4 00ff0100
+[  777]    5.686s ep=0x81 INT  IN  len=   0 
+[  778]    5.694s ep=0x81 INT  IN  len=   4 00feff00
+[  779]    5.694s ep=0x81 INT  IN  len=   0 
+[  780]    5.710s ep=0x81 INT  IN  len=   4 00ffff00
+[  781]    5.710s ep=0x81 INT  IN  len=   0 
+[  782]    5.726s ep=0x81 INT  IN  len=   4 00ffff00
+[  783]    5.726s ep=0x81 INT  IN  len=   0 
+[  784]    5.908s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[  785]    5.908s ep=0x81 BULK IN  len=   0 
+[  786]    6.046s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[  787]    6.046s ep=0x81 BULK IN  len=   0 
+[  788]    6.062s ep=0x81 INT  IN  len=   4 00fe0000
+[  789]    6.062s ep=0x81 INT  IN  len=   0 
+[  790]    6.078s ep=0x81 INT  IN  len=   4 00ff0000
+[  791]    6.078s ep=0x81 INT  IN  len=   0 
+[  792]    6.110s ep=0x81 INT  IN  len=   4 00ff0000
+[  793]    6.110s ep=0x81 INT  IN  len=   0 
+[  794]    6.118s ep=0x81 INT  IN  len=   4 00ff0000
+[  795]    6.118s ep=0x81 INT  IN  len=   0 
+[  796]    6.126s ep=0x81 INT  IN  len=   4 00ff0100
+[  797]    6.126s ep=0x81 INT  IN  len=   0 
+[  798]    6.150s ep=0x81 INT  IN  len=   4 00fe0200
+[  799]    6.150s ep=0x81 INT  IN  len=   0 
+[  800]    6.158s ep=0x81 INT  IN  len=   4 00fe0300
+[  801]    6.158s ep=0x81 INT  IN  len=   0 
+[  802]    6.166s ep=0x81 INT  IN  len=   4 00ff0100
+[  803]    6.166s ep=0x81 INT  IN  len=   0 
+[  804]    6.174s ep=0x81 INT  IN  len=   4 00ff0400
+[  805]    6.174s ep=0x81 INT  IN  len=   0 
+[  806]    6.182s ep=0x81 INT  IN  len=   4 00fd0400
+[  807]    6.182s ep=0x81 INT  IN  len=   0 
+[  808]    6.190s ep=0x81 INT  IN  len=   4 00fe0500
+[  809]    6.190s ep=0x81 INT  IN  len=   0 
+[  810]    6.198s ep=0x81 INT  IN  len=   4 00fe0400
+[  811]    6.198s ep=0x81 INT  IN  len=   0 
+[  812]    6.206s ep=0x81 INT  IN  len=   4 00fe0600
+[  813]    6.206s ep=0x81 INT  IN  len=   0 
+[  814]    6.214s ep=0x81 INT  IN  len=   4 00fd0600
+[  815]    6.214s ep=0x81 INT  IN  len=   0 
+[  816]    6.222s ep=0x81 INT  IN  len=   4 00fe0600
+[  817]    6.222s ep=0x81 INT  IN  len=   0 
+[  818]    6.230s ep=0x81 INT  IN  len=   4 00fc0800
+[  819]    6.230s ep=0x81 INT  IN  len=   0 
+[  820]    6.238s ep=0x81 INT  IN  len=   4 00fc0700
+[  821]    6.238s ep=0x81 INT  IN  len=   0 
+[  822]    6.246s ep=0x81 INT  IN  len=   4 00fc0900
+[  823]    6.246s ep=0x81 INT  IN  len=   0 
+[  824]    6.254s ep=0x81 INT  IN  len=   4 00fd0600
+[  825]    6.254s ep=0x81 INT  IN  len=   0 
+[  826]    6.255s ep=0x81 BULK IN  len= 128 18005e000a6400000000000000000000
+[  827]    6.255s ep=0x81 BULK IN  len=   0 
+[  828]    6.262s ep=0x81 INT  IN  len=   4 00fd0900
+[  829]    6.262s ep=0x81 INT  IN  len=   0 
+[  830]    6.270s ep=0x81 INT  IN  len=   4 00ff0500
+[  831]    6.270s ep=0x81 INT  IN  len=   0 
+[  832]    6.278s ep=0x81 INT  IN  len=   4 00fd0900
+[  833]    6.278s ep=0x81 INT  IN  len=   0 
+[  834]    6.286s ep=0x81 INT  IN  len=   4 00fe0700
+[  835]    6.286s ep=0x81 INT  IN  len=   0 
+[  836]    6.293s ep=0x81 BULK IN  len= 128 980050000b6500000000000000000000
+[  837]    6.293s ep=0x81 BULK IN  len=   0 
+[  838]    6.293s ep=0x81 BULK IN  len= 128 980050000b6500000000000000000000
+[  839]    6.293s ep=0x81 BULK IN  len=   0 
+[  840]    6.294s ep=0x81 INT  IN  len=   4 00fd0900
+[  841]    6.294s ep=0x81 INT  IN  len=   0 
+[  842]    6.302s ep=0x81 INT  IN  len=   4 00fe0800
+[  843]    6.302s ep=0x81 INT  IN  len=   0 
+[  844]    6.310s ep=0x81 INT  IN  len=   4 00ff0700
+[  845]    6.310s ep=0x81 INT  IN  len=   0 
+[  846]    6.318s ep=0x81 INT  IN  len=   4 00fe0600
+[  847]    6.318s ep=0x81 INT  IN  len=   0 
+[  848]    6.326s ep=0x81 INT  IN  len=   4 00fe0700
+[  849]    6.326s ep=0x81 INT  IN  len=   0 
+[  850]    6.334s ep=0x81 INT  IN  len=   4 00fd0700
+[  851]    6.334s ep=0x81 INT  IN  len=   0 
+[  852]    6.342s ep=0x81 INT  IN  len=   4 00ff0500
+[  853]    6.342s ep=0x81 INT  IN  len=   0 
+[  854]    6.350s ep=0x81 INT  IN  len=   4 00ff0400
+[  855]    6.350s ep=0x81 INT  IN  len=   0 
+[  856]    6.358s ep=0x81 INT  IN  len=   4 00000400
+[  857]    6.358s ep=0x81 INT  IN  len=   0 
+[  858]    6.366s ep=0x81 INT  IN  len=   4 00ff0200
+[  859]    6.366s ep=0x81 INT  IN  len=   0 
+[  860]    6.374s ep=0x81 INT  IN  len=   4 00000300
+[  861]    6.374s ep=0x81 INT  IN  len=   0 
+[  862]    6.382s ep=0x81 INT  IN  len=   4 00000100
+[  863]    6.382s ep=0x81 INT  IN  len=   0 
+[  864]    6.412s ep=0x80 CTRL len=8
+[  865]    6.412s ep=0x80 CTRL data=0x000c0174
+[  866]    6.412s ep=0x80 CTRL len=8
+[  867]    6.412s ep=0x80 CTRL data=0x139700ad
+[  868]    6.412s ep=0x80 CTRL len=8
+[  869]    6.412s ep=0x80 CTRL data=0x00000000
+[  870]    6.412s ep=0x80 CTRL len=8
+[  871]    6.413s ep=0x80 CTRL data=0x00000000
+[  872]    6.413s ep=0x80 CTRL len=8
+[  873]    6.413s ep=0x80 CTRL data=0x00000000
+[  874]    6.413s ep=0x80 CTRL len=8
+[  875]    6.413s ep=0x80 CTRL data=0x00000000
+[  876]    6.413s ep=0x80 CTRL len=8
+[  877]    6.413s ep=0x80 CTRL data=0x00003e00
+[  878]    6.413s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  879]    6.413s ep=0x00 CTRL len=0
+[  880]    6.413s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  881]    6.413s ep=0x00 CTRL len=0
+[  882]    6.422s ep=0x81 INT  IN  len=   4 00000100
+[  883]    6.422s ep=0x81 INT  IN  len=   0 
+[  884]    6.446s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[  885]    6.446s ep=0x81 BULK IN  len=   0 
+[  886]    6.463s ep=0x81 BULK IN  len= 320 1800ea000a7000000000000000000000
+[  887]    6.463s ep=0x81 BULK IN  len=   0 
+[  888]    6.556s ep=0x81 BULK IN  len= 128 180050000a5f00000000000000000000
+[  889]    6.556s ep=0x81 BULK IN  len=   0 
+[  890]    6.617s ep=0x81 BULK IN  len=1216 080088040a6e00000000000000000000
+[  891]    6.617s ep=0x81 BULK IN  len=   0 
+[  892]    6.623s ep=0x81 BULK IN  len= 320 0800fa000a6e00000000000000000000
+[  893]    6.623s ep=0x81 BULK IN  len=   0 
+[  894]    6.646s ep=0x81 INT  IN  len=   4 00000100
+[  895]    6.646s ep=0x81 INT  IN  len=   0 
+[  896]    6.654s ep=0x81 INT  IN  len=   4 00000200
+[  897]    6.654s ep=0x81 INT  IN  len=   0 
+[  898]    6.678s ep=0x81 INT  IN  len=   4 00010100
+[  899]    6.678s ep=0x81 INT  IN  len=   0 
+[  900]    6.694s ep=0x81 INT  IN  len=   4 00020100
+[  901]    6.694s ep=0x81 INT  IN  len=   0 
+[  902]    6.784s ep=0x81 BULK IN  len= 320 18001c010a6e00000000000000000000
+[  903]    6.784s ep=0x81 BULK IN  len=   0 
+[  904]    6.790s ep=0x81 INT  IN  len=   4 00010100
+[  905]    6.790s ep=0x81 INT  IN  len=   0 
+[  906]    6.854s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[  907]    6.854s ep=0x81 BULK IN  len=   0 
+[  908]    6.918s ep=0x81 INT  IN  len=   4 0004ff00
+[  909]    6.918s ep=0x81 INT  IN  len=   0 
+[  910]    6.926s ep=0x81 INT  IN  len=   4 0001ff00
+[  911]    6.926s ep=0x81 INT  IN  len=   0 
+[  912]    6.934s ep=0x81 INT  IN  len=   4 0002fe00
+[  913]    6.934s ep=0x81 INT  IN  len=   0 
+[  914]    6.942s ep=0x81 INT  IN  len=   4 00010000
+[  915]    6.942s ep=0x81 INT  IN  len=   0 
+[  916]    6.950s ep=0x81 INT  IN  len=   4 0001ff00
+[  917]    6.950s ep=0x81 INT  IN  len=   0 
+[  918]    7.088s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[  919]    7.088s ep=0x81 BULK IN  len=   0 
+[  920]    7.190s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[  921]    7.190s ep=0x81 BULK IN  len=   0 
+[  922]    7.414s ep=0x80 CTRL len=8
+[  923]    7.414s ep=0x80 CTRL data=0x000200f5
+[  924]    7.414s ep=0x80 CTRL len=8
+[  925]    7.414s ep=0x80 CTRL data=0x11770083
+[  926]    7.414s ep=0x80 CTRL len=8
+[  927]    7.415s ep=0x80 CTRL data=0x00000000
+[  928]    7.415s ep=0x80 CTRL len=8
+[  929]    7.415s ep=0x80 CTRL data=0x00000000
+[  930]    7.415s ep=0x80 CTRL len=8
+[  931]    7.415s ep=0x80 CTRL data=0x00000000
+[  932]    7.415s ep=0x80 CTRL len=8
+[  933]    7.415s ep=0x80 CTRL data=0x00000000
+[  934]    7.415s ep=0x80 CTRL len=8
+[  935]    7.415s ep=0x80 CTRL data=0x00003e00
+[  936]    7.415s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  937]    7.415s ep=0x00 CTRL len=0
+[  938]    7.415s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  939]    7.415s ep=0x00 CTRL len=0
+[  940]    7.417s ep=0x81 BULK IN  len= 384 180031010a6500000000000000000000
+[  941]    7.417s ep=0x81 BULK IN  len=   0 
+[  942]    7.585s ep=0x81 BULK IN  len= 256 1800d9000a6400000000000000000000
+[  943]    7.585s ep=0x81 BULK IN  len=   0 
+[  944]    7.600s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[  945]    7.600s ep=0x81 BULK IN  len=   0 
+[  946]    7.724s ep=0x81 BULK IN  len= 384 180031010a6600000000000000000000
+[  947]    7.724s ep=0x81 BULK IN  len=   0 
+[  948]    7.806s ep=0x81 BULK IN  len= 256 1800bc000a6900000000000000000000
+[  949]    7.806s ep=0x81 BULK IN  len=   0 
+[  950]    7.908s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[  951]    7.908s ep=0x81 BULK IN  len=   0 
+[  952]    7.992s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[  953]    7.992s ep=0x81 BULK IN  len=   0 
+[  954]    7.999s ep=0x81 BULK IN  len= 320 1800ea000a7000000000000000000000
+[  955]    7.999s ep=0x81 BULK IN  len=   0 
+[  956]    8.102s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[  957]    8.102s ep=0x81 BULK IN  len=   0 
+[  958]    8.206s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[  959]    8.206s ep=0x81 BULK IN  len=   0 
+[  960]    8.307s ep=0x81 BULK IN  len= 320 1800ea000a7000000000000000000000
+[  961]    8.307s ep=0x81 BULK IN  len=   0 
+[  962]    8.412s ep=0x80 CTRL len=8
+[  963]    8.412s ep=0x80 CTRL data=0x00050186
+[  964]    8.412s ep=0x80 CTRL len=8
+[  965]    8.413s ep=0x80 CTRL data=0x13e300ad
+[  966]    8.413s ep=0x80 CTRL len=8
+[  967]    8.413s ep=0x80 CTRL data=0x00000000
+[  968]    8.413s ep=0x80 CTRL len=8
+[  969]    8.413s ep=0x80 CTRL data=0x00000000
+[  970]    8.413s ep=0x80 CTRL len=8
+[  971]    8.413s ep=0x80 CTRL data=0x00000000
+[  972]    8.413s ep=0x80 CTRL len=8
+[  973]    8.414s ep=0x80 CTRL data=0x00000000
+[  974]    8.414s ep=0x80 CTRL len=8
+[  975]    8.414s ep=0x80 CTRL data=0x00003e00
+[  976]    8.414s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[  977]    8.414s ep=0x00 CTRL len=0
+[  978]    8.414s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[  979]    8.414s ep=0x00 CTRL len=0
+[  980]    8.624s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[  981]    8.624s ep=0x81 BULK IN  len=   0 
+[  982]    8.709s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[  983]    8.709s ep=0x81 BULK IN  len=   0 
+[  984]    8.726s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[  985]    8.726s ep=0x81 BULK IN  len=   0 
+[  986]    8.775s ep=0x81 BULK IN  len= 128 18002a000a6200000000000000000000
+[  987]    8.775s ep=0x81 BULK IN  len=   0 
+[  988]    8.793s ep=0x81 BULK IN  len= 128 18002a000a6200000000000000000000
+[  989]    8.793s ep=0x81 BULK IN  len=   0 
+[  990]    8.851s ep=0x81 BULK IN  len= 192 180090000a6500000000000000000000
+[  991]    8.851s ep=0x81 BULK IN  len=   0 
+[  992]    8.914s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[  993]    8.914s ep=0x81 BULK IN  len=   0 
+[  994]    9.001s ep=0x81 BULK IN  len= 448 180067010a6200000000000000000000
+[  995]    9.001s ep=0x81 BULK IN  len=   0 
+[  996]    9.003s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[  997]    9.003s ep=0x81 BULK IN  len=   0 
+[  998]    9.118s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[  999]    9.118s ep=0x81 BULK IN  len=   0 
+[ 1000]    9.136s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1001]    9.136s ep=0x81 BULK IN  len=   0 
+[ 1002]    9.238s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1003]    9.238s ep=0x81 BULK IN  len=   0 
+[ 1004]    9.286s ep=0x81 BULK IN  len= 128 180054000a6200000000000000000000
+[ 1005]    9.286s ep=0x81 BULK IN  len=   0 
+[ 1006]    9.342s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1007]    9.342s ep=0x81 BULK IN  len=   0 
+[ 1008]    9.424s ep=0x80 CTRL len=8
+[ 1009]    9.424s ep=0x80 CTRL data=0x00100158
+[ 1010]    9.424s ep=0x80 CTRL len=8
+[ 1011]    9.424s ep=0x80 CTRL data=0x138c008c
+[ 1012]    9.424s ep=0x80 CTRL len=8
+[ 1013]    9.425s ep=0x80 CTRL data=0x00000000
+[ 1014]    9.425s ep=0x80 CTRL len=8
+[ 1015]    9.425s ep=0x80 CTRL data=0x00000000
+[ 1016]    9.425s ep=0x80 CTRL len=8
+[ 1017]    9.425s ep=0x80 CTRL data=0x00000000
+[ 1018]    9.425s ep=0x80 CTRL len=8
+[ 1019]    9.425s ep=0x80 CTRL data=0x00000000
+[ 1020]    9.425s ep=0x80 CTRL len=8
+[ 1021]    9.425s ep=0x80 CTRL data=0x00003e00
+[ 1022]    9.425s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1023]    9.425s ep=0x00 CTRL len=0
+[ 1024]    9.425s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1025]    9.425s ep=0x00 CTRL len=0
+[ 1026]    9.433s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1027]    9.433s ep=0x81 BULK IN  len=   0 
+[ 1028]    9.443s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1029]    9.443s ep=0x81 BULK IN  len=   0 
+[ 1030]    9.465s ep=0x81 BULK IN  len= 192 180090000a6600000000000000000000
+[ 1031]    9.465s ep=0x81 BULK IN  len=   0 
+[ 1032]    9.515s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[ 1033]    9.515s ep=0x81 BULK IN  len=   0 
+[ 1034]    9.567s ep=0x81 BULK IN  len= 384 180031010a6500000000000000000000
+[ 1035]    9.567s ep=0x81 BULK IN  len=   0 
+[ 1036]    9.648s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 1037]    9.648s ep=0x81 BULK IN  len=   0 
+[ 1038]    9.683s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[ 1039]    9.683s ep=0x81 BULK IN  len=   0 
+[ 1040]    9.750s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1041]    9.750s ep=0x81 BULK IN  len=   0 
+[ 1042]    9.945s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1043]    9.945s ep=0x81 BULK IN  len=   0 
+[ 1044]    9.955s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1045]    9.955s ep=0x81 BULK IN  len=   0 
+[ 1046]   10.057s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1047]   10.057s ep=0x81 BULK IN  len=   0 
+[ 1048]   10.262s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1049]   10.262s ep=0x81 BULK IN  len=   0 
+[ 1050]   10.355s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1051]   10.355s ep=0x81 BULK IN  len=   0 
+[ 1052]   10.368s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1053]   10.368s ep=0x81 BULK IN  len=   0 
+[ 1054]   10.416s ep=0x80 CTRL len=8
+[ 1055]   10.416s ep=0x80 CTRL data=0x0007014d
+[ 1056]   10.416s ep=0x80 CTRL len=8
+[ 1057]   10.417s ep=0x80 CTRL data=0x13b90081
+[ 1058]   10.417s ep=0x80 CTRL len=8
+[ 1059]   10.417s ep=0x80 CTRL data=0x00000000
+[ 1060]   10.417s ep=0x80 CTRL len=8
+[ 1061]   10.417s ep=0x80 CTRL data=0x00000000
+[ 1062]   10.417s ep=0x80 CTRL len=8
+[ 1063]   10.417s ep=0x80 CTRL data=0x00000000
+[ 1064]   10.417s ep=0x80 CTRL len=8
+[ 1065]   10.417s ep=0x80 CTRL data=0x00000000
+[ 1066]   10.417s ep=0x80 CTRL len=8
+[ 1067]   10.418s ep=0x80 CTRL data=0x00003e00
+[ 1068]   10.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1069]   10.418s ep=0x00 CTRL len=0
+[ 1070]   10.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1071]   10.418s ep=0x00 CTRL len=0
+[ 1072]   10.459s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1073]   10.459s ep=0x81 BULK IN  len=   0 
+[ 1074]   10.503s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[ 1075]   10.503s ep=0x81 BULK IN  len=   0 
+[ 1076]   10.665s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1077]   10.665s ep=0x81 BULK IN  len=   0 
+[ 1078]   10.764s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1079]   10.764s ep=0x81 BULK IN  len=   0 
+[ 1080]   10.832s ep=0x81 BULK IN  len= 128 180049000a6300000000000000000000
+[ 1081]   10.832s ep=0x81 BULK IN  len=   0 
+[ 1082]   10.833s ep=0x81 BULK IN  len= 128 180049000a6300000000000000000000
+[ 1083]   10.833s ep=0x81 BULK IN  len=   0 
+[ 1084]   10.867s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1085]   10.867s ep=0x81 BULK IN  len=   0 
+[ 1086]   10.979s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1087]   10.979s ep=0x81 BULK IN  len=   0 
+[ 1088]   11.072s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1089]   11.072s ep=0x81 BULK IN  len=   0 
+[ 1090]   11.184s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1091]   11.184s ep=0x81 BULK IN  len=   0 
+[ 1092]   11.371s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1093]   11.371s ep=0x81 BULK IN  len=   0 
+[ 1094]   11.378s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1095]   11.378s ep=0x81 BULK IN  len=   0 
+[ 1096]   11.421s ep=0x80 CTRL len=8
+[ 1097]   11.421s ep=0x80 CTRL data=0x00020106
+[ 1098]   11.421s ep=0x80 CTRL len=8
+[ 1099]   11.421s ep=0x80 CTRL data=0x12da009a
+[ 1100]   11.421s ep=0x80 CTRL len=8
+[ 1101]   11.422s ep=0x80 CTRL data=0x00000000
+[ 1102]   11.422s ep=0x80 CTRL len=8
+[ 1103]   11.422s ep=0x80 CTRL data=0x00000000
+[ 1104]   11.422s ep=0x80 CTRL len=8
+[ 1105]   11.422s ep=0x80 CTRL data=0x00000000
+[ 1106]   11.422s ep=0x80 CTRL len=8
+[ 1107]   11.422s ep=0x80 CTRL data=0x00000000
+[ 1108]   11.422s ep=0x80 CTRL len=8
+[ 1109]   11.422s ep=0x80 CTRL data=0x00003e00
+[ 1110]   11.422s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1111]   11.422s ep=0x00 CTRL len=0
+[ 1112]   11.422s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1113]   11.423s ep=0x00 CTRL len=0
+[ 1114]   11.425s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[ 1115]   11.425s ep=0x81 BULK IN  len=   0 
+[ 1116]   11.481s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1117]   11.481s ep=0x81 BULK IN  len=   0 
+[ 1118]   11.799s ep=0x81 BULK IN  len= 192 08006c000a6800000000000000000000
+[ 1119]   11.799s ep=0x81 BULK IN  len=   0 
+[ 1120]   11.801s ep=0x81 BULK IN  len= 256 1800bc000a6800000000000000000000
+[ 1121]   11.801s ep=0x81 BULK IN  len=   0 
+[ 1122]   11.820s ep=0x81 BULK IN  len= 384 180031010a6500000000000000000000
+[ 1123]   11.820s ep=0x81 BULK IN  len=   0 
+[ 1124]   11.908s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 1125]   11.908s ep=0x81 BULK IN  len=   0 
+[ 1126]   12.039s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[ 1127]   12.039s ep=0x81 BULK IN  len=   0 
+[ 1128]   12.178s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[ 1129]   12.178s ep=0x81 BULK IN  len=   0 
+[ 1130]   12.295s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1131]   12.295s ep=0x81 BULK IN  len=   0 
+[ 1132]   12.310s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1133]   12.310s ep=0x81 BULK IN  len=   0 
+[ 1134]   12.411s ep=0x80 CTRL len=8
+[ 1135]   12.411s ep=0x80 CTRL data=0x00040169
+[ 1136]   12.411s ep=0x80 CTRL len=8
+[ 1137]   12.412s ep=0x80 CTRL data=0x118a00a2
+[ 1138]   12.412s ep=0x80 CTRL len=8
+[ 1139]   12.412s ep=0x80 CTRL data=0x00000000
+[ 1140]   12.412s ep=0x80 CTRL len=8
+[ 1141]   12.412s ep=0x80 CTRL data=0x00000000
+[ 1142]   12.412s ep=0x80 CTRL len=8
+[ 1143]   12.412s ep=0x80 CTRL data=0x00000000
+[ 1144]   12.412s ep=0x80 CTRL len=8
+[ 1145]   12.412s ep=0x80 CTRL data=0x00000000
+[ 1146]   12.412s ep=0x80 CTRL len=8
+[ 1147]   12.412s ep=0x80 CTRL data=0x00003e00
+[ 1148]   12.412s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1149]   12.412s ep=0x00 CTRL len=0
+[ 1150]   12.412s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1151]   12.413s ep=0x00 CTRL len=0
+[ 1152]   12.519s ep=0x81 BULK IN  len= 448 180067010a6700000000000000000000
+[ 1153]   12.519s ep=0x81 BULK IN  len=   0 
+[ 1154]   12.625s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 1155]   12.625s ep=0x81 BULK IN  len=   0 
+[ 1156]   12.805s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1157]   12.805s ep=0x81 BULK IN  len=   0 
+[ 1158]   12.910s ep=0x81 BULK IN  len= 256 1800d9000a6400000000000000000000
+[ 1159]   12.910s ep=0x81 BULK IN  len=   0 
+[ 1160]   12.997s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[ 1161]   12.997s ep=0x81 BULK IN  len=   0 
+[ 1162]   13.119s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1163]   13.119s ep=0x81 BULK IN  len=   0 
+[ 1164]   13.137s ep=0x81 BULK IN  len=1216 080088040a6d00000000000000000000
+[ 1165]   13.137s ep=0x81 BULK IN  len=   0 
+[ 1166]   13.327s ep=0x81 BULK IN  len= 320 1800ea000a6c00000000000000000000
+[ 1167]   13.327s ep=0x81 BULK IN  len=   0 
+[ 1168]   13.425s ep=0x80 CTRL len=8
+[ 1169]   13.425s ep=0x80 CTRL data=0x000a016e
+[ 1170]   13.425s ep=0x80 CTRL len=8
+[ 1171]   13.425s ep=0x80 CTRL data=0x12ad00aa
+[ 1172]   13.425s ep=0x80 CTRL len=8
+[ 1173]   13.425s ep=0x80 CTRL data=0x00000000
+[ 1174]   13.425s ep=0x80 CTRL len=8
+[ 1175]   13.426s ep=0x80 CTRL data=0x00000000
+[ 1176]   13.426s ep=0x80 CTRL len=8
+[ 1177]   13.426s ep=0x80 CTRL data=0x00000000
+[ 1178]   13.426s ep=0x80 CTRL len=8
+[ 1179]   13.426s ep=0x80 CTRL data=0x00000000
+[ 1180]   13.426s ep=0x80 CTRL len=8
+[ 1181]   13.426s ep=0x80 CTRL data=0x00003e00
+[ 1182]   13.426s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1183]   13.426s ep=0x00 CTRL len=0
+[ 1184]   13.426s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1185]   13.426s ep=0x00 CTRL len=0
+[ 1186]   13.437s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1187]   13.437s ep=0x81 BULK IN  len=   0 
+[ 1188]   13.581s ep=0x81 BULK IN  len= 128 18002a000a6300000000000000000000
+[ 1189]   13.581s ep=0x81 BULK IN  len=   0 
+[ 1190]   13.641s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1191]   13.641s ep=0x81 BULK IN  len=   0 
+[ 1192]   13.815s ep=0x81 BULK IN  len= 128 180049000a6400000000000000000000
+[ 1193]   13.815s ep=0x81 BULK IN  len=   0 
+[ 1194]   13.848s ep=0x81 BULK IN  len= 256 1800bc000a6900000000000000000000
+[ 1195]   13.848s ep=0x81 BULK IN  len=   0 
+[ 1196]   13.893s ep=0x81 BULK IN  len= 448 180067010a6400000000000000000000
+[ 1197]   13.893s ep=0x81 BULK IN  len=   0 
+[ 1198]   14.099s ep=0x81 BULK IN  len= 128 180062000a6200000000000000000000
+[ 1199]   14.099s ep=0x81 BULK IN  len=   0 
+[ 1200]   14.278s ep=0x81 BULK IN  len= 128 980050000b6600000000000000000000
+[ 1201]   14.278s ep=0x81 BULK IN  len=   0 
+[ 1202]   14.367s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 1203]   14.367s ep=0x81 BULK IN  len=   0 
+[ 1204]   14.422s ep=0x80 CTRL len=8
+[ 1205]   14.422s ep=0x80 CTRL data=0x00040167
+[ 1206]   14.422s ep=0x80 CTRL len=8
+[ 1207]   14.422s ep=0x80 CTRL data=0x129c009f
+[ 1208]   14.422s ep=0x80 CTRL len=8
+[ 1209]   14.422s ep=0x80 CTRL data=0x00000000
+[ 1210]   14.422s ep=0x80 CTRL len=8
+[ 1211]   14.423s ep=0x80 CTRL data=0x00000000
+[ 1212]   14.423s ep=0x80 CTRL len=8
+[ 1213]   14.423s ep=0x80 CTRL data=0x00000000
+[ 1214]   14.423s ep=0x80 CTRL len=8
+[ 1215]   14.423s ep=0x80 CTRL data=0x00000000
+[ 1216]   14.423s ep=0x80 CTRL len=8
+[ 1217]   14.423s ep=0x80 CTRL data=0x00003e00
+[ 1218]   14.423s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1219]   14.423s ep=0x00 CTRL len=0
+[ 1220]   14.423s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1221]   14.423s ep=0x00 CTRL len=0
+[ 1222]   14.446s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1223]   14.446s ep=0x81 BULK IN  len=   0 
+[ 1224]   14.461s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1225]   14.461s ep=0x81 BULK IN  len=   0 
+[ 1226]   14.503s ep=0x81 BULK IN  len= 128 180050000a5f00000000000000000000
+[ 1227]   14.503s ep=0x81 BULK IN  len=   0 
+[ 1228]   14.534s ep=0x81 BULK IN  len= 128 180050000a5f00000000000000000000
+[ 1229]   14.534s ep=0x81 BULK IN  len=   0 
+[ 1230]   14.553s ep=0x81 BULK IN  len= 320 1800ea000a6d00000000000000000000
+[ 1231]   14.553s ep=0x81 BULK IN  len=   0 
+[ 1232]   14.648s ep=0x81 BULK IN  len=  64 18001b000a6d00000000000000000000
+[ 1233]   14.648s ep=0x81 BULK IN  len=   0 
+[ 1234]   14.690s ep=0x81 BULK IN  len= 192 180090000a6700000000000000000000
+[ 1235]   14.690s ep=0x81 BULK IN  len=   0 
+[ 1236]   14.701s ep=0x81 BULK IN  len= 320 180001010a6200000000000000000000
+[ 1237]   14.701s ep=0x81 BULK IN  len=   0 
+[ 1238]   14.814s ep=0x81 BULK IN  len= 448 180067010a6200000000000000000000
+[ 1239]   14.814s ep=0x81 BULK IN  len=   0 
+[ 1240]   15.075s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1241]   15.075s ep=0x81 BULK IN  len=   0 
+[ 1242]   15.122s ep=0x81 BULK IN  len= 448 180067010a6200000000000000000000
+[ 1243]   15.122s ep=0x81 BULK IN  len=   0 
+[ 1244]   15.123s ep=0x81 BULK IN  len= 192 08009e000a6300000000000000000000
+[ 1245]   15.123s ep=0x81 BULK IN  len=   0 
+[ 1246]   15.283s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1247]   15.283s ep=0x81 BULK IN  len=   0 
+[ 1248]   15.288s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 1249]   15.288s ep=0x81 BULK IN  len=   0 
+[ 1250]   15.383s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1251]   15.383s ep=0x81 BULK IN  len=   0 
+[ 1252]   15.420s ep=0x80 CTRL len=8
+[ 1253]   15.420s ep=0x80 CTRL data=0x00080150
+[ 1254]   15.420s ep=0x80 CTRL len=8
+[ 1255]   15.421s ep=0x80 CTRL data=0x12f10099
+[ 1256]   15.421s ep=0x80 CTRL len=8
+[ 1257]   15.421s ep=0x80 CTRL data=0x00000000
+[ 1258]   15.421s ep=0x80 CTRL len=8
+[ 1259]   15.421s ep=0x80 CTRL data=0x00000000
+[ 1260]   15.421s ep=0x80 CTRL len=8
+[ 1261]   15.421s ep=0x80 CTRL data=0x00000000
+[ 1262]   15.421s ep=0x80 CTRL len=8
+[ 1263]   15.421s ep=0x80 CTRL data=0x00000000
+[ 1264]   15.421s ep=0x80 CTRL len=8
+[ 1265]   15.422s ep=0x80 CTRL data=0x00003e00
+[ 1266]   15.422s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1267]   15.422s ep=0x00 CTRL len=0
+[ 1268]   15.422s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1269]   15.422s ep=0x00 CTRL len=0
+[ 1270]   15.674s ep=0x81 BULK IN  len= 256 1800d9000a6400000000000000000000
+[ 1271]   15.674s ep=0x81 BULK IN  len=   0 
+[ 1272]   15.712s ep=0x81 BULK IN  len= 192 180090000a6600000000000000000000
+[ 1273]   15.712s ep=0x81 BULK IN  len=   0 
+[ 1274]   15.785s ep=0x81 BULK IN  len= 320 1800ea000a6d00000000000000000000
+[ 1275]   15.785s ep=0x81 BULK IN  len=   0 
+[ 1276]   15.896s ep=0x81 BULK IN  len= 256 1800bc000a6900000000000000000000
+[ 1277]   15.896s ep=0x81 BULK IN  len=   0 
+[ 1278]   16.283s ep=0x81 BULK IN  len= 448 18007c010a6e00000000000000000000
+[ 1279]   16.283s ep=0x81 BULK IN  len=   0 
+[ 1280]   16.305s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1281]   16.305s ep=0x81 BULK IN  len=   0 
+[ 1282]   16.413s ep=0x80 CTRL len=8
+[ 1283]   16.413s ep=0x80 CTRL data=0x00040165
+[ 1284]   16.413s ep=0x80 CTRL len=8
+[ 1285]   16.413s ep=0x80 CTRL data=0x12f400b7
+[ 1286]   16.413s ep=0x80 CTRL len=8
+[ 1287]   16.414s ep=0x80 CTRL data=0x00000000
+[ 1288]   16.414s ep=0x80 CTRL len=8
+[ 1289]   16.414s ep=0x80 CTRL data=0x00000000
+[ 1290]   16.414s ep=0x80 CTRL len=8
+[ 1291]   16.414s ep=0x80 CTRL data=0x00000000
+[ 1292]   16.414s ep=0x80 CTRL len=8
+[ 1293]   16.414s ep=0x80 CTRL data=0x00000000
+[ 1294]   16.414s ep=0x80 CTRL len=8
+[ 1295]   16.414s ep=0x80 CTRL data=0x00003e00
+[ 1296]   16.414s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1297]   16.415s ep=0x00 CTRL len=0
+[ 1298]   16.415s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1299]   16.415s ep=0x00 CTRL len=0
+[ 1300]   16.509s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1301]   16.509s ep=0x81 BULK IN  len=   0 
+[ 1302]   16.516s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 1303]   16.516s ep=0x81 BULK IN  len=   0 
+[ 1304]   16.601s ep=0x81 BULK IN  len= 320 1800ea000a7000000000000000000000
+[ 1305]   16.601s ep=0x81 BULK IN  len=   0 
+[ 1306]   16.611s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1307]   16.611s ep=0x81 BULK IN  len=   0 
+[ 1308]   16.806s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1309]   16.806s ep=0x81 BULK IN  len=   0 
+[ 1310]   16.816s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1311]   16.816s ep=0x81 BULK IN  len=   0 
+[ 1312]   16.922s ep=0x81 BULK IN  len= 320 1800fb000a6300000000000000000000
+[ 1313]   16.922s ep=0x81 BULK IN  len=   0 
+[ 1314]   17.106s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1315]   17.106s ep=0x81 BULK IN  len=   0 
+[ 1316]   17.215s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1317]   17.215s ep=0x81 BULK IN  len=   0 
+[ 1318]   17.232s ep=0x81 BULK IN  len= 448 18006e010a6600000000000000000000
+[ 1319]   17.232s ep=0x81 BULK IN  len=   0 
+[ 1320]   17.411s ep=0x80 CTRL len=8
+[ 1321]   17.411s ep=0x80 CTRL data=0x0005019d
+[ 1322]   17.411s ep=0x80 CTRL len=8
+[ 1323]   17.412s ep=0x80 CTRL data=0x13110081
+[ 1324]   17.412s ep=0x80 CTRL len=8
+[ 1325]   17.412s ep=0x80 CTRL data=0x00000000
+[ 1326]   17.412s ep=0x80 CTRL len=8
+[ 1327]   17.412s ep=0x80 CTRL data=0x00000000
+[ 1328]   17.412s ep=0x80 CTRL len=8
+[ 1329]   17.412s ep=0x80 CTRL data=0x00000000
+[ 1330]   17.412s ep=0x80 CTRL len=8
+[ 1331]   17.412s ep=0x80 CTRL data=0x00000000
+[ 1332]   17.412s ep=0x80 CTRL len=8
+[ 1333]   17.413s ep=0x80 CTRL data=0x00003e00
+[ 1334]   17.413s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1335]   17.413s ep=0x00 CTRL len=0
+[ 1336]   17.413s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1337]   17.413s ep=0x00 CTRL len=0
+[ 1338]   17.420s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1339]   17.420s ep=0x81 BULK IN  len=   0 
+[ 1340]   17.453s ep=0x81 BULK IN  len= 192 180090000a6500000000000000000000
+[ 1341]   17.453s ep=0x81 BULK IN  len=   0 
+[ 1342]   17.515s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1343]   17.515s ep=0x81 BULK IN  len=   0 
+[ 1344]   17.701s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[ 1345]   17.701s ep=0x81 BULK IN  len=   0 
+[ 1346]   17.737s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1347]   17.737s ep=0x81 BULK IN  len=   0 
+[ 1348]   17.840s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1349]   17.840s ep=0x81 BULK IN  len=   0 
+[ 1350]   17.908s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 1351]   17.908s ep=0x81 BULK IN  len=   0 
+[ 1352]   17.928s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1353]   17.928s ep=0x81 BULK IN  len=   0 
+[ 1354]   18.256s ep=0x81 BULK IN  len= 448 18006e010a6600000000000000000000
+[ 1355]   18.256s ep=0x81 BULK IN  len=   0 
+[ 1356]   18.277s ep=0x81 BULK IN  len= 128 980050000b6600000000000000000000
+[ 1357]   18.277s ep=0x81 BULK IN  len=   0 
+[ 1358]   18.277s ep=0x81 BULK IN  len= 128 980050000b6600000000000000000000
+[ 1359]   18.277s ep=0x81 BULK IN  len=   0 
+[ 1360]   18.398s ep=0x81 BULK IN  len= 448 180067010a6200000000000000000000
+[ 1361]   18.398s ep=0x81 BULK IN  len=   0 
+[ 1362]   18.419s ep=0x80 CTRL len=8
+[ 1363]   18.419s ep=0x80 CTRL data=0x00060189
+[ 1364]   18.419s ep=0x80 CTRL len=8
+[ 1365]   18.419s ep=0x80 CTRL data=0x146a00a4
+[ 1366]   18.419s ep=0x80 CTRL len=8
+[ 1367]   18.419s ep=0x80 CTRL data=0x00000000
+[ 1368]   18.419s ep=0x80 CTRL len=8
+[ 1369]   18.420s ep=0x80 CTRL data=0x00000000
+[ 1370]   18.420s ep=0x80 CTRL len=8
+[ 1371]   18.420s ep=0x80 CTRL data=0x00000000
+[ 1372]   18.420s ep=0x80 CTRL len=8
+[ 1373]   18.420s ep=0x80 CTRL data=0x00000000
+[ 1374]   18.420s ep=0x80 CTRL len=8
+[ 1375]   18.420s ep=0x80 CTRL data=0x00003e00
+[ 1376]   18.420s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1377]   18.420s ep=0x00 CTRL len=0
+[ 1378]   18.420s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1379]   18.420s ep=0x00 CTRL len=0
+[ 1380]   18.444s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1381]   18.444s ep=0x81 BULK IN  len=   0 
+[ 1382]   18.547s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1383]   18.547s ep=0x81 BULK IN  len=   0 
+[ 1384]   18.557s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1385]   18.557s ep=0x81 BULK IN  len=   0 
+[ 1386]   18.854s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1387]   18.854s ep=0x81 BULK IN  len=   0 
+[ 1388]   18.900s ep=0x81 BULK IN  len= 320 180001010a6300000000000000000000
+[ 1389]   18.900s ep=0x81 BULK IN  len=   0 
+[ 1390]   18.907s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 1391]   18.907s ep=0x81 BULK IN  len=   0 
+[ 1392]   19.039s ep=0x81 BULK IN  len= 512 0800da010a6400000000000000000000
+[ 1393]   19.039s ep=0x81 BULK IN  len=   0 
+[ 1394]   19.048s ep=0x81 BULK IN  len= 512 0800da010a6400000000000000000000
+[ 1395]   19.048s ep=0x81 BULK IN  len=   0 
+[ 1396]   19.052s ep=0x81 BULK IN  len= 576 080015020a6400000000000000000000
+[ 1397]   19.052s ep=0x81 BULK IN  len=   0 
+[ 1398]   19.059s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1399]   19.059s ep=0x81 BULK IN  len=   0 
+[ 1400]   19.421s ep=0x81 BULK IN  len= 256 1800d9000a6200000000000000000000
+[ 1401]   19.421s ep=0x81 BULK IN  len=   0 
+[ 1402]   19.425s ep=0x80 CTRL len=8
+[ 1403]   19.425s ep=0x80 CTRL data=0x00000169
+[ 1404]   19.425s ep=0x80 CTRL len=8
+[ 1405]   19.426s ep=0x80 CTRL data=0x13a90096
+[ 1406]   19.426s ep=0x80 CTRL len=8
+[ 1407]   19.426s ep=0x80 CTRL data=0x00000000
+[ 1408]   19.426s ep=0x80 CTRL len=8
+[ 1409]   19.426s ep=0x80 CTRL data=0x00000000
+[ 1410]   19.426s ep=0x80 CTRL len=8
+[ 1411]   19.426s ep=0x80 CTRL data=0x00000000
+[ 1412]   19.426s ep=0x80 CTRL len=8
+[ 1413]   19.426s ep=0x80 CTRL data=0x00000000
+[ 1414]   19.426s ep=0x80 CTRL len=8
+[ 1415]   19.426s ep=0x80 CTRL data=0x00003e00
+[ 1416]   19.426s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1417]   19.427s ep=0x00 CTRL len=0
+[ 1418]   19.427s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1419]   19.427s ep=0x00 CTRL len=0
+[ 1420]   19.478s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1421]   19.478s ep=0x81 BULK IN  len=   0 
+[ 1422]   19.668s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1423]   19.668s ep=0x81 BULK IN  len=   0 
+[ 1424]   19.673s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1425]   19.673s ep=0x81 BULK IN  len=   0 
+[ 1426]   19.683s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1427]   19.683s ep=0x81 BULK IN  len=   0 
+[ 1428]   19.768s ep=0x81 BULK IN  len= 320 1800fb000a6600000000000000000000
+[ 1429]   19.768s ep=0x81 BULK IN  len=   0 
+[ 1430]   19.851s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[ 1431]   19.851s ep=0x81 BULK IN  len=   0 
+[ 1432]   19.888s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1433]   19.888s ep=0x81 BULK IN  len=   0 
+[ 1434]   19.890s ep=0x81 BULK IN  len= 256 1800bc000a6900000000000000000000
+[ 1435]   19.890s ep=0x81 BULK IN  len=   0 
+[ 1436]   19.909s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[ 1437]   19.909s ep=0x81 BULK IN  len=   0 
+[ 1438]   19.981s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1439]   19.981s ep=0x81 BULK IN  len=   0 
+[ 1440]   20.195s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1441]   20.195s ep=0x81 BULK IN  len=   0 
+[ 1442]   20.414s ep=0x80 CTRL len=8
+[ 1443]   20.414s ep=0x80 CTRL data=0x000501a6
+[ 1444]   20.414s ep=0x80 CTRL len=8
+[ 1445]   20.414s ep=0x80 CTRL data=0x141c00d2
+[ 1446]   20.414s ep=0x80 CTRL len=8
+[ 1447]   20.414s ep=0x80 CTRL data=0x00000000
+[ 1448]   20.414s ep=0x80 CTRL len=8
+[ 1449]   20.414s ep=0x80 CTRL data=0x00000000
+[ 1450]   20.414s ep=0x80 CTRL len=8
+[ 1451]   20.415s ep=0x80 CTRL data=0x00000000
+[ 1452]   20.415s ep=0x80 CTRL len=8
+[ 1453]   20.415s ep=0x80 CTRL data=0x00000000
+[ 1454]   20.415s ep=0x80 CTRL len=8
+[ 1455]   20.415s ep=0x80 CTRL data=0x00003e00
+[ 1456]   20.415s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1457]   20.415s ep=0x00 CTRL len=0
+[ 1458]   20.415s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1459]   20.415s ep=0x00 CTRL len=0
+[ 1460]   20.590s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1461]   20.590s ep=0x81 BULK IN  len=   0 
+[ 1462]   20.690s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[ 1463]   20.690s ep=0x81 BULK IN  len=   0 
+[ 1464]   20.832s ep=0x81 BULK IN  len= 384 180031010a6500000000000000000000
+[ 1465]   20.832s ep=0x81 BULK IN  len=   0 
+[ 1466]   20.897s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1467]   20.897s ep=0x81 BULK IN  len=   0 
+[ 1468]   20.997s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1469]   20.997s ep=0x81 BULK IN  len=   0 
+[ 1470]   20.999s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1471]   20.999s ep=0x81 BULK IN  len=   0 
+[ 1472]   21.197s ep=0x81 BULK IN  len= 192 180071000a6300000000000000000000
+[ 1473]   21.197s ep=0x81 BULK IN  len=   0 
+[ 1474]   21.209s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1475]   21.209s ep=0x81 BULK IN  len=   0 
+[ 1476]   21.423s ep=0x80 CTRL len=8
+[ 1477]   21.423s ep=0x80 CTRL data=0x0002015b
+[ 1478]   21.423s ep=0x80 CTRL len=8
+[ 1479]   21.423s ep=0x80 CTRL data=0x151100b6
+[ 1480]   21.423s ep=0x80 CTRL len=8
+[ 1481]   21.424s ep=0x80 CTRL data=0x00000000
+[ 1482]   21.424s ep=0x80 CTRL len=8
+[ 1483]   21.424s ep=0x80 CTRL data=0x00000000
+[ 1484]   21.424s ep=0x80 CTRL len=8
+[ 1485]   21.424s ep=0x80 CTRL data=0x00000000
+[ 1486]   21.424s ep=0x80 CTRL len=8
+[ 1487]   21.424s ep=0x80 CTRL data=0x00000000
+[ 1488]   21.424s ep=0x80 CTRL len=8
+[ 1489]   21.424s ep=0x80 CTRL data=0x00003e00
+[ 1490]   21.424s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1491]   21.424s ep=0x00 CTRL len=0
+[ 1492]   21.425s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1493]   21.425s ep=0x00 CTRL len=0
+[ 1494]   21.535s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 1495]   21.535s ep=0x81 BULK IN  len=   0 
+[ 1496]   21.565s ep=0x81 BULK IN  len= 576 08000e020a6d00000000000000000000
+[ 1497]   21.565s ep=0x81 BULK IN  len=   0 
+[ 1498]   21.611s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1499]   21.611s ep=0x81 BULK IN  len=   0 
+[ 1500]   21.632s ep=0x81 BULK IN  len= 320 1800fb000a6300000000000000000000
+[ 1501]   21.632s ep=0x81 BULK IN  len=   0 
+[ 1502]   21.753s ep=0x81 BULK IN  len= 384 180031010a6500000000000000000000
+[ 1503]   21.753s ep=0x81 BULK IN  len=   0 
+[ 1504]   21.907s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[ 1505]   21.907s ep=0x81 BULK IN  len=   0 
+[ 1506]   22.021s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1507]   22.021s ep=0x81 BULK IN  len=   0 
+[ 1508]   22.038s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1509]   22.039s ep=0x81 BULK IN  len=   0 
+[ 1510]   22.226s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1511]   22.226s ep=0x81 BULK IN  len=   0 
+[ 1512]   22.243s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1513]   22.243s ep=0x81 BULK IN  len=   0 
+[ 1514]   22.415s ep=0x80 CTRL len=8
+[ 1515]   22.415s ep=0x80 CTRL data=0x00010185
+[ 1516]   22.415s ep=0x80 CTRL len=8
+[ 1517]   22.415s ep=0x80 CTRL data=0x132300aa
+[ 1518]   22.415s ep=0x80 CTRL len=8
+[ 1519]   22.415s ep=0x80 CTRL data=0x00000000
+[ 1520]   22.415s ep=0x80 CTRL len=8
+[ 1521]   22.416s ep=0x80 CTRL data=0x00000000
+[ 1522]   22.416s ep=0x80 CTRL len=8
+[ 1523]   22.416s ep=0x80 CTRL data=0x00000000
+[ 1524]   22.416s ep=0x80 CTRL len=8
+[ 1525]   22.416s ep=0x80 CTRL data=0x00000000
+[ 1526]   22.416s ep=0x80 CTRL len=8
+[ 1527]   22.416s ep=0x80 CTRL data=0x00003e00
+[ 1528]   22.416s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1529]   22.416s ep=0x00 CTRL len=0
+[ 1530]   22.416s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1531]   22.416s ep=0x00 CTRL len=0
+[ 1532]   22.431s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1533]   22.431s ep=0x81 BULK IN  len=   0 
+[ 1534]   22.755s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1535]   22.755s ep=0x81 BULK IN  len=   0 
+[ 1536]   22.818s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[ 1537]   22.818s ep=0x81 BULK IN  len=   0 
+[ 1538]   22.960s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1539]   22.960s ep=0x81 BULK IN  len=   0 
+[ 1540]   23.045s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1541]   23.045s ep=0x81 BULK IN  len=   0 
+[ 1542]   23.155s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1543]   23.155s ep=0x81 BULK IN  len=   0 
+[ 1544]   23.267s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1545]   23.267s ep=0x81 BULK IN  len=   0 
+[ 1546]   23.360s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1547]   23.360s ep=0x81 BULK IN  len=   0 
+[ 1548]   23.370s ep=0x81 BULK IN  len= 448 180067010a6b00000000000000000000
+[ 1549]   23.370s ep=0x81 BULK IN  len=   0 
+[ 1550]   23.417s ep=0x80 CTRL len=8
+[ 1551]   23.417s ep=0x80 CTRL data=0x00040161
+[ 1552]   23.417s ep=0x80 CTRL len=8
+[ 1553]   23.417s ep=0x80 CTRL data=0x13da00b0
+[ 1554]   23.417s ep=0x80 CTRL len=8
+[ 1555]   23.417s ep=0x80 CTRL data=0x00000000
+[ 1556]   23.417s ep=0x80 CTRL len=8
+[ 1557]   23.417s ep=0x80 CTRL data=0x00000000
+[ 1558]   23.417s ep=0x80 CTRL len=8
+[ 1559]   23.418s ep=0x80 CTRL data=0x00000000
+[ 1560]   23.418s ep=0x80 CTRL len=8
+[ 1561]   23.418s ep=0x80 CTRL data=0x00000000
+[ 1562]   23.418s ep=0x80 CTRL len=8
+[ 1563]   23.418s ep=0x80 CTRL data=0x00003e00
+[ 1564]   23.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1565]   23.418s ep=0x00 CTRL len=0
+[ 1566]   23.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1567]   23.418s ep=0x00 CTRL len=0
+[ 1568]   23.764s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1569]   23.764s ep=0x81 BULK IN  len=   0 
+[ 1570]   23.872s ep=0x81 BULK IN  len= 320 1800ea000a7000000000000000000000
+[ 1571]   23.872s ep=0x81 BULK IN  len=   0 
+[ 1572]   23.883s ep=0x81 BULK IN  len= 256 1800bc000a6a00000000000000000000
+[ 1573]   23.883s ep=0x81 BULK IN  len=   0 
+[ 1574]   23.888s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 1575]   23.888s ep=0x81 BULK IN  len=   0 
+[ 1576]   23.984s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1577]   23.984s ep=0x81 BULK IN  len=   0 
+[ 1578]   24.086s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1579]   24.086s ep=0x81 BULK IN  len=   0 
+[ 1580]   24.189s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1581]   24.189s ep=0x81 BULK IN  len=   0 
+[ 1582]   24.274s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1583]   24.274s ep=0x81 BULK IN  len=   0 
+[ 1584]   24.313s ep=0x81 BULK IN  len= 192 180090000a6600000000000000000000
+[ 1585]   24.313s ep=0x81 BULK IN  len=   0 
+[ 1586]   24.422s ep=0x80 CTRL len=8
+[ 1587]   24.422s ep=0x80 CTRL data=0x000e019b
+[ 1588]   24.422s ep=0x80 CTRL len=8
+[ 1589]   24.422s ep=0x80 CTRL data=0x131f00b6
+[ 1590]   24.422s ep=0x80 CTRL len=8
+[ 1591]   24.422s ep=0x80 CTRL data=0x00000000
+[ 1592]   24.422s ep=0x80 CTRL len=8
+[ 1593]   24.422s ep=0x80 CTRL data=0x00000000
+[ 1594]   24.423s ep=0x80 CTRL len=8
+[ 1595]   24.423s ep=0x80 CTRL data=0x00000000
+[ 1596]   24.423s ep=0x80 CTRL len=8
+[ 1597]   24.423s ep=0x80 CTRL data=0x00000000
+[ 1598]   24.423s ep=0x80 CTRL len=8
+[ 1599]   24.423s ep=0x80 CTRL data=0x00003e00
+[ 1600]   24.423s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1601]   24.423s ep=0x00 CTRL len=0
+[ 1602]   24.423s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1603]   24.423s ep=0x00 CTRL len=0
+[ 1604]   24.486s ep=0x81 BULK IN  len= 320 1800ea000a7000000000000000000000
+[ 1605]   24.486s ep=0x81 BULK IN  len=   0 
+[ 1606]   24.558s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[ 1607]   24.558s ep=0x81 BULK IN  len=   0 
+[ 1608]   24.803s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1609]   24.803s ep=0x81 BULK IN  len=   0 
+[ 1610]   24.865s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[ 1611]   24.865s ep=0x81 BULK IN  len=   0 
+[ 1612]   24.896s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1613]   24.896s ep=0x81 BULK IN  len=   0 
+[ 1614]   24.993s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1615]   24.993s ep=0x81 BULK IN  len=   0 
+[ 1616]   25.004s ep=0x02 BULK OUT len= 392 840111000000000000100400640078016c09000014007109
+[ 1617]   25.004s ep=0x02 BULK OUT len=   0 
+[ 1618]   25.004s ep=0x81 BULK IN  len=  20 0e0011000910343041f502001f5f004b
+[ 1619]   25.004s ep=0x81 BULK IN  len=   0 
+[ 1620]   25.010s ep=0x81 BULK IN  len= 256 fc0011000410d667f7eff0009980fffe
+[ 1621]   25.010s ep=0x81 BULK IN  len=   0 
+[ 1622]   25.015s ep=0x81 BULK IN  len= 396 86011100041080280c277a01ffb59c58
+[ 1623]   25.015s ep=0x81 BULK IN  len=   0 
+[ 1624]   25.025s ep=0x81 BULK IN  len= 464 cb0111000410cbdfdddfbf010080d3e5
+[ 1625]   25.025s ep=0x81 BULK IN  len=   0 
+[ 1626]   25.059s ep=0x81 BULK IN  len=  28 180011004f00012caf110c00ad9eb630
+[ 1627]   25.059s ep=0x81 BULK IN  len=   0 
+[ 1628]   25.090s ep=0x81 BULK IN  len= 464 cb011100041002907031bf01dcbb303f
+[ 1629]   25.091s ep=0x81 BULK IN  len=   0 
+[ 1630]   25.095s ep=0x81 BULK IN  len=  28 180011004f00208f30410c00f7fea821
+[ 1631]   25.095s ep=0x81 BULK IN  len=   0 
+[ 1632]   25.095s ep=0x81 BULK IN  len= 256 fc0011000410fcef5d6bf0008507be1d
+[ 1633]   25.095s ep=0x81 BULK IN  len=   0 
+[ 1634]   25.098s ep=0x81 BULK IN  len= 172 a80011000410228108819c00f7e60200
+[ 1635]   25.098s ep=0x81 BULK IN  len=   0 
+[ 1636]   25.100s ep=0x81 BULK IN  len= 180 ae0011000410bebfcde7a20098004be5
+[ 1637]   25.100s ep=0x81 BULK IN  len=   0 
+[ 1638]   25.102s ep=0x81 BULK IN  len= 292 200111000410268081a31401bd694400
+[ 1639]   25.102s ep=0x81 BULK IN  len=   0 
+[ 1640]   25.106s ep=0x81 BULK IN  len= 336 490111000410bbfe39bb3d01d16ffdf4
+[ 1641]   25.106s ep=0x81 BULK IN  len=   0 
+[ 1642]   25.113s ep=0x81 BULK IN  len= 588 450211000410903081293902dfd778a1
+[ 1643]   25.113s ep=0x81 BULK IN  len=   0 
+[ 1644]   25.118s ep=0x81 BULK IN  len= 192 180081000a6400000000000000000000
+[ 1645]   25.118s ep=0x81 BULK IN  len=   0 
+[ 1646]   25.120s ep=0x81 BULK IN  len= 340 4f0111000410ef2df7ef4301211e6b9f
+[ 1647]   25.120s ep=0x81 BULK IN  len=   0 
+[ 1648]   25.130s ep=0x81 BULK IN  len=  28 180011004f00005642cd0c00feb5b010
+[ 1649]   25.130s ep=0x81 BULK IN  len=   0 
+[ 1650]   25.134s ep=0x81 BULK IN  len= 276 10011100041064462205040175ff0241
+[ 1651]   25.134s ep=0x81 BULK IN  len=   0 
+[ 1652]   25.135s ep=0x81 BULK IN  len= 172 a800110004107dfedf4f9c008260fabf
+[ 1653]   25.135s ep=0x81 BULK IN  len=   0 
+[ 1654]   25.138s ep=0x81 BULK IN  len= 276 1001110004104c1010d80401fe9f1262
+[ 1655]   25.138s ep=0x81 BULK IN  len=   0 
+[ 1656]   25.145s ep=0x81 BULK IN  len= 396 870111000410b7dfd8f27b01c809e21f
+[ 1657]   25.145s ep=0x81 BULK IN  len=   0 
+[ 1658]   25.147s ep=0x81 BULK IN  len= 216 d400110004100e80c6a0c800d3c71b44
+[ 1659]   25.147s ep=0x81 BULK IN  len=   0 
+[ 1660]   25.152s ep=0x81 BULK IN  len= 336 490111000410f3eeefcc3d011a157373
+[ 1661]   25.152s ep=0x81 BULK IN  len=   0 
+[ 1662]   25.154s ep=0x81 BULK IN  len= 224 da001100041000108ed8ce007a7d501e
+[ 1663]   25.154s ep=0x81 BULK IN  len=   0 
+[ 1664]   25.158s ep=0x81 BULK IN  len= 216 d400110004102765ebd3c8002021779b
+[ 1665]   25.158s ep=0x81 BULK IN  len=   0 
+[ 1666]   25.165s ep=0x81 BULK IN  len=  28 180011004f002a0129f20c0078f33248
+[ 1667]   25.165s ep=0x81 BULK IN  len=   0 
+[ 1668]   25.168s ep=0x81 BULK IN  len= 172 a8001100041040c484169c003fcf0806
+[ 1669]   25.168s ep=0x81 BULK IN  len=   0 
+[ 1670]   25.183s ep=0x81 BULK IN  len= 336 490111000410d7bfee6d3d016288efbf
+[ 1671]   25.183s ep=0x81 BULK IN  len=   0 
+[ 1672]   25.188s ep=0x81 BULK IN  len= 248 f10011000410065402c8e500fe7d7da8
+[ 1673]   25.188s ep=0x81 BULK IN  len=   0 
+[ 1674]   25.195s ep=0x81 BULK IN  len= 320 1800fb000a6300000000000000000000
+[ 1675]   25.195s ep=0x81 BULK IN  len=   0 
+[ 1676]   25.200s ep=0x81 BULK IN  len=  28 180011004f009e0742630c00d48e4971
+[ 1677]   25.200s ep=0x81 BULK IN  len=   0 
+[ 1678]   25.207s ep=0x81 BULK IN  len= 220 d800110004105bff36bdcc000280deb7
+[ 1679]   25.207s ep=0x81 BULK IN  len=   0 
+[ 1680]   25.225s ep=0x81 BULK IN  len= 232 e20011000410ab384225d600dfdd3c31
+[ 1681]   25.225s ep=0x81 BULK IN  len=   0 
+[ 1682]   25.255s ep=0x81 BULK IN  len=  28 180011004f00000ca3260c008dee1140
+[ 1683]   25.255s ep=0x81 BULK IN  len=   0 
+[ 1684]   25.261s ep=0x81 BULK IN  len= 548 200211000410cc6fcefd14024388fbbe
+[ 1685]   25.261s ep=0x81 BULK IN  len=   0 
+[ 1686]   25.290s ep=0x81 BULK IN  len=  28 180011004f00786307280c004f67d9c7
+[ 1687]   25.290s ep=0x81 BULK IN  len=   0 
+[ 1688]   25.311s ep=0x81 BULK IN  len= 436 ae0111000410c313a2e2a201f537034a
+[ 1689]   25.311s ep=0x81 BULK IN  len=   0 
+[ 1690]   25.320s ep=0x81 BULK IN  len= 480 dc0111000410f7bda9ffd0011a28bf9d
+[ 1691]   25.320s ep=0x81 BULK IN  len=   0 
+[ 1692]   25.325s ep=0x81 BULK IN  len=  28 180011004f002a8024580c00bf870400
+[ 1693]   25.325s ep=0x81 BULK IN  len=   0 
+[ 1694]   25.330s ep=0x81 BULK IN  len= 416 9b011100041080e804188f01badce835
+[ 1695]   25.330s ep=0x81 BULK IN  len=   0 
+[ 1696]   25.337s ep=0x81 BULK IN  len= 416 9b0111000410ff7b7b778f012bbef71e
+[ 1697]   25.337s ep=0x81 BULK IN  len=   0 
+[ 1698]   25.360s ep=0x81 BULK IN  len=  28 180011004f00a280801a0c00ebf45909
+[ 1699]   25.360s ep=0x81 BULK IN  len=   0 
+[ 1700]   25.365s ep=0x81 BULK IN  len= 416 9b0111000410402610328f01365e3202
+[ 1701]   25.365s ep=0x81 BULK IN  len=   0 
+[ 1702]   25.368s ep=0x81 BULK IN  len= 416 9b0111000410fbffb5fd8f01585075fb
+[ 1703]   25.368s ep=0x81 BULK IN  len=   0 
+[ 1704]   25.372s ep=0x81 BULK IN  len= 416 9b0111000410800900808f01dc7fe083
+[ 1705]   25.372s ep=0x81 BULK IN  len=   0 
+[ 1706]   25.379s ep=0x81 BULK IN  len= 464 cc01110004107ffc9e2dc0018c08599e
+[ 1707]   25.379s ep=0x81 BULK IN  len=   0 
+[ 1708]   25.386s ep=0x81 BULK IN  len= 380 760111000410562150446a01fe3fdd86
+[ 1709]   25.386s ep=0x81 BULK IN  len=   0 
+[ 1710]   25.395s ep=0x81 BULK IN  len=  28 180011004f00c285ec100c00fb3f1393
+[ 1711]   25.395s ep=0x81 BULK IN  len=   0 
+[ 1712]   25.418s ep=0x80 CTRL len=8
+[ 1713]   25.418s ep=0x80 CTRL data=0x0009015a
+[ 1714]   25.418s ep=0x80 CTRL len=8
+[ 1715]   25.418s ep=0x80 CTRL data=0x13d800ae
+[ 1716]   25.418s ep=0x80 CTRL len=8
+[ 1717]   25.418s ep=0x80 CTRL data=0x00000000
+[ 1718]   25.418s ep=0x80 CTRL len=8
+[ 1719]   25.418s ep=0x80 CTRL data=0x00000000
+[ 1720]   25.418s ep=0x80 CTRL len=8
+[ 1721]   25.419s ep=0x80 CTRL data=0x00000000
+[ 1722]   25.419s ep=0x80 CTRL len=8
+[ 1723]   25.419s ep=0x80 CTRL data=0x00000000
+[ 1724]   25.419s ep=0x80 CTRL len=8
+[ 1725]   25.419s ep=0x80 CTRL data=0x00003e00
+[ 1726]   25.419s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1727]   25.419s ep=0x00 CTRL len=0
+[ 1728]   25.419s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1729]   25.419s ep=0x00 CTRL len=0
+[ 1730]   25.450s ep=0x81 BULK IN  len=  28 180011004f00198610c00c00fbd70828
+[ 1731]   25.450s ep=0x81 BULK IN  len=   0 
+[ 1732]   25.455s ep=0x81 BULK IN  len= 416 9c0111000410dbfcffec9001405afbbf
+[ 1733]   25.455s ep=0x81 BULK IN  len=   0 
+[ 1734]   25.485s ep=0x81 BULK IN  len=  28 180011004f0039c0a2000c0091b98000
+[ 1735]   25.485s ep=0x81 BULK IN  len=   0 
+[ 1736]   25.490s ep=0x81 BULK IN  len= 416 9c0111000410001911c69001ae638141
+[ 1737]   25.490s ep=0x81 BULK IN  len=   0 
+[ 1738]   25.505s ep=0x81 BULK IN  len= 416 9c01110004107e3bcfdb9001c2d32b4e
+[ 1739]   25.505s ep=0x81 BULK IN  len=   0 
+[ 1740]   25.528s ep=0x81 BULK IN  len= 420 9e0111000410381820249201f7d77080
+[ 1741]   25.528s ep=0x81 BULK IN  len=   0 
+[ 1742]   25.538s ep=0x81 BULK IN  len= 344 530111000410dbee6fc847011801ed7d
+[ 1743]   25.538s ep=0x81 BULK IN  len=   0 
+[ 1744]   25.540s ep=0x81 BULK IN  len=  28 180011004f00049a00000c00db654406
+[ 1745]   25.540s ep=0x81 BULK IN  len=   0 
+[ 1746]   25.568s ep=0x81 BULK IN  len= 128 180049000a6400000000000000000000
+[ 1747]   25.568s ep=0x81 BULK IN  len=   0 
+[ 1748]   25.575s ep=0x81 BULK IN  len=  28 180011004f00100942000c00bae18608
+[ 1749]   25.575s ep=0x81 BULK IN  len=   0 
+[ 1750]   25.629s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1751]   25.629s ep=0x81 BULK IN  len=   0 
+[ 1752]   25.630s ep=0x81 BULK IN  len=  28 180011004f00cc20a5520c007ff50220
+[ 1753]   25.630s ep=0x81 BULK IN  len=   0 
+[ 1754]   25.632s ep=0x81 BULK IN  len= 544 1902110004100f25e2490d02feda1a0c
+[ 1755]   25.632s ep=0x81 BULK IN  len=   0 
+[ 1756]   25.633s ep=0x81 BULK IN  len= 544 1a0211000410f3b56edf0e023603f5fa
+[ 1757]   25.633s ep=0x81 BULK IN  len=   0 
+[ 1758]   25.665s ep=0x81 BULK IN  len=  28 180011004f0042c8d9480c00dcf71000
+[ 1759]   25.665s ep=0x81 BULK IN  len=   0 
+[ 1760]   25.666s ep=0x81 BULK IN  len= 356 5d01110004100c5200815101cd9e6094
+[ 1761]   25.666s ep=0x81 BULK IN  len=   0 
+[ 1762]   25.667s ep=0x81 BULK IN  len= 528 0c02110004109fe06beb00021ca8ba6f
+[ 1763]   25.667s ep=0x81 BULK IN  len=   0 
+[ 1764]   25.710s ep=0x81 BULK IN  len= 256 1800d9000a6200000000000000000000
+[ 1765]   25.710s ep=0x81 BULK IN  len=   0 
+[ 1766]   25.720s ep=0x81 BULK IN  len=  28 180011004f00038e90420c00ab8a081b
+[ 1767]   25.720s ep=0x81 BULK IN  len=   0 
+[ 1768]   25.722s ep=0x81 BULK IN  len= 476 d501110004104008603ac901dff90060
+[ 1769]   25.722s ep=0x81 BULK IN  len=   0 
+[ 1770]   25.755s ep=0x81 BULK IN  len= 384 7b01110004109fe5fc3b6f019ac0f94f
+[ 1771]   25.755s ep=0x81 BULK IN  len=   0 
+[ 1772]   25.755s ep=0x81 BULK IN  len=  28 180011004f00a1c341400c00dcff0800
+[ 1773]   25.755s ep=0x81 BULK IN  len=   0 
+[ 1774]   25.762s ep=0x81 BULK IN  len= 372 6f011100041000000000630100000000
+[ 1775]   25.762s ep=0x81 BULK IN  len=   0 
+[ 1776]   25.790s ep=0x81 BULK IN  len=  28 180011004f004c8011670c00f9654491
+[ 1777]   25.790s ep=0x81 BULK IN  len=   0 
+[ 1778]   25.812s ep=0x81 BULK IN  len= 256 1800d9000a6400000000000000000000
+[ 1779]   25.812s ep=0x81 BULK IN  len=   0 
+[ 1780]   25.821s ep=0x81 BULK IN  len= 396 880111000410000000007c0100000000
+[ 1781]   25.821s ep=0x81 BULK IN  len=   0 
+[ 1782]   25.825s ep=0x81 BULK IN  len=  28 180011004f004445c8880c000de9c483
+[ 1783]   25.825s ep=0x81 BULK IN  len=   0 
+[ 1784]   25.842s ep=0x81 BULK IN  len= 400 8b0111000410000000007f0100000000
+[ 1785]   25.842s ep=0x81 BULK IN  len=   0 
+[ 1786]   25.843s ep=0x81 BULK IN  len= 396 85011100041000000000790100000000
+[ 1787]   25.843s ep=0x81 BULK IN  len=   0 
+[ 1788]   25.860s ep=0x81 BULK IN  len=  28 180011004f0054513c010c00debd6370
+[ 1789]   25.860s ep=0x81 BULK IN  len=   0 
+[ 1790]   25.890s ep=0x81 BULK IN  len= 412 95011100041000000000890100000000
+[ 1791]   25.890s ep=0x81 BULK IN  len=   0 
+[ 1792]   25.890s ep=0x81 BULK IN  len= 384 790111000410000000006d0100000000
+[ 1793]   25.890s ep=0x81 BULK IN  len=   0 
+[ 1794]   25.895s ep=0x81 BULK IN  len=  28 180011004f00220a00300c00fd76142a
+[ 1795]   25.895s ep=0x81 BULK IN  len=   0 
+[ 1796]   25.897s ep=0x81 BULK IN  len= 336 4a0111000410000000003e0100000000
+[ 1797]   25.897s ep=0x81 BULK IN  len=   0 
+[ 1798]   25.898s ep=0x81 BULK IN  len= 528 09021100041000000000fd0100000000
+[ 1799]   25.898s ep=0x81 BULK IN  len=   0 
+[ 1800]   25.908s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 1801]   25.908s ep=0x81 BULK IN  len=   0 
+[ 1802]   25.913s ep=0x81 BULK IN  len= 448 b9011100041000000000ad0100000000
+[ 1803]   25.913s ep=0x81 BULK IN  len=   0 
+[ 1804]   25.913s ep=0x81 BULK IN  len= 364 660111000410000000555a01a0801c00
+[ 1805]   25.913s ep=0x81 BULK IN  len=   0 
+[ 1806]   25.930s ep=0x81 BULK IN  len=  28 180011004f008c0400700c00f79ea188
+[ 1807]   25.931s ep=0x81 BULK IN  len=   0 
+[ 1808]   25.966s ep=0x81 BULK IN  len=  28 180011004f005214112b0c00f5eb0108
+[ 1809]   25.966s ep=0x81 BULK IN  len=   0 
+[ 1810]   26.001s ep=0x81 BULK IN  len=  28 180011004f00a3c00c520c00fab7d210
+[ 1811]   26.001s ep=0x81 BULK IN  len=   0 
+[ 1812]   26.022s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1813]   26.022s ep=0x81 BULK IN  len=   0 
+[ 1814]   26.036s ep=0x81 BULK IN  len=  28 180011004f00470801080c0065fd0010
+[ 1815]   26.036s ep=0x81 BULK IN  len=   0 
+[ 1816]   26.071s ep=0x81 BULK IN  len=  28 180011004f00820145840c00edf59a20
+[ 1817]   26.071s ep=0x81 BULK IN  len=   0 
+[ 1818]   26.106s ep=0x81 BULK IN  len=  28 180011004f0000c432180c0076ff042c
+[ 1819]   26.106s ep=0x81 BULK IN  len=   0 
+[ 1820]   26.117s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[ 1821]   26.117s ep=0x81 BULK IN  len=   0 
+[ 1822]   26.119s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1823]   26.119s ep=0x81 BULK IN  len=   0 
+[ 1824]   26.141s ep=0x81 BULK IN  len=  28 180011004f0095ca44c00c00f7357295
+[ 1825]   26.141s ep=0x81 BULK IN  len=   0 
+[ 1826]   26.176s ep=0x81 BULK IN  len=  28 180011004f00640170a20c00b79f0218
+[ 1827]   26.176s ep=0x81 BULK IN  len=   0 
+[ 1828]   26.211s ep=0x81 BULK IN  len=  28 180011004f00088010050c00eafd2d08
+[ 1829]   26.211s ep=0x81 BULK IN  len=   0 
+[ 1830]   26.237s ep=0x81 BULK IN  len= 448 180067010a6800000000000000000000
+[ 1831]   26.237s ep=0x81 BULK IN  len=   0 
+[ 1832]   26.246s ep=0x81 BULK IN  len=  28 180011004f0001902a8e0c00065f1041
+[ 1833]   26.246s ep=0x81 BULK IN  len=   0 
+[ 1834]   26.281s ep=0x81 BULK IN  len=  28 180011004f0000a140c40c00fe3ec26a
+[ 1835]   26.281s ep=0x81 BULK IN  len=   0 
+[ 1836]   26.316s ep=0x81 BULK IN  len=  28 180011004f00842401420c00cb3c1043
+[ 1837]   26.316s ep=0x81 BULK IN  len=   0 
+[ 1838]   26.322s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1839]   26.322s ep=0x81 BULK IN  len=   0 
+[ 1840]   26.351s ep=0x81 BULK IN  len=  28 180011004f005c4111480c00bffd3b80
+[ 1841]   26.351s ep=0x81 BULK IN  len=   0 
+[ 1842]   26.406s ep=0x81 BULK IN  len=  28 180011004f00521000040c007adf02a0
+[ 1843]   26.406s ep=0x81 BULK IN  len=   0 
+[ 1844]   26.416s ep=0x80 CTRL len=8
+[ 1845]   26.416s ep=0x80 CTRL data=0x00120150
+[ 1846]   26.416s ep=0x80 CTRL len=8
+[ 1847]   26.416s ep=0x80 CTRL data=0x146800b1
+[ 1848]   26.416s ep=0x80 CTRL len=8
+[ 1849]   26.416s ep=0x80 CTRL data=0x00000000
+[ 1850]   26.416s ep=0x80 CTRL len=8
+[ 1851]   26.417s ep=0x80 CTRL data=0x00000000
+[ 1852]   26.417s ep=0x80 CTRL len=8
+[ 1853]   26.417s ep=0x80 CTRL data=0x00000000
+[ 1854]   26.417s ep=0x80 CTRL len=8
+[ 1855]   26.417s ep=0x80 CTRL data=0x00000000
+[ 1856]   26.417s ep=0x80 CTRL len=8
+[ 1857]   26.417s ep=0x80 CTRL data=0x00003e00
+[ 1858]   26.417s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1859]   26.417s ep=0x00 CTRL len=0
+[ 1860]   26.417s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1861]   26.417s ep=0x00 CTRL len=0
+[ 1862]   26.461s ep=0x81 BULK IN  len=  28 180011004f00025551820c007cdf3039
+[ 1863]   26.461s ep=0x81 BULK IN  len=   0 
+[ 1864]   26.516s ep=0x81 BULK IN  len=  28 180011004f00520412a40c00f7ff2019
+[ 1865]   26.516s ep=0x81 BULK IN  len=   0 
+[ 1866]   26.551s ep=0x81 BULK IN  len=  28 180011004f00096000100c00fedf0010
+[ 1867]   26.551s ep=0x81 BULK IN  len=   0 
+[ 1868]   26.551s ep=0x81 BULK IN  len=  20 0f0011000110842064c00300c6ec9c40
+[ 1869]   26.551s ep=0x81 BULK IN  len=   0 
+[ 1870]   26.786s ep=0x81 BULK IN  len= 320 18001c010a6d00000000000000000000
+[ 1871]   26.786s ep=0x81 BULK IN  len=   0 
+[ 1872]   26.855s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 1873]   26.855s ep=0x81 BULK IN  len=   0 
+[ 1874]   26.858s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 1875]   26.858s ep=0x81 BULK IN  len=   0 
+[ 1876]   26.909s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[ 1877]   26.910s ep=0x81 BULK IN  len=   0 
+[ 1878]   26.911s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 1879]   26.911s ep=0x81 BULK IN  len=   0 
+[ 1880]   27.011s ep=0x81 BULK IN  len= 128 180054000a6300000000000000000000
+[ 1881]   27.011s ep=0x81 BULK IN  len=   0 
+[ 1882]   27.218s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[ 1883]   27.218s ep=0x81 BULK IN  len=   0 
+[ 1884]   27.325s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[ 1885]   27.325s ep=0x81 BULK IN  len=   0 
+[ 1886]   27.346s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[ 1887]   27.346s ep=0x81 BULK IN  len=   0 
+[ 1888]   27.363s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1889]   27.363s ep=0x81 BULK IN  len=   0 
+[ 1890]   27.367s ep=0x81 BULK IN  len= 320 1800fb000a6300000000000000000000
+[ 1891]   27.367s ep=0x81 BULK IN  len=   0 
+[ 1892]   27.426s ep=0x80 CTRL len=8
+[ 1893]   27.426s ep=0x80 CTRL data=0x00070181
+[ 1894]   27.426s ep=0x80 CTRL len=8
+[ 1895]   27.426s ep=0x80 CTRL data=0x134d00a6
+[ 1896]   27.426s ep=0x80 CTRL len=8
+[ 1897]   27.427s ep=0x80 CTRL data=0x00000000
+[ 1898]   27.427s ep=0x80 CTRL len=8
+[ 1899]   27.427s ep=0x80 CTRL data=0x00000000
+[ 1900]   27.427s ep=0x80 CTRL len=8
+[ 1901]   27.427s ep=0x80 CTRL data=0x00000000
+[ 1902]   27.427s ep=0x80 CTRL len=8
+[ 1903]   27.427s ep=0x80 CTRL data=0x00000000
+[ 1904]   27.427s ep=0x80 CTRL len=8
+[ 1905]   27.427s ep=0x80 CTRL data=0x00003e00
+[ 1906]   27.427s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1907]   27.427s ep=0x00 CTRL len=0
+[ 1908]   27.427s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1909]   27.427s ep=0x00 CTRL len=0
+[ 1910]   27.553s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1911]   27.553s ep=0x81 BULK IN  len=   0 
+[ 1912]   27.628s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[ 1913]   27.628s ep=0x81 BULK IN  len=   0 
+[ 1914]   27.655s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1915]   27.655s ep=0x81 BULK IN  len=   0 
+[ 1916]   27.660s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1917]   27.660s ep=0x81 BULK IN  len=   0 
+[ 1918]   27.858s ep=0x81 BULK IN  len= 320 1800fb000a6300000000000000000000
+[ 1919]   27.858s ep=0x81 BULK IN  len=   0 
+[ 1920]   27.860s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 1921]   27.860s ep=0x81 BULK IN  len=   0 
+[ 1922]   27.876s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 1923]   27.876s ep=0x81 BULK IN  len=   0 
+[ 1924]   27.877s ep=0x81 BULK IN  len= 256 1800bc000a6900000000000000000000
+[ 1925]   27.877s ep=0x81 BULK IN  len=   0 
+[ 1926]   27.968s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1927]   27.968s ep=0x81 BULK IN  len=   0 
+[ 1928]   28.070s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1929]   28.070s ep=0x81 BULK IN  len=   0 
+[ 1930]   28.242s ep=0x81 BULK IN  len= 320 1800e5000a6400000000000000000000
+[ 1931]   28.242s ep=0x81 BULK IN  len=   0 
+[ 1932]   28.377s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1933]   28.377s ep=0x81 BULK IN  len=   0 
+[ 1934]   28.387s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 1935]   28.387s ep=0x81 BULK IN  len=   0 
+[ 1936]   28.417s ep=0x80 CTRL len=8
+[ 1937]   28.417s ep=0x80 CTRL data=0x00150163
+[ 1938]   28.417s ep=0x80 CTRL len=8
+[ 1939]   28.417s ep=0x80 CTRL data=0x139d0085
+[ 1940]   28.417s ep=0x80 CTRL len=8
+[ 1941]   28.417s ep=0x80 CTRL data=0x00000000
+[ 1942]   28.417s ep=0x80 CTRL len=8
+[ 1943]   28.418s ep=0x80 CTRL data=0x00000000
+[ 1944]   28.418s ep=0x80 CTRL len=8
+[ 1945]   28.418s ep=0x80 CTRL data=0x00000000
+[ 1946]   28.418s ep=0x80 CTRL len=8
+[ 1947]   28.418s ep=0x80 CTRL data=0x00000000
+[ 1948]   28.418s ep=0x80 CTRL len=8
+[ 1949]   28.418s ep=0x80 CTRL data=0x00003e00
+[ 1950]   28.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1951]   28.418s ep=0x00 CTRL len=0
+[ 1952]   28.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1953]   28.419s ep=0x00 CTRL len=0
+[ 1954]   28.490s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 1955]   28.490s ep=0x81 BULK IN  len=   0 
+[ 1956]   28.695s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 1957]   28.695s ep=0x81 BULK IN  len=   0 
+[ 1958]   28.787s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 1959]   28.787s ep=0x81 BULK IN  len=   0 
+[ 1960]   28.797s ep=0x81 BULK IN  len= 448 180067010a6b00000000000000000000
+[ 1961]   28.797s ep=0x81 BULK IN  len=   0 
+[ 1962]   28.885s ep=0x81 BULK IN  len= 256 1800d9000a6200000000000000000000
+[ 1963]   28.885s ep=0x81 BULK IN  len=   0 
+[ 1964]   29.072s ep=0x81 BULK IN  len= 128 080054000a6e00000000000000000000
+[ 1965]   29.072s ep=0x81 BULK IN  len=   0 
+[ 1966]   29.416s ep=0x80 CTRL len=8
+[ 1967]   29.416s ep=0x80 CTRL data=0x00080191
+[ 1968]   29.416s ep=0x80 CTRL len=8
+[ 1969]   29.417s ep=0x80 CTRL data=0x13720098
+[ 1970]   29.417s ep=0x80 CTRL len=8
+[ 1971]   29.417s ep=0x80 CTRL data=0x00000000
+[ 1972]   29.417s ep=0x80 CTRL len=8
+[ 1973]   29.417s ep=0x80 CTRL data=0x00000000
+[ 1974]   29.417s ep=0x80 CTRL len=8
+[ 1975]   29.417s ep=0x80 CTRL data=0x00000000
+[ 1976]   29.417s ep=0x80 CTRL len=8
+[ 1977]   29.417s ep=0x80 CTRL data=0x00000000
+[ 1978]   29.417s ep=0x80 CTRL len=8
+[ 1979]   29.417s ep=0x80 CTRL data=0x00003e00
+[ 1980]   29.417s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 1981]   29.418s ep=0x00 CTRL len=0
+[ 1982]   29.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 1983]   29.418s ep=0x00 CTRL len=0
+[ 1984]   29.560s ep=0x81 BULK IN  len= 448 180067010a6300000000000000000000
+[ 1985]   29.560s ep=0x81 BULK IN  len=   0 
+[ 1986]   29.708s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 1987]   29.709s ep=0x81 BULK IN  len=   0 
+[ 1988]   29.777s ep=0x81 BULK IN  len= 320 1800e5000a6200000000000000000000
+[ 1989]   29.777s ep=0x81 BULK IN  len=   0 
+[ 1990]   29.821s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 1991]   29.821s ep=0x81 BULK IN  len=   0 
+[ 1992]   29.825s ep=0x81 BULK IN  len= 256 0800e2000a6900000000000000000000
+[ 1993]   29.825s ep=0x81 BULK IN  len=   0 
+[ 1994]   29.909s ep=0x81 BULK IN  len= 128 180062000a6e00000000000000000000
+[ 1995]   29.909s ep=0x81 BULK IN  len=   0 
+[ 1996]   29.926s ep=0x81 BULK IN  len= 256 1800bc000a6900000000000000000000
+[ 1997]   29.926s ep=0x81 BULK IN  len=   0 
+[ 1998]   30.254s ep=0x81 BULK IN  len= 128 980050000b6600000000000000000000
+[ 1999]   30.254s ep=0x81 BULK IN  len=   0 
+[ 2000]   30.416s ep=0x80 CTRL len=8
+[ 2001]   30.417s ep=0x80 CTRL data=0x00030173
+[ 2002]   30.417s ep=0x80 CTRL len=8
+[ 2003]   30.417s ep=0x80 CTRL data=0x13830093
+[ 2004]   30.417s ep=0x80 CTRL len=8
+[ 2005]   30.417s ep=0x80 CTRL data=0x00000000
+[ 2006]   30.417s ep=0x80 CTRL len=8
+[ 2007]   30.417s ep=0x80 CTRL data=0x00000000
+[ 2008]   30.417s ep=0x80 CTRL len=8
+[ 2009]   30.417s ep=0x80 CTRL data=0x00000000
+[ 2010]   30.417s ep=0x80 CTRL len=8
+[ 2011]   30.417s ep=0x80 CTRL data=0x00000000
+[ 2012]   30.417s ep=0x80 CTRL len=8
+[ 2013]   30.418s ep=0x80 CTRL data=0x00003e00
+[ 2014]   30.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 2015]   30.418s ep=0x00 CTRL len=0
+[ 2016]   30.418s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 2017]   30.418s ep=0x00 CTRL len=0
+[ 2018]   30.437s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 2019]   30.437s ep=0x81 BULK IN  len=   0 
+[ 2020]   30.530s ep=0x81 BULK IN  len= 320 1800ea000a6d00000000000000000000
+[ 2021]   30.530s ep=0x81 BULK IN  len=   0 
+[ 2022]   30.540s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2023]   30.540s ep=0x81 BULK IN  len=   0 
+[ 2024]   30.743s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2025]   30.743s ep=0x81 BULK IN  len=   0 
+[ 2026]   30.769s ep=0x81 BULK IN  len= 256 0800bd000a6d00000000000000000000
+[ 2027]   30.769s ep=0x81 BULK IN  len=   0 
+[ 2028]   30.830s ep=0x81 BULK IN  len= 256 0800d1000a6d00000000000000000000
+[ 2029]   30.830s ep=0x81 BULK IN  len=   0 
+[ 2030]   30.837s ep=0x81 BULK IN  len= 320 1800ea000a6d00000000000000000000
+[ 2031]   30.837s ep=0x81 BULK IN  len=   0 
+[ 2032]   30.907s ep=0x81 BULK IN  len= 128 180062000a6300000000000000000000
+[ 2033]   30.907s ep=0x81 BULK IN  len=   0 
+[ 2034]   30.947s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2035]   30.947s ep=0x81 BULK IN  len=   0 
+[ 2036]   30.954s ep=0x81 BULK IN  len= 448 18006e010a6600000000000000000000
+[ 2037]   30.954s ep=0x81 BULK IN  len=   0 
+[ 2038]   31.035s ep=0x81 BULK IN  len= 256 1800d9000a6200000000000000000000
+[ 2039]   31.035s ep=0x81 BULK IN  len=   0 
+[ 2040]   31.142s ep=0x81 BULK IN  len= 320 1800ea000a6f00000000000000000000
+[ 2041]   31.142s ep=0x81 BULK IN  len=   0 
+[ 2042]   31.261s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 2043]   31.261s ep=0x81 BULK IN  len=   0 
+[ 2044]   31.278s ep=0x81 BULK IN  len= 128 980050000b6700000000000000000000
+[ 2045]   31.278s ep=0x81 BULK IN  len=   0 
+[ 2046]   31.357s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2047]   31.357s ep=0x81 BULK IN  len=   0 
+[ 2048]   31.387s ep=0x81 BULK IN  len= 128 180050000a6300000000000000000000
+[ 2049]   31.387s ep=0x81 BULK IN  len=   0 
+[ 2050]   31.417s ep=0x80 CTRL len=8
+[ 2051]   31.417s ep=0x80 CTRL data=0x00030163
+[ 2052]   31.417s ep=0x80 CTRL len=8
+[ 2053]   31.418s ep=0x80 CTRL data=0x12dc007e
+[ 2054]   31.418s ep=0x80 CTRL len=8
+[ 2055]   31.418s ep=0x80 CTRL data=0x00000000
+[ 2056]   31.418s ep=0x80 CTRL len=8
+[ 2057]   31.418s ep=0x80 CTRL data=0x00000000
+[ 2058]   31.418s ep=0x80 CTRL len=8
+[ 2059]   31.418s ep=0x80 CTRL data=0x00000000
+[ 2060]   31.418s ep=0x80 CTRL len=8
+[ 2061]   31.418s ep=0x80 CTRL data=0x00000000
+[ 2062]   31.418s ep=0x80 CTRL len=8
+[ 2063]   31.418s ep=0x80 CTRL data=0x00003e00
+[ 2064]   31.419s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 2065]   31.419s ep=0x00 CTRL len=0
+[ 2066]   31.419s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 2067]   31.419s ep=0x00 CTRL len=0
+[ 2068]   31.462s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2069]   31.462s ep=0x81 BULK IN  len=   0 
+[ 2070]   31.481s ep=0x81 BULK IN  len= 384 180031010a6600000000000000000000
+[ 2071]   31.481s ep=0x81 BULK IN  len=   0 
+[ 2072]   31.506s ep=0x81 BULK IN  len= 448 180067010a6300000000000000000000
+[ 2073]   31.506s ep=0x81 BULK IN  len=   0 
+[ 2074]   31.547s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 2075]   31.547s ep=0x81 BULK IN  len=   0 
+[ 2076]   31.562s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2077]   31.562s ep=0x81 BULK IN  len=   0 
+[ 2078]   31.664s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2079]   31.664s ep=0x81 BULK IN  len=   0 
+[ 2080]   31.749s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 2081]   31.749s ep=0x81 BULK IN  len=   0 
+[ 2082]   31.783s ep=0x81 BULK IN  len= 320 18001c010a6d00000000000000000000
+[ 2083]   31.783s ep=0x81 BULK IN  len=   0 
+[ 2084]   31.871s ep=0x81 BULK IN  len= 256 1800bc000a6900000000000000000000
+[ 2085]   31.871s ep=0x81 BULK IN  len=   0 
+[ 2086]   31.956s ep=0x81 BULK IN  len= 256 1800d9000a6200000000000000000000
+[ 2087]   31.956s ep=0x81 BULK IN  len=   0 
+[ 2088]   32.056s ep=0x81 BULK IN  len= 320 1800fb000a6400000000000000000000
+[ 2089]   32.056s ep=0x81 BULK IN  len=   0 
+[ 2090]   32.059s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 2091]   32.059s ep=0x81 BULK IN  len=   0 
+[ 2092]   32.064s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 2093]   32.064s ep=0x81 BULK IN  len=   0 
+[ 2094]   32.074s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2095]   32.074s ep=0x81 BULK IN  len=   0 
+[ 2096]   32.166s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 2097]   32.166s ep=0x81 BULK IN  len=   0 
+[ 2098]   32.335s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[ 2099]   32.335s ep=0x81 BULK IN  len=   0 
+[ 2100]   32.369s ep=0x81 BULK IN  len= 128 180050000a5f00000000000000000000
+[ 2101]   32.369s ep=0x81 BULK IN  len=   0 
+[ 2102]   32.371s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 2103]   32.371s ep=0x81 BULK IN  len=   0 
+[ 2104]   32.416s ep=0x80 CTRL len=8
+[ 2105]   32.416s ep=0x80 CTRL data=0x00060176
+[ 2106]   32.416s ep=0x80 CTRL len=8
+[ 2107]   32.416s ep=0x80 CTRL data=0x142a0099
+[ 2108]   32.416s ep=0x80 CTRL len=8
+[ 2109]   32.416s ep=0x80 CTRL data=0x00000000
+[ 2110]   32.416s ep=0x80 CTRL len=8
+[ 2111]   32.417s ep=0x80 CTRL data=0x00000000
+[ 2112]   32.417s ep=0x80 CTRL len=8
+[ 2113]   32.417s ep=0x80 CTRL data=0x00000000
+[ 2114]   32.417s ep=0x80 CTRL len=8
+[ 2115]   32.417s ep=0x80 CTRL data=0x00000000
+[ 2116]   32.417s ep=0x80 CTRL len=8
+[ 2117]   32.417s ep=0x80 CTRL data=0x00003e00
+[ 2118]   32.417s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 2119]   32.417s ep=0x00 CTRL len=0
+[ 2120]   32.417s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 2121]   32.417s ep=0x00 CTRL len=0
+[ 2122]   32.571s ep=0x81 BULK IN  len= 256 1800d9000a6200000000000000000000
+[ 2123]   32.571s ep=0x81 BULK IN  len=   0 
+[ 2124]   32.678s ep=0x81 BULK IN  len= 320 1800ea000a6d00000000000000000000
+[ 2125]   32.678s ep=0x81 BULK IN  len=   0 
+[ 2126]   32.688s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 2127]   32.688s ep=0x81 BULK IN  len=   0 
+[ 2128]   32.773s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[ 2129]   32.773s ep=0x81 BULK IN  len=   0 
+[ 2130]   32.797s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 2131]   32.797s ep=0x81 BULK IN  len=   0 
+[ 2132]   32.876s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[ 2133]   32.876s ep=0x81 BULK IN  len=   0 
+[ 2134]   32.908s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 2135]   32.908s ep=0x81 BULK IN  len=   0 
+[ 2136]   32.915s ep=0x81 BULK IN  len= 384 180031010a6500000000000000000000
+[ 2137]   32.915s ep=0x81 BULK IN  len=   0 
+[ 2138]   32.949s ep=0x81 BULK IN  len= 320 1800e5000a6200000000000000000000
+[ 2139]   32.949s ep=0x81 BULK IN  len=   0 
+[ 2140]   33.088s ep=0x81 BULK IN  len= 320 1800ea000a6d00000000000000000000
+[ 2141]   33.088s ep=0x81 BULK IN  len=   0 
+[ 2142]   33.106s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 2143]   33.106s ep=0x81 BULK IN  len=   0 
+[ 2144]   33.405s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2145]   33.405s ep=0x81 BULK IN  len=   0 
+[ 2146]   33.418s ep=0x80 CTRL len=8
+[ 2147]   33.418s ep=0x80 CTRL data=0x000c013d
+[ 2148]   33.418s ep=0x80 CTRL len=8
+[ 2149]   33.418s ep=0x80 CTRL data=0x11190094
+[ 2150]   33.418s ep=0x80 CTRL len=8
+[ 2151]   33.418s ep=0x80 CTRL data=0x00000000
+[ 2152]   33.418s ep=0x80 CTRL len=8
+[ 2153]   33.419s ep=0x80 CTRL data=0x00000000
+[ 2154]   33.419s ep=0x80 CTRL len=8
+[ 2155]   33.419s ep=0x80 CTRL data=0x00000000
+[ 2156]   33.419s ep=0x80 CTRL len=8
+[ 2157]   33.419s ep=0x80 CTRL data=0x00000000
+[ 2158]   33.419s ep=0x80 CTRL len=8
+[ 2159]   33.419s ep=0x80 CTRL data=0x00003e00
+[ 2160]   33.419s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 2161]   33.419s ep=0x00 CTRL len=0
+[ 2162]   33.420s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 2163]   33.420s ep=0x00 CTRL len=0
+[ 2164]   33.464s ep=0x81 BULK IN  len= 128 180050000a7500000000000000000000
+[ 2165]   33.464s ep=0x81 BULK IN  len=   0 
+[ 2166]   33.511s ep=0x81 BULK IN  len= 320 1800fb000a6300000000000000000000
+[ 2167]   33.511s ep=0x81 BULK IN  len=   0 
+[ 2168]   33.595s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 2169]   33.595s ep=0x81 BULK IN  len=   0 
+[ 2170]   34.351s ep=0x81 BULK IN  len= 128 980050000b6600000000000000000000
+[ 2171]   34.351s ep=0x81 BULK IN  len=   0 
+[ 2172]   34.422s ep=0x80 CTRL len=8
+[ 2173]   34.422s ep=0x80 CTRL data=0x00090196
+[ 2174]   34.422s ep=0x80 CTRL len=8
+[ 2175]   34.422s ep=0x80 CTRL data=0x141600b0
+[ 2176]   34.422s ep=0x80 CTRL len=8
+[ 2177]   34.422s ep=0x80 CTRL data=0x00000000
+[ 2178]   34.422s ep=0x80 CTRL len=8
+[ 2179]   34.423s ep=0x80 CTRL data=0x00000000
+[ 2180]   34.423s ep=0x80 CTRL len=8
+[ 2181]   34.423s ep=0x80 CTRL data=0x00000000
+[ 2182]   34.423s ep=0x80 CTRL len=8
+[ 2183]   34.423s ep=0x80 CTRL data=0x00000000
+[ 2184]   34.423s ep=0x80 CTRL len=8
+[ 2185]   34.423s ep=0x80 CTRL data=0x00003e00
+[ 2186]   34.423s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 2187]   34.423s ep=0x00 CTRL len=0
+[ 2188]   34.423s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 2189]   34.424s ep=0x00 CTRL len=0
+[ 2190]   34.484s ep=0x81 BULK IN  len= 320 1800e5000a6300000000000000000000
+[ 2191]   34.484s ep=0x81 BULK IN  len=   0 
+[ 2192]   34.846s ep=0x81 BULK IN  len= 448 18006e010a6500000000000000000000
+[ 2193]   34.846s ep=0x81 BULK IN  len=   0 
+[ 2194]   34.908s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 2195]   34.908s ep=0x81 BULK IN  len=   0 
+[ 2196]   35.033s ep=0x81 BULK IN  len= 128 180050000a5f00000000000000000000
+[ 2197]   35.033s ep=0x81 BULK IN  len=   0 
+[ 2198]   35.052s ep=0x81 BULK IN  len= 128 180050000a5f00000000000000000000
+[ 2199]   35.052s ep=0x81 BULK IN  len=   0 
+[ 2200]   35.136s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 2201]   35.136s ep=0x81 BULK IN  len=   0 
+[ 2202]   35.155s ep=0x81 BULK IN  len= 384 180037010a6500000000000000000000
+[ 2203]   35.155s ep=0x81 BULK IN  len=   0 
+[ 2204]   35.249s ep=0x81 BULK IN  len= 320 1800ea000a6c00000000000000000000
+[ 2205]   35.249s ep=0x81 BULK IN  len=   0 
+[ 2206]   35.284s ep=0x81 BULK IN  len= 320 180001010a6400000000000000000000
+[ 2207]   35.284s ep=0x81 BULK IN  len=   0 
+[ 2208]   35.415s ep=0x80 CTRL len=8
+[ 2209]   35.415s ep=0x80 CTRL data=0x00040146
+[ 2210]   35.415s ep=0x80 CTRL len=8
+[ 2211]   35.416s ep=0x80 CTRL data=0x129f0093
+[ 2212]   35.416s ep=0x80 CTRL len=8
+[ 2213]   35.416s ep=0x80 CTRL data=0x00000000
+[ 2214]   35.416s ep=0x80 CTRL len=8
+[ 2215]   35.416s ep=0x80 CTRL data=0x00000000
+[ 2216]   35.416s ep=0x80 CTRL len=8
+[ 2217]   35.416s ep=0x80 CTRL data=0x00000000
+[ 2218]   35.416s ep=0x80 CTRL len=8
+[ 2219]   35.416s ep=0x80 CTRL data=0x00000000
+[ 2220]   35.416s ep=0x80 CTRL len=8
+[ 2221]   35.416s ep=0x80 CTRL data=0x00003e00
+[ 2222]   35.416s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 2223]   35.417s ep=0x00 CTRL len=0
+[ 2224]   35.417s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 2225]   35.417s ep=0x00 CTRL len=0
+[ 2226]   35.506s ep=0x81 BULK IN  len= 256 1800b6000a6400000000000000000000
+[ 2227]   35.506s ep=0x81 BULK IN  len=   0 
+[ 2228]   35.743s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[ 2229]   35.743s ep=0x81 BULK IN  len=   0 
+[ 2230]   35.869s ep=0x81 BULK IN  len= 448 18006e010a6600000000000000000000
+[ 2231]   35.869s ep=0x81 BULK IN  len=   0 
+[ 2232]   35.907s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 2233]   35.907s ep=0x81 BULK IN  len=   0 
+[ 2234]   35.909s ep=0x81 BULK IN  len= 128 180062000a6d00000000000000000000
+[ 2235]   35.909s ep=0x81 BULK IN  len=   0 
+[ 2236]   36.160s ep=0x81 BULK IN  len= 320 1800ea000a6e00000000000000000000
+[ 2237]   36.160s ep=0x81 BULK IN  len=   0 
+[ 2238]   36.397s ep=0x81 BULK IN  len= 384 180031010a6600000000000000000000
+[ 2239]   36.397s ep=0x81 BULK IN  len=   0 
+[ 2240]   36.413s ep=0x80 CTRL len=8
+[ 2241]   36.413s ep=0x80 CTRL data=0x0003016a
+[ 2242]   36.413s ep=0x80 CTRL len=8
+[ 2243]   36.413s ep=0x80 CTRL data=0x11890095
+[ 2244]   36.413s ep=0x80 CTRL len=8
+[ 2245]   36.413s ep=0x80 CTRL data=0x00000000
+[ 2246]   36.413s ep=0x80 CTRL len=8
+[ 2247]   36.413s ep=0x80 CTRL data=0x00000000
+[ 2248]   36.413s ep=0x80 CTRL len=8
+[ 2249]   36.414s ep=0x80 CTRL data=0x00000000
+[ 2250]   36.414s ep=0x80 CTRL len=8
+[ 2251]   36.414s ep=0x80 CTRL data=0x00000000
+[ 2252]   36.414s ep=0x80 CTRL len=8
+[ 2253]   36.414s ep=0x80 CTRL data=0x00003e00
+[ 2254]   36.414s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x3e02 wIndex=0x308c wLen=0
+[ 2255]   36.414s ep=0x00 CTRL len=0
+[ 2256]   36.414s ep=0x00 CTRL VENDOR_OUT   bm=0x40 req=0x02 wValue=0x0001 wIndex=0x308e wLen=0
+[ 2257]   36.414s ep=0x00 CTRL len=0
+[ 2258]   36.460s ep=0x81 BULK IN  len= 320 1800fb000a6500000000000000000000
+[ 2259]   36.460s ep=0x81 BULK IN  len=   0 
+[ 2260]   36.577s ep=0x81 BULK IN  len= 128 180050000a6c00000000000000000000
+[ 2261]   36.577s ep=0x81 BULK IN  len=   0 
+[ 2262]   36.682s ep=0x81 BULK IN  len= 448 180067010a6a00000000000000000000
+[ 2263]   36.682s ep=0x81 BULK IN  len=   0 
+[ 2264]   36.784s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2265]   36.784s ep=0x81 BULK IN  len=   0 
+[ 2266]   36.871s ep=0x81 BULK IN  len= 256 1800d9000a6300000000000000000000
+[ 2267]   36.871s ep=0x81 BULK IN  len=   0 
+[ 2268]   36.909s ep=0x81 BULK IN  len= 128 180062000a6b00000000000000000000
+[ 2269]   36.909s ep=0x81 BULK IN  len=   0 
+[ 2270]   36.989s ep=0x81 BULK IN  len= 448 180067010a6900000000000000000000
+[ 2271]   36.989s ep=0x81 BULK IN  len=   0 

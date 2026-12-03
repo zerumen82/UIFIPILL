@@ -9,10 +9,10 @@
 | Proceso | Rol |
 |---|---|
 | `uifipill.exe` (Tauri v2, WebView2) | UI + orquestación de ataques/escaneos |
-| Binarios externos (`tools/`, `<instalado>\_up_\tools\`) | reaver/wash, hashcat, aircrack-ng, hcxdumptool (Kali) |
+| Binarios externos (`tools/`, `<instalado>\_up_\tools\`) | reaver/wash, hashcat, aircrack-ng, hcxdumptool |
 | `rt3070_*` (`driver_re/usb_tx/`, rusb 0.9 sobre **WinUSB**) | TX/RX/scan/deauth crudos 802.11 |
 | netr28ux.sys **parcheado** (testsigning) / Npcap LWF | modo monitor + canal + captura pasiva |
-| Kali-WSL2 / Kali live USB | recetas RF que Windows no puede TX-eN (reaver real, hcxdumptool…) |
+| Recetas RF (reaver real, hcxdumptool…) | ❌ sin ruta Windows nativa | TX cruda WinUSB + captura Npcap |
 
 ## Contratos clave
 
@@ -51,7 +51,7 @@ WinUSB ──restore_netr28ux.ps1──▶ netr28ux (managed)
 - MCU: `MCU_CURRENT=0x36`; BBP preferido por MCU (`MCU_BBP_SIGNAL=0x80`) con
   fallback directo `BBP_CSR_CFG` (`bbp_probe_transport`); nunca kick con MCU vivo.
 ## Configuración única (2026-11-29)
-config/lab.json es la fuente única de constantes de laboratorio. Backend Tauri
+config/lab.json es la fuente única de constantes del proyecto. Backend Tauri
 (lab_config, comando get_lab_config), frontend (IA_CONFIG) y driver RT3070
 (test driver_consts_match_lab_json) la consumen/verifican. iaAttack delega la
 ejecución del plan en window.runToolLoop con hooks (P0-b full).

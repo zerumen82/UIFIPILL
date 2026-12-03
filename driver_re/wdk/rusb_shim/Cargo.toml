@@ -1,0 +1,9 @@
+[package]
+name = "rusb"
+version = "0.9.0"
+edition = "2021"
+description = "Shim local: API rusb 0.9 sobre IOCTLs de rt3070raw.sys"
+
+[lib]
+name = "rusb"
+path = "src/lib.rs"

@@ -1,4 +1,4 @@
-// Loopback TX/RX en UN solo handle de la RT3070 (laboratorio).
+// Loopback TX/RX en UN solo handle de la RT3070 (entorno).
 // Emite beacons con SSID único y, entre Envios, lee el bulk IN del MISMO chip
 // buscando ese SSID. Sirve para distinguir "no transmite" de "el monitor
 // externo no ve lo que transmite", sin depender de otra tarjeta.

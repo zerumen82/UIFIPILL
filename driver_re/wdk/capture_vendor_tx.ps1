@@ -1,7 +1,7 @@
 # capture_vendor_tx.ps1 - Captura USBPcap del TX REAL del driver vendor
 # (netr28ux) para replicar el formato exacto del URB en nuestra implementacion.
 # Fuerza TX con: restart-device (re-init) + perfil con clave falsa + connect
-# (auth/assoc al aire) + scans en bucle. Auto-eleva (UAC). Lab-only.
+# (auth/assoc al aire) + scans en bucle. Auto-eleva (UAC). Solo redes propias/autorizadas.
 # Salida: vendor_tx.pcap  (parsear con parse_usb_out.py)
 $ErrorActionPreference = 'Continue'
 $LOG  = 'D:\PROJECTS\UIFIPILL\driver_re\wdk\capture_vendor_tx.log'

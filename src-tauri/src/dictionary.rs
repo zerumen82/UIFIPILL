@@ -198,7 +198,7 @@ pub async fn generate_dictionary_ai(
         Err(e) => return fail(format!("No se pudo crear el cliente Ollama: {e}")),
     };
     let prompt = format!(
-        "Eres un generador de candidatas para un laboratorio WiFi propio y autorizado. \
+        "Eres un generador de candidatas para una red WiFi propia y autorizada. \
          Red: SSID={ssid}, BSSID={bssid}, pistas={hints}. \
          Propón hasta {max} contraseñas candidatas plausibles (variantes del SSID, fabricante, \
          años, números y palabras comunes en español). \

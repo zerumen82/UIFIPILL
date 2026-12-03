@@ -1,7 +1,7 @@
 # fix_dev56.ps1 - Repair CM_PROB_REGISTRY (56) on RT3070 after reboot.
 # Removes the stale device instance and rescans so netr28ux reinstalls cleanly
 # from the DriverStore. Run AS ADMIN (auto-elevates).
-# Lab-only.
+# Solo redes propias/autorizadas.
 $ErrorActionPreference = 'Continue'
 Start-Transcript -Path "$PSScriptRoot\fix_dev56_log.txt" -Force
 

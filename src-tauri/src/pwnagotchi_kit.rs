@@ -26,7 +26,7 @@ pub fn gen_pwnagotchi_kit(
 
     let mut out = String::new();
     out.push_str("=== Kit Pwnagotchi -> UIFIPILL (captura externa + crack local) ===\n");
-    out.push_str("LABORATORIO SOLO: redes propias o con autorizacion explicita.\n");
+    out.push_str("SOLO redes propias o con autorizacion explicita.\n");
     out.push_str("Pwnagotchi corre en una Raspberry Pi (Linux) con su propio adaptador Wi-Fi en monitor;\n");
     out.push_str("NO se ejecuta desde UIFIPILL ni desde Windows y NO cambia tus drivers/antenas de Windows.\n\n");
 
@@ -47,7 +47,7 @@ pub fn gen_pwnagotchi_kit(
     out.push_str("   -----------------------------------------\n");
     out.push_str("   main.name = \"pwnagotchi\"\n");
     out.push_str("   main.lang = \"en\"\n");
-    out.push_str(&format!("   # Whitelist: NO atacar estas redes (incluye tu casa/lab). Anade SSID/BSSID.\n   main.whitelist = [\"{}\", \"{}\"]\n", ssid_label, bssid_label));
+    out.push_str(&format!("   # Whitelist: NO atacar estas redes (incluye tu casa). Anade SSID/BSSID.\n   main.whitelist = [\"{}\", \"{}\"]\n", ssid_label, bssid_label));
     out.push_str("   ui.display.enabled = false          # pon true y el type correcto si tienes pantalla\n");
     out.push_str("   # ui.display.type = \"waveshare_v2\"  # v2/v3/v4 segun tu hardware\n");
     out.push_str("   ui.web.enabled = true\n");
@@ -56,7 +56,7 @@ pub fn gen_pwnagotchi_kit(
     out.push_str("   ui.web.password = \"CAMBIA-ESTO\"\n");
     out.push_str("   bettercap.username = \"pwnagotchi\"\n");
     out.push_str("   bettercap.password = \"CAMBIA-ESTO\"\n");
-    out.push_str("   # Solo en tu laboratorio autorizado:\n");
+    out.push_str("   # Solo en tu red autorizada:\n");
     out.push_str("   personality.deauth = true\n");
     out.push_str("   personality.associate = true\n");
     out.push_str("   main.plugins.grid.enabled = false   # desactiva subidas externas si quieres offline\n");
@@ -86,7 +86,7 @@ pub fn gen_pwnagotchi_kit(
     out.push_str("   - WPA2 es lento por PBKDF2; WPA3-SAE puro no tiene crack offline equivalente.\n\n");
 
     out.push_str("Notas: esta guia es informativa y no ejecuta nada en la Pi. Verifica siempre\n");
-    out.push_str("la whitelist y opera unicamente sobre redes de tu laboratorio.\n");
+    out.push_str("la whitelist y opera unicamente sobre redes propias o autorizadas.\n");
 
     CmdResponse {
         success: true,

@@ -1,4 +1,4 @@
-// TX mínimo controlado (laboratorio): NO ejecuta init_radio. Abre el chip en el
+// TX mínimo controlado (entorno): NO ejecuta init_radio. Abre el chip en el
 // estado en que esté, enciende MAC TX+RX, fija canal/PA y transmite beacons con
 // SSID único, imprimiendo contadores del MAC antes/después para saber si el
 // hardware ha transmitido de verdad (TX_MPDU_CNT) o solo ha aceptado el URB.

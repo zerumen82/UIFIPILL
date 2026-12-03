@@ -3,7 +3,7 @@
 # hace que Windows instale el siguiente mejor driver en el store para el HW
 # (nuestro rt3070_winusb.inf / WinUSB). Revertir: restore_netr28ux.ps1
 # (delete oem261 + re-add netr28ux desde su DriverStore o el INF original).
-# Ejecutar COMO ADMIN. Lab-only.
+# Ejecutar COMO ADMIN. Solo redes propias/autorizadas.
 $ErrorActionPreference = 'Continue'
 $dir  = $PSScriptRoot
 $inst = 'USB\VID_148F&PID_3070\1.0'

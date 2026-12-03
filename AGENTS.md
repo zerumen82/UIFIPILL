@@ -2,7 +2,7 @@
 
 > **ACTUALIZACIÓN DE ESTADO 2026-12-02 (lee esto primero):** **TX y deauth del
 > AIC8800D80 por USB crudo WinUSB funcionan al aire** (`driver_re/usb_tx/src/aic_fw.rs`),
-> sin RT3070, sin Kali y sin `FIRMWARE(8)`. Medido en la red propia `La Fory 3H`:
+> sin RT3070 y sin `FIRMWARE(8)`. Medido en la red propia `La Fory 3H`:
 > TX 5 GHz (probe responses dirigidas a nuestra MAC), spoofing de SA
 > (`aic_authspoof`), deauth determinista 2,4 GHz con la RT73 propia (re-asociación
 > + ping 3/45 perdido) y **deauth 5 GHz con móvil propio** (`aic_kick_flood`:
@@ -28,7 +28,7 @@
 > con DOS drivers WHQL (6.40.60.214 y 14.46.40.668, este último instalado y activo),
 > todos los canales, ambos nombres Npcap, `pcap_geterr` vacío y `pktmon`/NDIS a 0.
 > No es Npcap, no es la app: falta el RX de monitor en `aicusbwifi.sys`. El parche
-> Linux arregla inyección/vif, **no** el RX. `wsl -d kali-linux` roto (falta
+> Linux arregla inyección/vif, **no** el RX. WSL roto (falta
 > `ext4.vhdx`); RT73/RT3070 desenchufados. HEAD = `git log -1`. Detalle, rollback
 > del driver y comandos de verificación en **`memory.md` — sesión 2026-11-27
 > (cont. 1-4)**; deudas en `spec/03-PENDIENTES.md`.
@@ -37,17 +37,17 @@
 
 > **Reglas, objetivos, arquitectura y estado VIGENTE** (última revisión 2026-10-06).
 > La historia vive en **`memory.md`**: §1 bitácora de sesiones (2026-09-13 → 2026-10-05),
-> §2 roadmap motor dual WSL2/Kali, §3 RE de netr28ux.sys, §4 investigación RX WinUSB,
+> §2 roadmap motor dual WSL2, §3 RE de netr28ux.sys, §4 investigación RX WinUSB,
 > §5 por qué no funciona igual que en Windows-vs-Linux.
-> README.md = overview para usuario. Lab-only; no commit sin petición explícita.
+> README.md = overview para usuario. No commit sin petición explícita.
 
 ## Objetivo (Goal)
 Windows desktop WiFi suite: scan + modo monitor + PMKID capture/convert/crack +
-WPS PIN bruteforce + keygen. **Solo laboratorio** (redes propias o con
+WPS PIN bruteforce + keygen. **Uso autorizado** (redes propias o con
 autorización explícita).
 
 **Meta en curso (épica E0 de `spec/02-REQUISITOS.md`): que todo el pipeline RF
-funcione en Windows como en Kali** — scan → monitor → RX → TX → captura → crack
+funcione enteramente en Windows** — scan → monitor → RX → TX → captura → crack
 sin salir de la máquina. Ganado hasta hoy: TX cruda al aire (09-25), RX cruda
 (10-01), canal con driver parcheado (09-21), wash E2E (10-01), UI de flujo
 (10-05), RT73 monitor+canal+captura sin parche (10-06). En curso: E0-11
@@ -125,7 +125,7 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
 - **UI ATAQUE: FLUJO ÚNICO VISUAL POR RED (2026-10-05)**: héroe `#flow-hero`
   con luces Objetivo/Antena/Perfil + botones primarios por veredicto
   (`renderHero()`), defaults por `profile_target` (open→conectar; wpa2_psk→
-  keygen→handshake→crack; wpa3_sae→wash primero; enterprise→Kali/lab…),
+  keygen→handshake→crack; wpa3_sae→wash primero; enterprise→fuera de alcance Windows),
   checklist `window._usbAlive`, panel único `#flow-result`, «USB crudo»
   renombrado **«Acceso directo a la antena — recomendado»** (detalle WinUSB
   solo en plegable). Verificado: lint/vite/cargo 0 warnings/26 tests/0
@@ -167,7 +167,7 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   (Lck=Yes/No, vendor truncado→prefijo, dedupe) + `normalize_wps_iface` en los
   8 cmds WPS; 3 tests nuevos (**26 passed**). **REAVER: veredicto honesto** —
   binario/cableado/args OK pero `pcap_sendpacket rc=-1` (Npcap #85 sigue
-  cerrado) → **no puede TX en Windows nativo**; E2E WPS real = Kali live USB.
+  cerrado) → **no puede TX en Windows nativo**; E2E WPS real sin ruta Windows nativa.
   Lección: set OID modo monitor = data 8 bytes (modo en offset 4); `WlanHelper
   mode` (WLAN API) NO refleja el modo raw. Detalle: memory §1 sesión 2026-10-01
   (cont. 3).
@@ -214,8 +214,7 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   commits sin push + trabajo 10-01/10-05 **aún sin commitear** — re-verificar
   tras el próximo build; ver `spec/03-PENDIENTES.md`).
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
-  en 3 mediciones, VirtualHere = licencia de pago). **Plan A de RF = Kali live
-  USB** + TX crudo Windows (decisión cerrada 2026-09-25).
+en 3 mediciones, VirtualHere = licencia de pago). Ruta Windows nativa: TX crudo WinUSB (decisión cerrada 2026-09-25).
 
 ## Límites hardware medidos (resumen; detalle memory §2/§5)
 - **RT3070 + Windows/Npcap**: captura pasiva SÍ (392 pkts reales), crack/keygen/
@@ -225,9 +224,8 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   otro device, TXDONE confirmado); scan hopping SÍ; **RX SÍ desde 2026-10-01**
   (524 frames/3 APs/15 s + scan 247 frames/30 s — el «BBP mudo» era el port del
   canal rf53xx→rf3xxx + RFCSR1 PLL_PD; nunca kick `FIRMWARE(8)`).
-- **usbipd → WSL2/Kali**: driver perfecto pero RX muerta por el transporte.
-  **VirtualHere**: USE rechazado con trial (licencia). **Kali live USB**: RX
-  completa — vía probada.
+- **usbipd → WSL2**: driver perfecto pero RX muerta por el transporte.
+**VirtualHere**: USE rechazado con trial (licencia). **RX completa**: sin ruta nativa en Windows.
 
 ## Hitos clave (detalle en memory §1)
 - 2026-09-14: captura Npcap nativa + conversor `.22000`; monitor↔managed OK.
@@ -251,7 +249,7 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
 - Binarios de ataque Windows nativos: airodump-ng, aireplay-ng, mdk3, airbase-ng,
   aircrack-ng (todos .exe sin WSL; https://github.com/aircrack-ng/aircrack-ng/releases)
 - Módulo USB crudo: `driver_re/usb_tx/` (Rust + rusb 0.9, binarios rt3070_probe/
-  init/tx/scan/deauth/…, INF WinUSB firmado con cert lab)
+  init/tx/scan/deauth/…, INF WinUSB firmado con cert de test)
 
 ## Build
 ```bash
@@ -271,20 +269,20 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 | `tools_detect.rs` | detect_tools, find_tool_cmd, check_tool (hcxdumptool, hashcat, bully…) |
 | `capture.rs` | native_capture (captura pasiva vía wpcap.dll + libloading, `\Device\NPF_WIFI_{GUID}`) |
 | `pcap_convert.rs` | pcap_to_22000 (parser nativo PMKID/EAPOL, sin hcxpcapngtool) |
-| `wsl.rs` | motor dual Kali-WSL2: wsl_exec/attach/detach/from_win/to_win, recetas RF (pmkid, airodump, wash, deauth, reaver, kill, *_stream) y VirtualHere (vh_* ×8) |
+| `wsl.rs` | motor dual WSL2: wsl_exec/attach/detach/from_win/to_win, recetas RF (pmkid, airodump, wash, deauth, reaver, kill, *_stream) y VirtualHere (vh_* ×8) |
 | `usb_raw.rs` | puente a los binarios usb_tx (init/scan/tx/deauth, usb_raw_scan JSON) |
 | `crack.rs` / `keygen.rs` / `connect.rs` | estrategia hashcat, keygen Comtrend+Thomson, wifi_connect netsh |
 | `profiler.rs` / `wpa3.rs` / `eviltwin.rs` | perfilado de objetivo, auditoría WPA3, kit Evil Twin |
 
 ## Frontend
 - `src/app.js`: tab logic, scan, ~25 attack invocations + auto-attack 9 pasos /
-  quick-attack, tools detection, console logging, `genKaliKit()`,
+  quick-attack, tools detection, console logging, `genKit()`,
   `applyHardwareGates()` (solo informativo, sin gating)
 - `index.html`: inline `doMonitor()` (modal `detect_adapters` → `activate_monitor`),
   `doCapture()` (`pmkid_capture` 30s, exige BSSID) + wizard `.wiz-step` (pasos
   A-D y secciones 1-8) y resto de tabs (attack/console)
 
-## Motor dual WSL2/Kali (resumen; fases y bitácora en memory §2)
+## Motor dual WSL2 (resumen; fases y bitácora en memory §2)
 - `src-tauri/src/wsl.rs` (20+ comandos): `wsl_exec` (sin shell intermedia,
   5–600 s), `wsl_attach`/`wsl_detach` (usbipd, busid `^[\d-]+$`),
   `wsl_from_win`/`wsl_to_win` (`D:\` ↔ `/mnt/d`, distro validada anti-inyección);
@@ -296,13 +294,13 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 - VirtualHere: `vh_server_check/provision/daemon/hub_add/list/use/stop/rf_check`.
 - Bloqueadores MEDIDOS: usbipd RX muerta (0 pkts donde Windows ve 370/15 s),
   VM WSL2 reciclada cada 5–60 min, VirtualHere `USE` → `API Timeout` (licencia).
-- UI: tarjetas «WSL2/Kali — puente RF» y «VirtualHere — USB a Kali» + wizard
-  paso A («Kit Kali para este objetivo»).
+- UI: tarjetas «WSL2 — puente RF» y «VirtualHere — USB a WSL2» + wizard
+  paso A («Kit Linux para este objetivo»).
 
-## External tools required (lab machine)
+## External tools required (máquina de prueba)
 - Npcap (NPcap.dll driver, Dot11Support)
 - hashcat (+ `tools/rockyou.txt`); reaver/wash (port Win propio)
-- hcxdumptool + hcxpcapngtool, bully, mdk3 (sin port Win → Kali)
+- hcxdumptool + hcxpcapngtool, bully, mdk3 (sin port Win)
 - USBPcap 1.5.4.0 (sniffer del vendor para la investigación RX)
 - **`tools/libpcap.dll` = copia del wpcap.dll de Npcap** (el msys64 original
   tiene backend `pcap-null` → wash/reaver no abren captura; backup en
@@ -313,13 +311,13 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
   recompilar con upstream + parche portable fuera de este repo.
 
 ## Documentación
-- **`memory.md`** — §1 bitácora completa · §2 roadmap WSL2/Kali · §3 RE de
+- **`memory.md`** — §1 bitácora completa · §2 roadmap WSL2 · §3 RE de
   netr28ux.sys (parche canal, TX cerrada) · §4 investigación RX WinUSB (plan y
   veredictos) · §5 explicación canónica Windows-vs-Linux + mapa funcional.
 - `README.md` — overview, requisitos y mapa «qué corre dónde» para el usuario.
 - `spec/` — especificación SDD creada 2026-10-06: `00-PRINCIPIOS` (constitución
   + Definición de Listo), `01-ARQUITECTURA`, `02-REQUISITOS` (épica E0
-  «Windows ≡ Kali», E0-01…E0-15), `03-PENDIENTES` (deudas declaradas),
+  «Windows nativo», E0-01…E0-15), `03-PENDIENTES` (deudas declaradas),
   `04-EJERCITO` (flujo de agentes). Toda historia nueva pasa por `spec/02`
   antes de implementarse.
 

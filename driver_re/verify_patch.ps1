@@ -4,7 +4,7 @@
 # 2. Re-activa el dispositivo RT3070 (código 52) con ciclo disable/enable
 #    para que Windows reintente cargar el driver parcheado.
 # 3. Verifica: dispositivo OK + servicio RUNNING + hash del .sys.
-# Ejecutar COMO ADMINISTRADOR. Lab-only.
+# Ejecutar COMO ADMINISTRADOR. Solo redes propias/autorizadas.
 # ============================================================================
 $ErrorActionPreference = 'Continue'
 

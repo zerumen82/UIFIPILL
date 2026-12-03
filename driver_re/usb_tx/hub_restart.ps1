@@ -1,6 +1,6 @@
 # hub_restart.ps1 - Restart the USB root hub hosting the RT3070 to force-load
 # the USBPcap class filter WITHOUT rebooting. Also checks elevation.
-# Run AS ADMIN. Lab-only.
+# Run AS ADMIN. Solo redes propias/autorizadas.
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 Write-Output "Elevated: $isAdmin"
 if (-not $isAdmin) { Write-Output "NEEDS ADMIN - run from an elevated shell."; exit 1 }

@@ -11,7 +11,7 @@
 | **sd-coordinator** | Punto de entrada. Lee `spec/` + `memory.md` antes de tocar nada. Si la petición NO está especificada → redacta historia en `02-REQUISITOS.md` y **pregunta al usuario**. |
 | **sd-editor** | Implementa historias aprobadas sin decidir alcance. Respeta las reglas duras USB (AGENTS.md regla 3) — un mal kick puede matar el chip. |
 | **sd-tester** | Verifica CA con evidencia real (DoD de `00-PRINCIPIOS.md`). Su PASS/FAIL es la última palabra; hardware = captura/log pegado en memory. |
-| **sd-reviewer** | Calidad: sin fakes/stubs, sin hardcode, cableado UI↔backend intacto, seguridad (lab-only, anti-inyección en WSL). APPROVE / CHANGES_REQUESTED. |
+| **sd-reviewer** | Calidad: sin fakes/stubs, sin hardcode, cableado UI↔backend intacto, seguridad (anti-inyección en WSL). APPROVE / CHANGES_REQUESTED. |
 | **sd-scout** | Antes de reinventar: `npx skills find`. **Instalar solo con aprobación explícita del usuario.** |
 | **sd-researcher** | Investigación previa con fuentes (versiones Npcap/tauri-cli, upstream reaver, drivers) antes de implementar. |
 

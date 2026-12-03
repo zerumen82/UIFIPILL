@@ -44,13 +44,13 @@ pub fn verdict_for(auth_raw: &str, cipher_raw: &str) -> (&'static str, &'static 
     // Abierta
     if a.contains("abierta") || a.contains("open") || a.contains("ninguna") || a == "open" {
         return ("open", "Red abierta — sin cifrado",
-            "Tráfico sin cifrar. No hace falta crackear nada; el riesgo es de escucha directa. (Solo redes propias/lab.)",
+            "Tráfico sin cifrar. No hace falta crackear nada; el riesgo es de escucha directa. (Solo redes propias.)",
             vec!["windows-ok", "exito-alto"]);
     }
     // Enterprise / 802.1X
     if a.contains("enterprise") || a.contains("802.1x") || a.contains("eap") || a.contains("wpa3enterprise") {
         return ("enterprise", "Enterprise (802.1X) — fuera del alcance PMKID/handshake",
-            "Sin PSK que crackear offline. Vías reales: validar cert del servidor RADIUS, relay EAP (hostapd-mana, Linux) o portal. Requiere lab con RADIUS propio.",
+            "Sin PSK que crackear offline. Vías reales: validar cert del servidor RADIUS, relay EAP (hostapd-mana, Linux) o portal. Requiere RADIUS propio.",
             vec!["linux-required", "exito-bajo"]);
     }
     // WEP

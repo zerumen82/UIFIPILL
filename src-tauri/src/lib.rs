@@ -122,10 +122,10 @@ pub fn run() {
             // WPA3: auditoría + rogue conf (sin ejecución en Windows)
             wpa3::wpa3_audit,
             wpa3::gen_rogue_conf,
-            // Evil Twin: kit de lab + verificación de 1 candidato (hashcat local)
+            // Evil Twin: kit + verificación de 1 candidato (hashcat local)
             eviltwin::gen_eviltwin_kit,
             eviltwin::verify_candidate,
-            // Conexión a la red atacada (lab): perfil netsh + keygen Comtrend
+            // Conexión a la red atacada: perfil netsh + keygen Comtrend
             connect::wifi_connect,
             connect::wifi_probe_trigger,
             connect::wifi_reset_admin,
@@ -146,7 +146,7 @@ pub fn run() {
             lab_config::get_lab_config,
             commands::ollama_chat,
             commands::ollama_tools,
-            // puente WSL2/Kali (motor RF dual, ROADMAP_WSL2 Fase 5)
+            // puente WSL2 (motor RF dual, ROADMAP_WSL2 Fase 5)
             wsl::wsl_exec,
             wsl::wsl_attach,
             wsl::wsl_detach,
@@ -186,6 +186,7 @@ pub fn run() {
             usb_raw::usb_raw_tx_preflight,
             usb_raw::usb_raw_assoc,
             usb_raw::aic_deauth,
+            usb_raw::aic_handshake,
             usb_raw::aic_scan_clients,
             usb_raw_rx::usb_raw_rx,
         ])

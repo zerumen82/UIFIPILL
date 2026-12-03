@@ -1,6 +1,6 @@
 # winusb_prepare.ps1 — Prepara el RT3070 para TX raw (netr28ux -> WinUSB).
 # NO toca la alimentacion ni hace kick FIRMWARE(8): solo cambia el binding de
-# driver. Reversible: restore_netr28ux.ps1. Lab-only.
+# driver. Reversible: restore_netr28ux.ps1. Solo redes propias/autorizadas.
 # Se auto-eleva (UAC). Log con ruta absoluta fija (regla 5 del proyecto).
 $log = 'C:\Users\Public\uifipill_winusb_prepare.log'
 function L($m) {

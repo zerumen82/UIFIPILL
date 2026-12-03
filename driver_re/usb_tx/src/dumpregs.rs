@@ -1,5 +1,5 @@
 // Volcado completo de registros de la RT3070 para comparar estados
-// (laboratorio). Uso: rt3070_dumpregs <salida.txt>
+// (entorno). Uso: rt3070_dumpregs <salida.txt>
 //   MAC   0x1000..0x17fc   (MULTI_READ, 4 B)
 //   BBP   0..127
 //   RFCSR 0..63

@@ -43,7 +43,7 @@ struct Wpcap {
     close: PcapClose,
     datalink: PcapDatalink,
     geterr: PcapGeterr,
-    /// Solo usada por el test de laboratorio `lab_inject_probe`.
+    /// Solo usada por el test `lab_inject_probe`.
     #[allow(dead_code)]
     sendpacket: PcapSendpacket,
 }
@@ -162,7 +162,7 @@ pub async fn native_capture(
     if guid.is_empty() {
         return fail("GUID de interfaz vacío.".into());
     }
-    // Npcap expone DOS dispositivos por adaptador WiFi (verificado en lab):
+    // Npcap expone DOS dispositivos por adaptador WiFi (verificado):
     //   \Device\NPF_{GUID}       → siempre Ethernet emulado (DLT 1)
     //   \Device\NPF_WIFI_{GUID}  → 802.11 crudo + Radiotap en modo monitor (DLT 127)
     let dev = format!(r"\Device\NPF_WIFI_{{{}}}", guid);
@@ -520,7 +520,7 @@ pub async fn check_injection_capability(iface_guid: String) -> InjectionCheckRes
         InjectionCheckResult {
             supported: false,
             message: format!(
-                "X Inyección NO soportada: pcap_sendpacket rc=-1 en {} (DLT {}).\nError: {}\n\nEste adaptador/driver no permite inyección 802.11 en Windows+Npcap.\nOpciones:\n  1) Usa un adaptador con driver Dot11 completo (RTL8812AU/AR9271).\n  2) Usa el motor WSL2/Kali (requiere usbipd + distro Kali).",
+                "X Inyección NO soportada: pcap_sendpacket rc=-1 en {} (DLT {}).\nError: {}\n\nEste adaptador/driver no permite inyección 802.11 en Windows+Npcap.\nOpciones:\n  1) Usa un adaptador con driver Dot11 completo (RTL8812AU/AR9271).\n  2) Usa el motor WSL2 (requiere usbipd + distro Linux).",
                 dev, datalink_name(dlt), e
             ),
         }
@@ -696,7 +696,7 @@ mod lab_capture_tests {
         let mac = a.mac.clone();
         println!("TARGET {} guid={} mac={}", a.name, guid, mac);
 
-        // Red abierta conocida del entorno de lab (impresora HP, canal 3)
+        // Red abierta conocida del entorno (impresora HP, canal 3)
         let ssid = "HP-Print-34-ENVY 4500 series";
         println!("perfil+connect a red abierta: {}", ssid);
         let profile = format!(

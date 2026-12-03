@@ -1,6 +1,6 @@
 ﻿# ============================================================================
 # redeploy_pending.ps1 — Re-agendar el reemplazo de netr28ux.sys al arranque.
-# Ejecutar COMO ADMINISTRADOR. Lab-only. Requiere reinicio.
+# Ejecutar COMO ADMINISTRADOR. Solo redes propias/autorizadas. Requiere reinicio.
 # (El deploy anterior falló: el origen del rename era '??ruta' — inválido;
 #  Session Manager lo descartó y el driver arrancó con el .sys original.)
 # Rollback: restore_driver.ps1

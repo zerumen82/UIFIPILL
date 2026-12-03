@@ -1,6 +1,6 @@
 # ============================================================================
 # deploy_driver.ps1 — Instalar netr28ux_patched.sys (RT3070, canal en monitor)
-# EJECUTAR COMO ADMINISTRADOR. Lab-only. Requiere reinicio.
+# EJECUTAR COMO ADMINISTRADOR. Solo redes propias/autorizadas. Requiere reinicio.
 # Rollback: restore_driver.ps1 (deja el driver original y testsigning off).
 # ============================================================================
 $ErrorActionPreference = 'Stop'
@@ -24,7 +24,7 @@ if (-not (Test-Path $bak)) {
     Write-Host "   ya existe $bak (no se sobreescribe)"
 }
 
-Write-Host '== 2/5 Confiar en el cert de laboratorio (TrustedPublisher + Root) =='
+Write-Host '== 2/5 Confiar en el cert de entorno (TrustedPublisher + Root) =='
 Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPublisher' | Out-Null
 Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
 Write-Host '   OK'

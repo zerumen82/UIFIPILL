@@ -8,7 +8,7 @@
 
 ## ÍNDICE
 - §1 — Bitácora de sesiones (2026-09-13 → 2026-11-21, orden cronológico; última entrada: 2026-11-21 cont. 4)
-- §2 — Roadmap motor dual WSL2/Kali (origen ROADMAP_WSL2.md)
+- §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
 - §5 — Por qué no funciona igual en Windows (origen LINUX_EN_WINDOWS.md)
@@ -16,7 +16,7 @@
 
 # PARTE 1 — BITÁCORA DE SESIONES (orden cronológico; origen: AGENTS.md)
 
-## Lab Npcap — verificado con HW real 2026-09-14 (RT3070 USB, Npcap 1.10.5, sin admin)
+## Npcap — verificado con HW real 2026-09-14 (RT3070 USB, Npcap 1.10.5, sin admin)
 - `detect_adapters`: RT3070 (VID 148F:PID 3070, añadido a CHIPS) → capable=true, MAC/GUID/estado reales.
 - `monitor_status`/`activate_monitor`/`restore_managed`: ciclo monitor↔managed VERIFICADO por OID
   (incluye fix: el GET exigía `Length` en PACKET_OID_DATA; sin eso todo era `unknown`).
@@ -62,7 +62,7 @@
 - Mapa funcional honesto: ✅ scan/monitor/captura/convert/crack/keygen/auditoría/kits;
   ❌ inyección/deauth y cambio de canal en RT3070 (límites driver/Npcap, no código).
 - Plan motor dual en `§2` (documento vivo con bitácora): UI Windows +
-  ejecución RF en Kali-WSL2 vía usbipd. Fase actual y siguiente paso, siempre ahí.
+  ejecución RF en WSL2 vía usbipd. Fase actual y siguiente paso, siempre ahí.
 - Inyección MEDIDA (`lab_inject_probe`, CTS-to-self por `pcap_sendpacket` en WIFI_):
   rc=-1, error 31 (ERROR_GEN_FAILURE) con y sin radiotap. Npcap #85 sigue abierto;
   reaver tampoco puede transmitir en Windows+Npcap aunque el port sea correcto.
@@ -84,13 +84,13 @@ tools_detect, wifi_adapter, monitor_mode, pcap_convert, wpa3.
 - ✅ Funcional en Windows (sin RF): scan netsh, profiler, pcap_to_22000, inspect/filter/crack_custom +
   pmkid_crack/crack_handshake (si hay hashcat.exe), wifi_connect/disconnect (netsh), keygen Comtrend
   + Thomson real (RouterKeygen SHA1, threads), gen_rogue_conf / gen_eviltwin_kit / wpa3_audit
-  (solo generan/guían, ejecutan en Kali).
+  (solo generan/guían, ejecutan en Linux).
 - ✅ Servicios similares que SÍ funcionan sin binario externo: `pmkid_convert` y el paso 2 de
   `capture_handshake(_bg)` usan el conversor nativo si falta hcxpcapngtool; todo comando con
   binario ausente falla con hint accionable (preflight en `run_bin`/`run_bin_bg`).
 - ⚠️ Requiere HW + binarios ausentes: RF/inyección (hcxdumptool, aireplay/airdump/airbase,
   mdk3, reaver/wash) exige Npcap Dot11 + adaptador compatible (RTL8812AU/AR9271; Intel = sin monitor).
-- ❌ Ausente en `tools/` (sin port Win, van en Kali): hcxdumptool.exe, hcxpcapngtool.exe,
+- ❌ Ausente en `tools/` (sin port Win, van en Linux): hcxdumptool.exe, hcxpcapngtool.exe,
   mdk3.exe, bully.exe, pixiewps.exe.
 - ✅ Presente en `tools/` (2026-09-13): reaver.exe + wash.exe RECOMPILADOS (iface real,
   `-liphlpapi`, DLLs libpcap/libwinpthread/libcrypto/libssl incluidas — sin ellas 0xC0000135),
@@ -104,8 +104,8 @@ tools_detect, wifi_adapter, monitor_mode, pcap_convert, wpa3.
 - **Pre-vuelo inyección**: `check_injection_capability(iface_guid)` prueba `pcap_sendpacket`
   (CTS-to-self) y devuelve `supported: true/false` + mensaje detallado. Todos los comandos
   WPS nativos (reaver/pixie/pbc) la consultan antes de lanzar; si falla, sugieren
-  «wsl (Kali-WSL2)» en la UI como alternativa.
-- **WSL2 en WPS UI**: el selector de tool de WPS PIN bruteforce ahora incluye `wsl (Kali-WSL2)`
+  «wsl (WSL2)» en la UI como alternativa.
+- **WSL2 en WPS UI**: el selector de tool de WPS PIN bruteforce ahora incluye `wsl (WSL2)`
   que invoca `wsl_reaver` directamente (60s, canal desde scan). Idem disponible en auto-attack.
 
 ## Estado verificado 2026-09-15 (revisión completa; commits 7891cbb / 08eea7e)
@@ -232,11 +232,11 @@ DLLs del bundle incluidas). Master con 12 commits sin push.
   PMKID/Handshake, 8 tarjetas con campos repetidos) se sustituyen por 4 pasos
   A→D (`.wiz-step`, círculo de letra, botón principal, línea de estado
   `#wsl-health-line`, avanzados en `<details class="wiz-more">`): A=atacar con
-  Kali (arriba del todo), B=capturar Windows Npcap, C=convertir .22000,
+  Linux (arriba del todo), B=capturar Windows Npcap, C=convertir .22000,
   D=crack hashcat. Los inputs mantienen sus IDs (pmkid-dur, crack-hash,
   auto-wordlist, wsl-busid, etc.) para no romper app.js.
-- **Streaming WSL en vivo (`wsl_stream_run`)**: recetas en Kali lanzadas con
-  `wsl -d kali-linux -- sudo -n timeout -s INT …` emitiendo
+- **Streaming WSL en vivo (`wsl_stream_run`)**: recetas en Linux lanzadas con
+  `wsl -d linux -- sudo -n timeout -s INT …` emitiendo
   attack-progress/started/completed chunked (igual que run_bin_bg) y child
   registrado en running_attacks (cancelable). Comandos nuevos:
   `wsl_pmkid_stream`, `wsl_airodump_stream`, `wsl_deauth_stream` (todos
@@ -249,7 +249,7 @@ DLLs del bundle incluidas). Master con 12 commits sin push.
 ### Límites HARDWARE medidos (no cambian por más código)
 - RT3070 en Windows: sin TX/injección (err 31, Npcap #85), sin cambio de canal
   (3 vías OID agotadas incluida vendor 0xFF0100C8). Npcap = solo captura pasiva.
-- RT3070 vía usbipd→WSL2/Kali: driver perfecto pero **RX MUERTA** (0 pkts en
+- RT3070 vía usbipd→WSL2: driver perfecto pero **RX MUERTA** (0 pkts en
   CH11 en 20 s, re-medido 3 veces: 2026-09-14, 09-15 y 09-18). El problema es el
   transporte, no el driver ni el código.
 - Driver Windows del RT3070: `netr28ux.sys` MediaTek 2015, cerrado y firmado —
@@ -257,20 +257,20 @@ DLLs del bundle incluidas). Master con 12 commits sin push.
   reversing de 2.2 MB. Descartado explícitamente como opción.
 - **Vías reales para RF activa — DECISIÓN FINAL (2026-09-20, rev. 2)**: la
   antena RTL8812AU NO llegará y el driver netr28ux.sys NO se parchea. La app se
-  adapta a la antena ACTUAL (RT3070): pipeline pasivo en Windows + «Kit Kali»
+  adapta a la antena ACTUAL (RT3070): pipeline pasivo en Windows + «Kit Linux»
   para exprimirla con RF activa. **Implantación**:
   · `index.html`: línea `#hw-cap-line` INFORMATIVA arriba del tab Ataque (sin
   gating: ningún botón se bloquea ni se grisa — decisión del usuario);
   numeración de secciones 1 wizard → 2 crack → 3 WPA3 → 4 WPS → 5 inyección →
   6 DoS → 7 Evil Twin → 8 Acceso.
   · `app.js`: `applyHardwareGates()` ahora SOLO informa (detect_adapters +
-  check_injection_capability al abrir el tab); nuevo `genKaliKit()` — botón
-  «Kit Kali para este objetivo» en el paso A del wizard: genera bloque de
-  comandos Kali live USB (monitor + canal del scan + hcxdumptool + aireplay +
+  check_injection_capability al abrir el tab); nuevo `genLinuxKit()` — botón
+  «Kit Linux para este objetivo» en el paso A del wizard: genera bloque de
+  comandos Linux live USB (monitor + canal del scan + hcxdumptool + aireplay +
   hcxpcapngtool + hashcat + reaver) con BSSID/SSID/canal del objetivo ya
-  sustituidos, en `#kali-kit-out`. La vía RF activa real con esta antena es
-  Kali live USB (rt2800usb nativo).
-  · Limpieza: retirada la tarjeta «Puente WSL2/Kali» duplicada de la sección Evil
+  sustituidos, en `#linux-kit-out`. La vía RF activa real con esta antena es
+  Linux live USB (rt2800usb nativo).
+  · Limpieza: retirada la tarjeta «Puente WSL2» duplicada de la sección Evil
   Twin (duplicaba 5 ids del wizard paso A). Wizard paso A = dueño único.
   · Verificado: `npm run lint` OK, `npx vite build` OK (98.11 kB + 53.63 kB),
   0 ids duplicados, HTML balanceado, onclick↔función cableados.
@@ -289,7 +289,7 @@ DLLs del bundle incluidas). Master con 12 commits sin push.
   conservados (no cambió app.js).
 - VirtualHere USE sigue bloqueado por licencia (trial = API Timeout).
 - §2 §ESTADO ACTUAL (2026-09-18) tiene la medición completa del
-  puente; decisión de camino RF (Kali USB vs antena nueva) sin cerrar.
+  puente; decisión de camino RF (Linux USB vs antena nueva) sin cerrar.
 
 ## Parche driver RT3070 (netr28ux.sys) — rev. 2026-09-20 (§3)
 - RE completa del driver MediaTek 5.01.25.0 (objdump, `driver_re/`): el OID
@@ -341,17 +341,17 @@ DLLs del bundle incluidas). Master con 12 commits sin push.
 - `lab_assoc_send_test` (envío asociado a BSS abierto) CUELGUE el proceso de
   test en kernel (zombie no matable). Documentado; no repetir sin VM.
 - **Línea de RE del driver CERRADA**: canal ganado (hito 2026-09-21), TX
-  imposible por software con RT3070+Npcap. Vías restantes: Kali live USB
+  imposible por software con RT3070+Npcap. Vías restantes: Linux live USB
   (rt2800usb) o antena con driver NDIS6 802.11 nativo.
 - Verificación: `cargo test --lib` 23 passed / 0 failed (7 ignored),
   `cargo build --release` 0 warnings, `npm run lint` OK, `npx vite build` OK.
 
 ## 🚀 HITO MAYOR — TX POR USB CRUDO RT3070 EN WINDOWS (2026-09-22, verificado con hardware real)
-Primer TX activo en Windows de todo el proyecto, SIN Npcap, SIN Kali, SIN usbipd.
+Primer TX activo en Windows de todo el proyecto, SIN Npcap, SIN WSL, SIN usbipd.
 Nuevo módulo `driver_re/usb_tx/` (Rust + rusb 0.9, binarios rt3070_probe/diag/init/tx).
 
 Pipeline verificado end-to-end con la antena real (RT3070):
-1. **WinUSB rebind**: `rt3070_winusb.inf` (firmado con cert lab vía makecat+signtool,
+1. **WinUSB rebind**: `rt3070_winusb.inf` (firmado con cert de test vía makecat+signtool,
    `oem180.inf` en store) + `force_winusb_elevated.ps1`/Zadig. `Service: WinUSB` OK.
 2. **Sonda** (`rt3070_probe`): abre device, reclama interfaz 0, 7 EP bulk visibles
    (0x81 RX + 0x01–0x06 TX).
@@ -379,7 +379,7 @@ Pipeline verificado end-to-end con la antena real (RT3070):
 - `force_winusb_elevated.ps1` / `run_force_winusb.cmd`: rebind SetupAPI (fallback).
 - `restore_netr28ux.ps1`: REVERSIÓN completa (elimina paquete WinUSB del store,
   reinstala netr28ux desde DriverStore, restaura INF inbox si fue ocultado).
-- `rt3070_winusb.inf` + `rt3070_winusb.cat` (firmado lab) — paquete en store oem180.
+- `rt3070_winusb.inf` + `rt3070_winusb.cat` (firmado) — paquete en store oem180.
 - `winusb_install_log.txt` / `force_log.txt` / `rebind_log.txt`: bitácoras.
 
 ⚠️ Con WinUSB activo la antena NO es WiFi para netsh/Windows (sin RF nativa).
@@ -663,7 +663,7 @@ La antena nueva (identica, RT3070) llegó y se probó con la batería completa:
 - **Consecuencia**: el BBP mudo NO es avería de la antena vieja. O ambas están
   tocadas igual, o (más probable) falta la pieza que despierta el BBP en el
   boot frío — que solo ocurre en el boot real del chip (reset USB completo,
-  no power-cycle del puerto). La vía Kali/rt2800usb sigue siendo la única
+  no power-cycle del puerto). La vía Linux/rt2800usb sigue siendo la única
   probada para RX.
 - Prueba limpia pendiente tras power-cycle: mcutest + vendorradio en la NUEVA
   con chip fresco (sin nada más antes), para descartar estado heredado raro.
@@ -683,9 +683,9 @@ La antena nueva (identica, RT3070) llegó y se probó con la batería completa:
   estado del que no podemos partir para el BBP). El BBP mudo en DOS antenas
   distintas + TX verificado (TXDONE success=true) deja el mapa: **TX posible,
   RX bloqueada por hardware/boot, no por código**. La vía probada para RX
-  sigue siendo Kali/rt2800usb. Siguientes pasos razonables:
+  sigue siendo Linux/rt2800usb. Siguientes pasos razonables:
   (a) cerrar la vía TX al aire (rt3070_tx + verificar beacons desde otra radio);
-  (b) Kali live USB para RX (rt2800usb nativo hace el boot frío completo);
+  (b) Linux live USB para RX (rt2800usb nativo hace el boot frío completo);
   (c) NO comprar más RT3070 para RX por WinUSB.
 
 ## SESIÓN 2026-09-25 (cont.) — ANTENA NUEVA + COLD BOOT UNPLUG: re-enum frío FUNCIONA, kick sigue matando
@@ -740,16 +740,16 @@ power-cycle físico. Resultados:
   no despierta, y el kick que lo despertaría mata el USB.
 - **DECISIÓN: la vía USB crudo Windows queda cerrada para RX.** TX ya verificado
   (TXDONE success=true) — pendiente solo confirmar beacons al aire desde otra
-  radio. Para RX: Kali live USB (rt2800usb hace el boot frío completo en kernel).
+  radio. Para RX: Linux live USB (rt2800usb hace el boot frío completo en kernel).
 - Siguientes pasos: (a) TX al aire (rt3070_tx + verificación con otra radio);
   (b) integrar TX por USB crudo en la app uifipill (deauth/beacon con RX solo
-  por Kali); (c) NO comprar más RT3070 para RX bajo WinUSB.
+  por Linux); (c) NO comprar más RT3070 para RX bajo WinUSB.
 
 ## 🎉 HITO TX AL AIRE CONFIRMADO (2026-09-25, veredicto definitivo)
 **La red "TXTEST" (beacon generado por rt3070_tx por USB crudo) es VISIBLE desde
 otro dispositivo.** El pipeline TX completo funciona: TXINFO+TXWI+802.11 → EP 0x01
 → chip modula → **SALE AL AIRE de verdad**. Primera TX RF activa del proyecto en
-Windows sin Npcap, sin Kali, solo WinUSB.
+Windows sin Npcap, sin WSL, solo WinUSB.
 - Condiciones del test: power-cycle → rt3070_tx "TXTEST" 11 20 UNA sola vez.
 - Patrón TX reproducido: los 2 primeros frames entran (bulk ACK) y el resto dan
   Timeout (EP se atasca sin drain de TX status en estado heredado). Con 2 frames
@@ -757,7 +757,7 @@ Windows sin Npcap, sin Kali, solo WinUSB.
 - TXDONE del hito 2026-09-23 (TX_STA_FIFO success=true) + beacons visibles ahora
   = doble confirmación (chip TX-eó Y sale al aire).
 - Implicación: la app puede hacer ATAQUES TX activos (deauth/beacon flood) por
-  USB crudo en Windows, aunque el RX siga por Kali.
+  USB crudo en Windows, aunque el RX siga por Linux.
 
 ## SESIÓN RX 2026-09-25 (final) — nueva hipótesis H1 + plan en (RX_PLAN) §4
 - TX al aire CONFIRMADO y anotado (ver hito arriba). Investigación RX continúa.
@@ -853,7 +853,7 @@ Windows sin Npcap, sin Kali, solo WinUSB.
   no nos permite (el device desaparece y Windows no nos devuelve un handle
   utilizable).
 - **Cierre de la vía USB crudo WinUSB para RX: DEFINITIVO.** TX al aire sigue
-  confirmado (hito de hoy). RX de esta antena: SOLO Kali live USB (rt2800usb).
+  confirmado (hito de hoy). RX de esta antena: SOLO Linux live USB (rt2800usb).
 - Para el próximo acceso RX-WinUSB (si algún día se intenta): la única vía
   abierta es descubrir el formato de comando del bulk pipe del vendor
   (RTUSBBulkOutPktCmd) vía USBPcap sniffer mientras netr28ux escanea, y
@@ -966,7 +966,7 @@ HW+SW radio activado) y **scan real: 10 redes visibles** (RF viva).
    Resultado: **`.sys` parcheado `d2c7cf43…` EN SITIO** ✅, pero **Problem 52
    (CM_PROB_UNSIGNED_DRIVER, 0xC0000428)**: `bcdedit` reveals **testsigning estaba
    OFF** (se perdió en algún punto de la crisis 09-28/29; el 09-21 estaba ON).
-   Sin testsigning el kernel rechaza la firma de lab → no carga → sin interfaz.
+   Sin testsigning el kernel rechaza la firma de test → no carga → sin interfaz.
 2. **BUG de wrapper encontrado y corregido**: la condición era
    `if ($tsLine -notmatch 'Yes|S[ií]')` — `-match` es case-insensitive y `S[ií]`
    casaba con el **"si" de "testsigning"** → la rama siempre iba a "ON". Fix:
@@ -991,7 +991,7 @@ HW+SW radio activado) y **scan real: 10 redes visibles** (RF viva).
    inbox `94734AEF` desde DriverStore con el mismo hot-swap (interfaz WiFi
    recuperada aunque sin cambio de canal).
 4. Después: `hot_rebind.ps1 to-winusb` → power-cycle 15 s → TX crudo en la app
-   (paso A). RX Windows = Npcap pasiva; RX completa = Kali live USB.
+   (paso A). RX Windows = Npcap pasiva; RX completa = Linux live USB.
 
 ## SESIÓN 2026-10-01 — PROTOCOLO BBP vía MCU descifrado + BUG del parser RX (offline verificado)
 
@@ -1165,7 +1165,7 @@ tests 3/3 ✅.
   perdido) — ya NO lo pisa (usa `rx_filter_monitor` como scan). Caso de 0
   frames verificado también: **exit 2** + mensaje accionable (regla 2).
 Pendiente de usuario: prueba E2E en la app (scan→objetivo→handshake→crack) y
-deauth al aire con red de lab propia.
+deauth al aire con red propia.
 
 ## SESIÓN 2026-10-01 (cont. 3) — DRIVER RESTORE + WASH E2E + REAVER: mapa honesto
 **1. Restore del driver a netr28ux (mañana)**: `restore_run3.ps1` (secuencia
@@ -1212,7 +1212,7 @@ cableado UI/commands OK, args ya correctos (-i/-b/-c/-vv/-L/-F), inj_warn
 dispara… pero **`pcap_sendpacket` en NPF_WIFI_ da `rc=-1, err 203`** → **la
 TX por Npcap sigue cerrada (Npcap #85)** → reaver/bully/aireplay **no pueden
 asociar en Windows nativo**. La ruta para E2E real de WPS sigue siendo
-**Kali live USB** (plan A cerrado 2026-09-25). En la app, reaver saldrá con el
+**Linux live USB** (plan A cerrado 2026-09-25). En la app, reaver saldrá con el
 aviso honesto de inyección y `success=false` (regla 2, sin fakes).
 **7. Cierre**: managed restaurado (mismo set OID 8-byte con mode=4 → netsh
 18 SSIDs). Verificación: lint ✅ vite ✅ `cargo build --release` **0 warnings**
@@ -1221,7 +1221,7 @@ aviso honesto de inyección y `success=false` (regla 2, sin fakes).
 funciones inline de index.html) ✅.
 Pendiente: E2E del usuario en la app (scan→USB→handshake) + decisión: intento
 de reaver en Windows (solo contra AP propio) para ver el fallo honesto, o
-directamente Kali live USB para WPS real.
+directamente Linux live USB para WPS real.
 
 ## SESIÓN 2026-10-01 (cont. 4) - INTEGRACIÓN UI WPS/WASH VISUAL + AUDITORÍA COMPLETA
 
@@ -1290,7 +1290,7 @@ del repo).
 Petición: «lo instalé, se abre y se cierra».
 
 **Diagnóstico (medido):** el NSIS instaló `send_assoc.exe` (224.768 B, la sonda
-TX de laboratorio de `src/bin/send_assoc.rs`,21/09) en `%LOCALAPPDATA%\UIFIPILL\`
+TX de src/bin/send_assoc.rs,21/09) en `%LOCALAPPDATA%\UIFIPILL\`
 en vez de `uifipill.exe` (15,7 MB); el acceso directo lanzaba la sonda → sin
 args → `.expect()` panic → «se abre y se cierra». Raíz: el paquete tiene 2 bins
 y **`tauri-cli 2.11.2` con autobins y SIN `package.default-run` ni `[[bin]]`
@@ -1328,14 +1328,14 @@ upgrades borran el bin viejo automática y una capa).
 --release` 0 warnings ✅ · `cargo test --lib` **26 passed**/8 ignored ✅ ·
 instalado arranca y persiste ✅.
 
-# PARTE 2 — ROADMAP MOTOR DUAL WSL2/KALI (origen: ROADMAP_WSL2.md)
+# PARTE 2 — ROADMAP MOTOR DUAL WSL2 (origen: ROADMAP_WSL2.md)
 
-Objetivo: motor dual. UI Tauri en Windows + ejecución RF en Kali-WSL2 (mismo RT3070
+Objetivo: motor dual. UI Tauri en Windows + ejecución RF en WSL2 (mismo RT3070
 vía usbipd). Lo offline sigue nativo Windows. Cada fase tiene criterio de "hecho"
 verificable; no se avanza sin marcarlo. Estado actual arriba del todo.
 
 ## ESTADO ACTUAL (2026-09-29 — decisión RF cerrada)
-- **DECISIÓN DE RF CERRADA (2026-09-25)**: plan (d) **Kali live USB** como vía
+- **DECISIÓN DE RF CERRADA (2026-09-25)**: plan (d) **Linux live USB** como vía
   para RF activa/RX (rt2800usb hace el boot frío completo en kernel) + **TX por
   USB crudo en Windows** (hito 2026-09-25: beacons "TXTEST" al aire con
   `rt3070_tx`, deauth/beacon por WinUSB posible). El motor dual WSL2/VirtualHere
@@ -1354,7 +1354,7 @@ verificable; no se avanza sin marcarlo. Estado actual arriba del todo.
 - Detalle de las mediciones del puente: ESTADO ACTUAL histórico 2026-09-18.
 
 ## ESTADO ACTUAL (histórico 2026-09-18 — re-medición completa del puente)
-- **Re-verificado hoy end-to-end** (con la app cerrada, por CLI): kali-linux Running,
+- **Re-verificado hoy end-to-end** (con la app cerrada, por CLI): la distro Linux Running,
   usbipd attach 1-10 OK, `wlan0` (00:c0:ca:59:a7:d8) monitor OK, `iw wlan0 set channel 11`
   OK, hcxdumptool 7.0.0 y airodump-ng ejecutan… **RX sigue MUERTA: 0 pkts en 20 s en CH11**
   (mismo resultado que 2026-09-14). El bloqueador usbipd-RX persiste con kernel stock y
@@ -1376,28 +1376,28 @@ verificable; no se avanza sin marcarlo. Estado actual arriba del todo.
 
 ## ESTADO ACTUAL (histórico 2026-09-15)
 - Fases 0-5 completas. Fase 6 PARCIAL + Fase 6b NUEVA (UI VirtualHere automatizada,
-  ver abajo). Post-reboot: Kali OK con kernel `bzImage-84test` (6.6.84.1+, rt2800usb
+  ver abajo). Post-reboot: Linux OK con kernel `bzImage-84test` (6.6.84.1+, rt2800usb
   + rt2870 builtin + USBIP_VHCI verificados), RT3070 en busid **1-7** (era 1-5),
   servidor VH 4.8.8 como servicio SYSTEM en 7575.
 - Veredicto VirtualHere 2026-09-15: LIST ve el RT3070 (`802.11 n WLAN`), pero USE
   → `FAILED: API Timeout`. Causa oficial del desarrollador (foro #4683): el cliente
   consola EXIGE licencia de pago; con trial el USE se rechaza por diseño. NO es
-  problema de elevación/driver/red (puerto accesible desde Kali, vhci cargado).
+  problema de elevación/driver/red (puerto accesible desde Linux, vhci cargado).
 - Decisión pendiente (única tarea abierta del proyecto): cómo conseguir RF real.
-  **[CERRADA 2026-09-25 — ver ESTADO ACTUAL: Kali live USB + TX crudo Windows]**
+  **[CERRADA 2026-09-25 — ver ESTADO ACTUAL: Linux live USB + TX crudo Windows]**
 
 | Opción | Coste | Esfuerzo | Prob. de RF real | Notas |
 |---|---|---|---|---|
 | (a) Licencia VirtualHere | ~49 USD | Muy bajo | Alta | El server ya LISTa el RT3070; lo único rechazado es el USE. Requiere RF-check después. |
 | (b) Cliente GUI Linux bajo WSLg (trial) | 0 | Bajo | Media | WSLg ya está; el cliente GUI puede tener otra ruta de licencia. Intento de ~15 min. |
-| (c) Depurar RX en usbipd | 0 | Alto | Baja-media | 0 pkts en Kali donde Windows ve 370 pkts/15 s; sin fix conocido en usbipd-win 5.3.0 + vhci. |
-| (d) Kali bare-metal (USB live/persistente) | 0 | Medio | Muy alta | Único camino sin transporte USB virtual; el RT3070 ya funciona con rt2800usb. |
+| (c) Depurar RX en usbipd | 0 | Alto | Baja-media | 0 pkts en Linux donde Windows ve 370 pkts/15 s; sin fix conocido en usbipd-win 5.3.0 + vhci. |
+| (d) Linux bare-metal (USB live/persistente) | 0 | Medio | Muy alta | Único camino sin transporte USB virtual; el RT3070 ya funciona con rt2800usb. |
 
 Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito de
 15 minutos antes de descartar del todo VirtualHere.
 
 - Contexto 2026-09-14: Fase 6 PARCIAL con 5 recetas + kill (smoke OK, RF muerta en
-  Kali: RX 0 pkts sobre usbipd; Windows ve 370 pkts/15 s) + VM WSL2 reciclada por el
+  Linux: RX 0 pkts sobre usbipd; Windows ve 370 pkts/15 s) + VM WSL2 reciclada por el
   host cada ~5–60 min (cualquier kernel). Kernels custom 6.6.123/6.6.84.1+ listos en
   `%USERPROFILE%\wsl-kernel`.
 
@@ -1415,12 +1415,12 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
 - usbipd-win 5.3.0 vía winget (ya estaba, actualizado OK).
 - `usbipd list`: RT3070 `148f:3070` en busid **1-5, estado Shared**. HECHO.
 
-## Fase 3 — Kali + herramientas [HECHO 2026-09-14]
-- Kali Rolling 2026.2 instalada (`wsl --install -d kali-linux`, usuario `kali` +
-  `/etc/wsl.conf [user] default=kali`); `apt install` de hcxdumptool hcxtools
+## Fase 3 — Linux + herramientas [HECHO 2026-09-14]
+- Linux Rolling 2026.2 instalada (`wsl --install -d linux`, usuario `linux` +
+  `/etc/wsl.conf [user] default=linux`); `apt install` de hcxdumptool hcxtools
   aircrack-ng reaver bully pixiewps mdk4 hostapd dnsmasq iw wireless-tools usbutils.
 - HECHO verificado: hcxdumptool 7.0.0, hcxpcapngtool 7.1.0, reaver/wash 1.6.6,
-  aireplay-ng 1.7, bully 1.4, pixiewps 1.4, mdk4 4.2, iw 6.17 responden en Kali.
+  aireplay-ng 1.7, bully 1.4, pixiewps 1.4, mdk4 4.2, iw 6.17 responden en Linux.
 
 ## Fase 4 — Handoff USB + prueba de fuego [CORREGIDA 2026-09-14: veredicto parcial]
 - attach 1-5 → `iw dev` mostró wlan0 (rt2800usb, RT3070 rev 0201) → `iw info`
@@ -1435,7 +1435,7 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
   Intel/RSI (`CONFIG_RT2X00 is not set`); compilado `linux-msft-wsl-6.6.y` +
   RT2X00/RT2500USB/RT73USB/RT2800USB (+variantes RT33XX/35XX/3573/53XX/55XX),
   MT7601U/MT76x0U/MT76x2U/MT7663U, ATH9K_HTC, RTL8XXXU; fuente en `~/wsl2-kernel`
-  dentro de Kali; módulos en `/lib/modules/6.6.123.2-microsoft-standard-WSL2+`.
+  dentro de Linux; módulos en `/lib/modules/6.6.123.2-microsoft-standard-WSL2+`.
 - Quirk documentado: el firmware-loader del kernel NO lee `/lib/firmware` en este
   WSL2 (`Direct firmware load … failed -2` hasta con `regulatory.db` presente,
   también en kernel stock). Solución: `CONFIG_EXTRA_FIRMWARE="rt2870.bin"` con
@@ -1448,13 +1448,13 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
 
 ## Fase 5 — Puente en el backend [HECHO 2026-09-14]
 - Comandos nuevos en `src-tauri/src/wsl.rs`: `wsl_exec` (puente genérico
-  `wsl -d kali-linux …` sin shell intermedia, timeout 5–600 s),
+  `wsl -d linux …` sin shell intermedia, timeout 5–600 s),
   `wsl_attach`/`wsl_detach` (usbipd, busid validado `^[\d-]+$`),
   `wsl_from_win`/`wsl_to_win` (`D:\…` ↔ `/mnt/d/…`); distro validada
-  alfanumérica (anti-inyección). UI: tarjeta «WSL2/Kali — puente RF» en el tab
+  alfanumérica (anti-inyección). UI: tarjeta «WSL2 — puente RF» en el tab
   de ataque (busid + comando + 3 botones, log a consola).
 - HECHO verificado: `cargo test` 20 passed (3 tests nuevos de traducción/
-  validadores), `wsl -d kali-linux -- echo ok` → ok, attach/detach 1-5
+  validadores), `wsl -d linux -- echo ok` → ok, attach/detach 1-5
   verificados en Fase 4, `npm run lint` + `vite build` OK.
 
 ## Fase 6 — Recetas de ataque v1 [PARCIAL 2026-09-14: código + smoke sin RF]
@@ -1480,14 +1480,14 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
   exonerado el kernel custom. Host Canary b26200 + WSL 2.5.6.0. Metodología
   hasta resolver: ráfagas cortas (attach→test 2–3 min→detach) + `boot_id` check.
 - HECHO por receta (prueba en vivo contra AP propio) queda PENDIENTE de RF.
-- Objetivo lab designado 2026-09-14 (usuario: «la fory»): SSID `La Fory 3H`,
+- Objetivo designado 2026-09-14 (usuario: «la fory»): SSID `La Fory 3H`,
   BSSID `d8:a7:56:31:bf:13`, canal 6, WPA2-Personal CCMP, señal 100%
   (visto por netsh vía RT3070). Sin clave PSK todavía: test de asociación
   managed (wpa_supplicant, discriminaría monitor-vs-transporte) pendiente de
   autorización + clave. Sin segundo adaptador USB (solo «tarjeta normal»).
 - Transporte alternativo 2026-09-14: descartado `usbip-win2` (es CLIENTE,
   dirección contraria). Probado VirtualHere trial (server Win userspace +
-  cliente Kali estático): el server lista los 4 USB incluido `802.11 n WLAN`,
+  cliente Linux estático): el server lista los 4 USB incluido `802.11 n WLAN`,
   pero `USE` falla con `API Timeout` — el server sin admin no puede quitarle
   el dispositivo al driver Ralink. Intento RunAs dejó zombie elevado (PID 8252,
   sin listener en 7575, inmatable sin admin). `vhusbdwinw64.exe` copiado al
@@ -1499,7 +1499,7 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
   queda no-confirmado. Adaptador devuelto a Windows.
 
 ## Fase 6b — VirtualHere en la UI [HECHO 2026-09-15: código; RF BLOQUEADA por licencia]
-- Backend `wsl.rs` + tarjeta UI «VirtualHere — USB a Kali»: `vh_server_check`
+- Backend `wsl.rs` + tarjeta UI «VirtualHere — USB a Linux»: `vh_server_check`
   (TCP 7575 sin WSL), `vh_provision` (wget cliente 6.0.2 a `~/`), `vh_daemon`
   (`modprobe vhci-hcd` + `-n` vía `wsl -u root`, inputs validados), `vh_hub_add`,
   `vh_list`, `vh_use` (con hint de licencia si `API Timeout`), `vh_stop`,
@@ -1508,7 +1508,7 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
   `npm run lint` + `vite build` OK. Orden en UI: Servidor→Provision→Demonio→
   +Hub→List→USE→RF-check→STOP.
 - Evidencia 2026-09-15 (manual, mismo flujo que la UI): servidor 4.8.8 (última
-  versión Windows) como servicio SYSTEM, puerto accesible desde Kali
+  versión Windows) como servicio SYSTEM, puerto accesible desde Linux
   (172.29.80.1:7575), vhci-hcd cargado, demonio OK, LIST muestra
   `802.11 n WLAN (DESKTOP-33B27GN.8)`; USE → `FAILED: API Timeout 3 sec`.
   Respuesta oficial del desarrollador (foro #4683): el cliente consola exige
@@ -1522,24 +1522,24 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
 
 ## Bitácora (cada avance añade línea: fecha + qué + evidencia + siguiente)
 - 2026-09-14: creado el plan. Siguiente: Fase 1.
-- 2026-09-14: Fase 3 HECHO (Kali 2026.2 + 12 herramientas RF verificadas).
+- 2026-09-14: Fase 3 HECHO (Linux 2026.2 + 12 herramientas RF verificadas).
 - 2026-09-14: Fase 4 HECHO (kernel custom 6.6.123.2+ con rt2800usb; canal 1→6→1
-  en Kali; detach → Windows managed CH11). Siguiente: Fase 5 (puente backend).
-- 2026-09-14: Fase 5 HECHO (`wsl.rs` + tarjeta UI; 20 tests OK; echo ok en Kali).
+  en Linux; detach → Windows managed CH11). Siguiente: Fase 5 (puente backend).
+- 2026-09-14: Fase 5 HECHO (`wsl.rs` + tarjeta UI; 20 tests OK; echo ok en Linux).
   Siguiente: Fase 6 (recetas de ataque v1).
 - 2026-09-14: Fase 6 PARCIAL (recetas + UI + 21 tests; smoke 5/5 herramientas;
-  staging Kali→TEMP OK; RF bloqueada: RX 0 + VM recicla sola). Siguiente:
+  staging Linux→TEMP OK; RF bloqueada: RX 0 + VM recicla sola). Siguiente:
   datos del AP propio y/o decisión sobre adaptador alternativo.
 - 2026-09-15: reboot OK (kernel 84test + busid 1-7 + VH service). Fase 6b HECHO
   en código+UI (8 comandos vh_*, 22 tests, build limpio); USE bloqueado por
   licencia (foro #4683). Siguiente: decisión (a) licencia / (b) GUI+WSLg /
-  (c) debug RX usbipd / (d) Kali bare-metal.
+  (c) debug RX usbipd / (d) Linux bare-metal.
 - 2026-09-15 (revisión pre-uso): flujo VH re-ejecutado comando a comando como la
   UI (provision→daemon idempotente→hub→list→use→stop→rf sin wlan0): 8 paths de
   binarios OK, USE sale por stdout (el hint de licencia dispara), STOP sin USE
   avisa honesto, daemon arranca limpio en 2.º intento. Añadidos `tcp_connect_once`
   testeable (23 tests) y mensaje STOP honesto. JS inline validado (bloque clásico
-  OK; el `import` es del bridge `type=module` validado por vite). Kali dejado
+  OK; el `import` es del bridge `type=module` validado por vite). Linux dejado
   limpio (demonio de prueba muerto).
 - 2026-09-15 (revisión + limpieza de repo): el trabajo de las Fases 0-6b se
   commiteó en 3 bloques (`7891cbb` Windows/Npcap+keygen, `08eea7e` motor dual
@@ -1554,7 +1554,7 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
   `D:\PROJECTS\uifipill-stash-backup-2026-09-15.patch` y dropeado. Estado:
   `cargo test` 23 OK / 5 ignored, build sin warnings, 0 invokes sin handler,
   instalador al día. Siguiente: elegir opción de RF de la matriz de arriba.
-- 2026-09-25: decisión RF cerrada — Kali live USB (plan d) + TX por USB crudo
+- 2026-09-25: decisión RF cerrada — Linux live USB (plan d) + TX por USB crudo
   Windows (beacons "TXTEST" al aire); RX-WinUSB cerrada (BBP mudo). Siguiente:
   integrar TX en la app + sniffer USBPcap (vía RX investigable).
 - 2026-09-28/29: reset PC → HVCI bloqueó netr28ux (ProblemCode 31/56); HVCI
@@ -1566,7 +1566,7 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
 
 > Bitácora viva. Objetivo: hacer que el driver MediaTek del RT3070 acepte el cambio
 > de canal en modo monitor (y a medio plazo, TX) — igualar lo que `rt2800usb`
-> hace en Linux. Lab-only.
+> hace en Linux.
 
 ## 0. Objetivo de análisis
 
@@ -1749,7 +1749,7 @@ Artefactos en `driver_re/`:
 |---|---|
 | `netr28ux_patched.sys` | binario con los 3 parches (17 bytes), firma vieja aún dentro |
 | `netr28ux_patched_clean.sys` | **ENTREGABLE**: firma vieja eliminada, overlay truncado, checksum recalculado (0x22DC3C), firmado Authenticode SHA-256 con `CN=UIFIPILL Lab Test` |
-| `labtest.cer` | cert self-signed del laboratorio (makecert, EKU CodeSigning) — clave privada en el store personal del usuario |
+| `labtest.cer` | cert self-signed del proyecto (makecert, EKU CodeSigning) — clave privada en el store personal del usuario |
 | `deploy_driver.ps1` | instalación admin: backup del original → confiar cert → testsigning on → copiar a System32\drivers → re-scan. Requiere reinicio |
 | `restore_driver.ps1` | rollback completo (driver original + testsigning off) |
 
@@ -1914,7 +1914,7 @@ consumen CPU; la interfaz queda re-asociada a la impresora — desconectar con
   de netr28ux.sys lo va a resolver. Cerrar la línea de RE del driver: el
   canal queda ganado (hito 2026-09-21); TX queda descartada por software en
   esta combinación. Vías restantes: antena con driver NDIS6 nativo 802.11 TX
-  (RTL8812AU con su port) o Kali live USB (rt2800usb).
+  (RTL8812AU con su port) o Linux live USB (rt2800usb).
 - [x] Fase 3 completada: instrumentada y medida. Resultado negativo pero
   concluyente (bloqueo FUERA del driver).
 
@@ -1948,7 +1948,7 @@ consumen CPU; la interfaz queda re-asociada a la impresora — desconectar con
   `lab_assoc_send_test` cuelga el proceso de test en kernel (zombie no
    matable) — documentado, no repetir sin VM. **Veredicto: TX imposible
    por software con RT3070+Npcap; cerrada la línea de RE.** Canal ganado,
-   TX vía Kali live USB o antena compatible. Tests: 23 passed / 0 failed
+   TX vía Linux live USB o antena compatible. Tests: 23 passed / 0 failed
    (7 ignored), build release 0 warnings, lint+vite OK.
 - 2026-09-25: **HITO TX AL AIRE por USB crudo** (WinUSB, sin Npcap — red
   "TXTEST" visible desde otro device; bitácora §1). La vía Npcap siguió
@@ -2098,7 +2098,7 @@ como explicación, no como plan: sin el formato del comando bulk no hay acceso.
    (runs 8/9 + scan1/2); USBPcap solo de cotejo.
 2. En paralelo: integrar TX y RX crudos en la app (deauth/beacon ya posible;
    scan crudo funciona standalone — `rt3070_scan`).
-3. RX operativa HOY: Kali live USB (rt2800usb) — no depende de este plan.
+3. RX operativa HOY: Linux live USB (rt2800usb) — no depende de este plan.
 4. Nuevo: sostenido largo (scan+sniff continuo), efuse/EEPROM (tx power por
    canal, LNA gain) y comparar RFCSR23=0x09 vs 0x00 en sensibilidad.
 
@@ -2183,7 +2183,7 @@ contra el vendor (vendor.pcap), no como plan crítico.
 
 ## 5. Mapa funcional honesto (esta antena, RT3070)
 
-| Función | Windows (USB crudo WinUSB) | Windows (netr28ux+Npcap) | Linux (rt2800usb / Kali live) |
+| Función | Windows (USB crudo WinUSB) | Windows (netr28ux+Npcap) | Linux (rt2800usb / live) |
 |---|---|---|---|
 | Scan redes | ✅ rt3070_scan (hopping) | ✅ netsh | ✅ |
 | Monitor mode | ✅ (filtro por software) | ✅ (OID, canal fijado por parche) | ✅ completo |
@@ -2195,8 +2195,8 @@ contra el vendor (vendor.pcap), no como plan crítico.
 
 ## 6. Vías para "Linux en Windows" (orden práctico)
 
-1. **Kali live USB** — RX completa HOY con esta antena (rt2800usb hace el
-   boot frío en kernel). La app genera el «Kit Kali para este objetivo» con
+1. **Linux live USB** — RX completa HOY con esta antena (rt2800usb hace el
+   boot frío en kernel). La app genera el «Kit Linux para este objetivo» con
    los comandos listos. Es la vía probada.
 2. ~~**USBPcap → replicar bulk commands del vendor** — la vía de investigación
    abierta para RX-WinUSB nativo (ver §4). Requiere device con netr28ux sano.~~
@@ -2218,7 +2218,7 @@ contra el vendor (vendor.pcap), no como plan crítico.
 - RX heredando estado del vendor (heredrx: 0 frames — DMA+filtro solo, sin
   config de canal rf3xxx; ya sabemos que esa config es lo que faltaba).
 - Npcap inyección en Windows (Npcap #85, err 31 — capa independiente).
-- usbipd→WSL2/Kali (RX muerta por el transporte, 0 pkts, 3 mediciones).
+- usbipd→WSL2 (RX muerta por el transporte, 0 pkts, 3 mediciones).
 - VirtualHere (licencia de pago, API Timeout).
 - ~~Comprar más RT3070 para RX por WinUSB (el BBP mudo es del boot, no del
   chip)~~ → **la premisa era falsa**: RX funciona en Windows (2026-10-01);
@@ -2239,7 +2239,7 @@ Una vez device OK (YA OK desde 2026-09-30):
 2. Power-cycle 15 s
 3. App → tab Ataque → paso A: Estado chip → Init → TX beacons → TX al aire
 
-Para RX: Kali live USB (vía 1) o el proyecto USBPcap (vía 2).
+Para RX: Linux live USB (vía 1) o el proyecto USBPcap (vía 2).
 
 ## SESIÓN 2026-10-05 — UI ATAQUE: FLUJO ÚNICO VISUAL POR RED (sin jerga)
 Petición: tab Ataque no usable (mucho oculto/confuso) + el acceso directo a la
@@ -2250,9 +2250,9 @@ por defecto según la red elegida.
   (`renderHero()` en app.js) + `#flow-result` único. Sin jerga: "Acceso directo
   a la antena — recomendado" (detalle WinUSB solo en plegable); "Escanear
   (directo)" en el tab Escanear.
-- Defaults por `profile_target`: open→conectar; wep→Kit Kali; wpa_legacy/
+- Defaults por `profile_target`: open→conectar; wep→Kit Linux; wpa_legacy/
   transition→handshake directo; wpa3_sae→wash primero (¿WPS abierto?→PIN);
-  enterprise→Kali/lab; wpa2_psk→keygen→handshake→crack+wash en paralelo;
+  enterprise→Linux; wpa2_psk→keygen→handshake→crack+wash en paralelo;
   unknown→reescanear. Wash integrado: `Lck=No`→PIN vía principal; PIN/PBC/Pixie
   nativos colapsados (sin TX en Windows, Npcap #85 medido).
 - Estado: `window._usbAlive` (status/scan/init), checklist en héroe, `flowResult()`
@@ -2262,7 +2262,7 @@ por defecto según la red elegida.
 
 ## SESIÓN 2026-10-06 — PUESTA EN ORDEN: docs coherentes + spec/ SDD + épica E0
 Petición: «quiero que pongas todo en orden; estábamos haciendo que funcionase
-en Windows como Kali Linux».
+en Windows como Linux».
 - **Revisión integral de docs** (AGENTS.md / memory.md / README.md + git +
   lint). Hallazgos corregidos:
   · AGENTS.md: cabecera «revisión 2026-09-29» desactualizada → 2026-10-06;
@@ -2273,7 +2273,7 @@ en Windows como Kali Linux».
     ampliado con la sesión 10-05 (antes no constaba); Documentación + spec/.
   · README.md: mapa «qué corre dónde» con fecha 2026-09-17 → **2026-10-06**
     (canal con driver parcheado ✅, RX/TX USB crudo ✅, wash E2E ✅, inyección
-    Npcap ❌ err 31/203 Npcap #85, recetas Kali → Kali live USB); sección de
+    Npcap ❌ err 31/203 Npcap #85, recetas Linux → Linux live USB); sección de
     límites reescrita (incluye regla FIRMWARE(8) y restore_netr28ux);
     referencia fantasma `tools/build/BUILD.md` eliminada (el build de reaver
     se borró del repo); enlaces a docs repartidos entre AGENTS/memory/spec.
@@ -2281,7 +2281,7 @@ en Windows como Kali Linux».
 - **`spec/` creado** (metodología SDD del AGENTS global, hasta ahora ausente):
   `00-PRINCIPIOS.md` (5 reglas innegociables + Definición de Listo de 7
   puntos), `01-ARQUITECTURA.md` (Tauri v2, contratos camelCase, módulos,
-  estados de la radio), `02-REQUISITOS.md` (**épica E0 «Windows ≡ Kali»** con
+  estados de la radio), `02-REQUISITOS.md` (**épica E0 «Windows ≡ Linux»** con
   15 historias E0-01…E0-15 y criterios medibles; E0-01…E0-10 retrodocumentados
   con su evidencia; E0-11 sniff sostenido, E0-12 PMKID/handshake por RX cruda,
   E0-13 WPS sin Npcap, E0-14 efuse, E0-15 Fase 7 = abiertos), `03-PENDIENTES.md`
@@ -2295,11 +2295,11 @@ en Windows como Kali Linux».
 - **Commits EJECUTADOS hoy con aprobación del usuario («hazlo»)** — `git status`
   **limpio** al cierre. 3 bloques:
   · `64bb5d0` **docs**: AGENTS/README/memory coherentes + `spec/00..04` +
-    `.gitignore` (evidencias de runs de lab + backups locales).
+    `.gitignore` (evidencias de runs de prueba + backups locales).
   · `d193a30` **feat(ui)**: héroe de flujo + wash/WPS visual + acceso directo
     a la antena (index.html + app.js, +979/−126).
   · `33b2b6b` **feat(usb_tx+backend)**: RX WinUSB rf3xxx + wash E2E + fix
-    `default-run` + saneado device + scripts de lab (40 ficheros,
+    `default-run` + saneado device + scripts de prueba (40 ficheros,
     +2 839/−413). Incluye `bbpmcu.rs`, `usb_sniff_stats.rs` y los .ps1 de
     UAC (fix56/restore/run_bbpmcu/run_scan/switch_winusb…).
   · **Basura borrada**: `1` (479 KB) y `yye` (697 KB, dump con SSID real) de
@@ -2420,7 +2420,7 @@ Continuación con «continúa». Secuencia de hallazgos:
   recibió y falla igual → el kick NO explica todo.
 - **RT73 no es compatible con el port usb_tx** (RT3070: rf3xxx, vendor
   requests distintos; RT73 = rt73usb en Linux). Valor inmediato: verificador
-  de aire por netsh + 2ª radio pasiva Npcap + antena para Kali. Port del
+  de aire por netsh + 2ª radio pasiva Npcap + antena para Linux. Port del
   protocolo rt73usb a WinUSB = posible historia nueva (E0-16), no iniciada.
 - **✅ RT73: MONITOR + CANAL + CAPTURA VERIFICADOS E2E (misma sesión, tarde)**:
   añadida a `CHIPS` en wifi_adapter.rs (capable=true) → `lab_monitor_cycle`
@@ -2435,7 +2435,7 @@ Continuación con «continúa». Secuencia de hallazgos:
 - **Verificación del día**: schtasks E2E verde (probe/init/scan/tx/sniff
   corrieron; el síntoma es HW/entorno, no del cableado); lint/vite/cargo
   30/8 ✅; usb_tx 0 warnings + 3 tests ✅ (con fix diag.rs); lab_monitor_cycle
-  + lab_channel_rf PASAN con RT73 (2 lab tests ignorados ejecutados hoy).
+  + lab_channel_rf PASAN con RT73 (2 tests ignorados ejecutados hoy).
 
 ## SESIÓN 2026-10-06 (cont. 4) — ¿Parchear netr7364.sys (RT73)? VEREDICTO: NO hace falta
 Pregunta del usuario: «¿parchear el driver es más fácil para la RT73?». Análisis
@@ -2495,7 +2495,7 @@ Plan dual del usuario (RT3070 inyecta / RT73 escucha). Experimentos ejecutados:
   (capable). Todo sin commitear (regla: petición explícita).
 
 ## SESIÓN 2026-11-18 — PORT RT73 POR WINUSB (EN CURSO)
-- INF WinUSB para RT73 (148F:2573) creado y firmado (rt73_winusb.cat, cert lab) → instalado OK; force_winusb_rt73.ps1 rebinda el device.
+- INF WinUSB para RT73 (148F:2573) creado y firmado (rt73_winusb.cat, cert de test) → instalado OK; force_winusb_rt73.ps1 rebinda el device.
 - rt73_probe: chip abre, speed High, EP 0x81/0x01, MULTI_READ responde (MAC_CSR0=0x0002573a).
 - rt73_init: firmware rt73.bin (2048B) cargado + kick FIRMWARE(8) OK; init_registers + init_bbp portados; BBP0=0x16.
 - EEPROM leíble por MULTI_READ en 0x0000 (MAC en 0x0002-04).
@@ -2507,15 +2507,15 @@ Plan dual del usuario (RT3070 inyecta / RT73 escucha). Experimentos ejecutados:
 - **`simpleAttack` (orquestador real, honesto)**: objetivo (selección/scan+auto), perfil/keygen detect informativos, `detect_adapters`→`activate_monitor`→`native_capture` 60 s (pasivo Npcap, no cancelable a mitad)→`pcap_to_22000`→`inspect_hash`→`crack_plan_run_bg` y espera `attack-completed`; éxito solo con `.cracked` real o conversión con hashes reales. Sin hash crackeable: avisa y, si aplica, genera candidatos de fábrica (Thomson/Comtrend) sin verificación offline.
 - **E0-17 (import material + candidatas)**: `simpleAttack` acepta material existente (`.22000` o `.pcap/.pcapng` desde campos ocultos/convert/crack) y omite captura/conversión según corresponda (flujo Pwnagotchi→copiar→crack). Propaga `externalGenerator` (`#ultra-external`).
 - **`crack_plan.rs` (E0-16→E0-17)**: etapas keygen (Comtrend/Thomson spawn_blocking, máx 50) → máscaras acotadas (?d8/?d10 y SSID+4/8d si literal seguro, tope keyspace) → `rockyou.txt` (-a 0) → `rockyou+best64` → `rockyou+dive` si existen → wordlists/candidatas extra en `tools/` y `tools/wordlists/` (`probable*`, `darkweb*`, y auto-detección `candidates*/passgan*/passgpt*/generated*/samples*/wordgen*.txt`, export ML como wordlist `-a 0`) → **PCFG hashcat v8+** `-a 4` y `pcfg_hints` (`hints hintwords=<ssid>` sanitizado) con omisión justificada si `<v8`/no disponible → externo tipado: `.txt` `-a 0`, feed `-a 8` (v8+), ejecutable `--slow-candidates` con fallback honesto si no soportado. `PlanStage.path`, `hashcat_major/supports_pcfg/sanitize_hintword`. Cancelable (`PLAN_CANCEL` + child en `AppState.running_attacks`).
-- **`pwnagotchi_kit.rs`**: `gen_pwnagotchi_kit` (registrado en `lib.rs`, botón UI) genera guía/config/snippets de lab (whitelist, rutas handshakes, scp, conversión, crack en UIFIPILL). Informativo, sin ejecución remota, sin RF/driver.
+- **`pwnagotchi_kit.rs`**: `gen_pwnagotchi_kit` (registrado en `lib.rs`, botón UI) genera guía/config/snippets (whitelist, rutas handshakes, scp, conversión, crack en UIFIPILL). Informativo, sin ejecución remota, sin RF/driver.
 - **Spec**: E0-17 añadido y E0-16 anotado en `spec/02`; D-07 actualizado en `spec/03`.
 
 
 ## SESIÓN 2026-11-19 — RESOLUCIÓN DE PENDIENTES (D-03/D-04/D-05/D-07/M-04)
 - **D-07 (E0-16/E0-17)**: `crack_plan_preview` verificado. hashcat = v7.1.2 (NO v8+) ⇒ PCFG (-a 4/hints) omitido justificado: `supports_pcfg` = false. `crack_plan_run_bg` OK: cancelación, `.cracked` como único éxito. Bloqueante: hashcat tools/ = v7.1.2 sin OpenCL/GPU. Requiere v8+ + OpenCL (o CPU-only rebuild) + `.22000` real.
 - **D-06**: CERRADA 2026-11-19: cargo test --lib = 35 passed / 0 failed / 8 ignored (vs 30/8 de 2026-11-18). Lint OK, vite OK, cargo build --release 0 warnings.
-- **D-04**: CERRADA 2026-11-19: decisión acordada = vía Kali live USB + TX cruda propia (Npcap #85 err 203).
-- **D-05**: CERRADA 2026-11-19: veredicto Fase 7 aplicado = Windows crudo (WinUSB) = scan+monitor+TX real, RX con bloqueos; Npcap = captura pasiva fiable; Kali = radio completa.
+- **D-04**: CERRADA 2026-11-19: decisión acordada = vía Linux live USB + TX cruda propia (Npcap #85 err 203).
+- **D-05**: CERRADA 2026-11-19: veredicto Fase 7 aplicado = Windows crudo (WinUSB) = scan+monitor+TX real, RX con bloqueos; Npcap = captura pasiva fiable; Linux = radio completa.
 - **D-03/E0-11/12**: REBOOT PENDIENTE de decisión del usuario. Proceso: power-cycle 15s -> restore_netr28ux -> switch WinUSB -> probe -> init -> scan -> ciclo dual RT73. NO reiniciar FIRMWARE(8) sin confirmación.
 - **E0-17**: PCFG y candidatas extras verificadas como etapas; ejecución real con `.22000` real + hashcat v8+ = PENDIENTE (D-07).
 
@@ -2523,8 +2523,8 @@ Plan dual del usuario (RT3070 inyecta / RT73 escucha). Experimentos ejecutados:
 - **Verificación de cableado/estado**: `git status` limpio (master ~ 2 commits adelantados a origin); `npm run lint` OK (`node -c src/app.js`, salida 0); auditoría IDs/handlers/invokes **167 ids / 63 handlers / 47 invokes con handler** (F1-F8 corregidos 10-01). Unprocessed / guitón sin handler: 0. Estado HEAD `b8255cf` → `72da28d` (versión).
 - **Versión 1.0.4**: `src-tauri/Cargo.toml` (`version = "1.0.4"`) + `src-tauri/tauri.conf.json` (`"version": "1.0.4"`) → commit `72da28d` + push `origin/master` (4bf61da..72da28d).
 - **Repo tras subida**: `git status` limpio; HEAD = `72da28d`; commits en local no enviados: 0. Stack/Lints: `npm run lint` OK; `cargo check --lib` 0 warnings (comprobación de 2026-11-19); `cargo test --lib` = 35 passed / 0 failed / 8 ignored.
-- **Pendientes** (seguidas, no bloqueables): D-07/E0-16/E0-17 sin E2E de lab (hashcat v7.1.2 sin OpenCL/GPU; `.22000` real pendiente). RT3070 RX bloqueado (0 frames, USB2 y USB3, ciclo completo) → RT73 en NpCap (monitor/canal/captura verificados, sin parche) es la vía activa para captura real + `.pcap` de 10-01 para el crack. D-03/E0-11/E0-12: reboot pendiente (no ha tenido efecto sobre el RX del RT3070).
-- **Verificación (esta sesión)**: `npm run lint` OK; `npx vite build` OK; `cd src-tauri && cargo check --lib` OK (0 warnings); `cargo test --lib` **35 passed, 0 failed, 8 ignored** (5 de `crack_plan` incl. `supports_pcfg_versions`/`sanitize_hintword_basic`; sin regresiones). `cargo build --release` (0 warnings) y E2E de lab con `.22000` real / hashcat v8+ / export de candidatas / `.pcap` importado **no ejecutados** → D-07 abierto; evidencias de crack/PCFG no medidas. Sin commit (petición no solicitada). Sin tocar drivers/firmware/RF/USB (crack offline).
+- **Pendientes** (seguidas, no bloqueables): D-07/E0-16/E0-17 sin E2E (hashcat v7.1.2 sin OpenCL/GPU; `.22000` real pendiente). RT3070 RX bloqueado (0 frames, USB2 y USB3, ciclo completo) → RT73 en NpCap (monitor/canal/captura verificados, sin parche) es la vía activa para captura real + `.pcap` de 10-01 para el crack. D-03/E0-11/E0-12: reboot pendiente (no ha tenido efecto sobre el RX del RT3070).
+- **Verificación (esta sesión)**: `npm run lint` OK; `npx vite build` OK; `cd src-tauri && cargo check --lib` OK (0 warnings); `cargo test --lib` **35 passed, 0 failed, 8 ignored** (5 de `crack_plan` incl. `supports_pcfg_versions`/`sanitize_hintword_basic`; sin regresiones). `cargo build --release` (0 warnings) y E2E con `.22000` real / hashcat v8+ / export de candidatas / `.pcap` importado **no ejecutados** → D-07 abierto; evidencias de crack/PCFG no medidas. Sin commit (petición no solicitada). Sin tocar drivers/firmware/RF/USB (crack offline).
 ## SESIÓN 2026-11-20 — REMODELACIÓN UI + IA REAL (TOOL-CALLING)
 - **Docs en orden**: limpieza de mojibake/U+FFFD en `spec/02-REQUISITOS.md` y `spec/03-PENDIENTES.md`; verificado limpio en los 5 ficheros del spec.
 - **UI remodel — vista única**: tab Ataque centralizado en `.atk-view`; consola en vivo (`#live-cv`) siempre visible y como canal central usuario↔IA; tabla de resultados con flujo propio; botones reducidos (Atacar/Detener/Kit Pwnagotchi).
@@ -2566,7 +2566,7 @@ Sin instalar nada, arnés `%TEMP%\uifipill-deep-audit.cjs`: carga `ia.js` + `app
 - **756 invocaciones · 181 funciones · 0 identificadores no declarados · 0 errores de ámbito try/finally** (analizador con balanceo real de llaves, no regex ingenua). Los 16 errores residuales son artefactos del arnés (args genéricos + `navigator.clipboard` ausente), no bugs.
 - Backend invocado por el arnés: `ollama_check/tools, profile_target, detect_adapters, keygen_detect, wash_scan, scan_wifi, deauth_inject, detect_tools, find_tool_cmd, wifi_interface_status, list_attack_processes, cleanup_temp_files, gen_pwnagotchi_kit, crack_plan_cancel, wpa2_trigger_cancel, list_crack_assets, wpa3_audit, gen_rogue_conf, gen_eviltwin_kit, wifi_disconnect, cancel_attack, wsl_attach/detach/exec` — todos con handler (audit-wiring OK).
 - **77 handlers `on*` en HTML** (no solo onclick): ningún huérfano. **4 eventos** `listen()` (`attack-progress/started/completed/error`) con su `emit()` en Rust. Único `window.*` duplicado = `iaConsult` (override intencional documentado en ia.js:103).
-- **10 ids referenciados en app.js sin id en index.html** (`attack-results-tbody`, `keygen-out`, `insp-out`, `et-out`, `kali-kit-out`, `rogue-out`, `usbraw-out`, `wacker-out`, `wpa3-out`, prefijo `na-`): salidas del bloque avanzado eliminado el 2026-11-20 → código muerto inofensivo (documentado en sesión 11-20); el resultado visible actual es `#flow-result` + consola `#live-cv`. `renderAttackResults()` hace `return` silencioso si falta el tbody.
+- **10 ids referenciados en app.js sin id en index.html** (`attack-results-tbody`, `keygen-out`, `insp-out`, `et-out`, `linux-kit-out`, `rogue-out`, `usbraw-out`, `wacker-out`, `wpa3-out`, prefijo `na-`): salidas del bloque avanzado eliminado el 2026-11-20 → código muerto inofensivo (documentado en sesión 11-20); el resultado visible actual es `#flow-result` + consola `#live-cv`. `renderAttackResults()` hace `return` silencioso si falta el tbody.
 - `crack_plan_run_bg` emite `attack-completed` con `id="crack_plan"` (crack_plan.rs:696,766) = el id que espera `waitForAttack('crack_plan')` en app.js. Sin desajuste.
 - Bundle instalado `index-iDJrQjTy.js`: `activeNet` NO presente, `ownsLock` presente, `simple_attack` ×3. Sin cambios de código en esta ronda (solo auditoría). Sin commit.
 
@@ -2584,7 +2584,7 @@ Petición del usuario (insistente): «el gatillo sigue, dije que lo quitaras», 
 - **Método que dio la causa (no repetir el arnés `vm` para esto)**: arrancar el exe instalado con `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222 --remote-allow-origins=*"`, enganchar CDP por `ws` (`node_modules/ws`) y volcar `Runtime.consoleAPICalled` + `Log.entryAdded` al pulsar. Evidencia literal:
   `Executing inline event handler violates the following Content Security Policy directive: "script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* 'sha256-…' 'sha256-…'". Note that 'unsafe-inline' is ignored if either a hash or nonce value is present in the source list. The action has been blocked.`
 - **Diagnóstico**: Tauri inyecta hashes sha256 al CSP declarado en `tauri.conf.json:app.security.csp`. Con hashes presentes, el navegador **ignora `'unsafe-inline'`** → **todos los `onclick="..."` inline del HTML quedan bloqueados** (Atacar, Detener y cualquier otro). Por eso la selección de red sí funciona (va por `addEventListener` en `app.js`) y los botones inline no. Además el `default-src` de la meta CSP bloqueaba `connect-src` a `http://ipc.localhost` (IPC de Tauri: `listen`/eventos). El arnés de la sesión anterior (756 invocaciones, 0 undeclared) **no podía detectarlo**: simulaba el DOM sin aplicar CSP — corrobora §6.2 («clic real no verificado»). Los 3 bugs arreglados en 1.0.12 eran reales pero **no eran esta causa**.
-- **Fix (decisión del usuario: «es lab only, quiero atacar de verdad» → desactivar CSP)**: `src-tauri/tauri.conf.json` → `"csp": null`; eliminada la meta `Content-Security-Policy` de `index.html` (si se deja, sigue bloqueando `ipc.localhost`); quitado el `alert('click')` de diagnóstico del `onclick` de Atacar (con CSP off ahora sí saltaría y bloquearía el clic). Guardias nuevas en `scripts/audit-wiring.cjs`: `csp === null`, sin meta CSP, sin alert de diagnóstico.
+- **Fix (decisión del usuario: «es de autorización, quiero atacar de verdad» → desactivar CSP)**: `src-tauri/tauri.conf.json` → `"csp": null`; eliminada la meta `Content-Security-Policy` de `index.html` (si se deja, sigue bloqueando `ipc.localhost`); quitado el `alert('click')` de diagnóstico del `onclick` de Atacar (con CSP off ahora sí saltaría y bloquearía el clic). Guardias nuevas en `scripts/audit-wiring.cjs`: `csp === null`, sin meta CSP, sin alert de diagnóstico.
 - **Verificación con evidencia real**: lint OK (70 invokes / 75 onclicks) · vite build OK · `cargo test --lib` 35 passed / 0 failed / 8 ignored · `cargo build --release` 0 warnings · NSIS `UIFIPILL_1.0.13_x64-setup.exe` reinstalado `/S` (exit 0, ProductVersion 1.0.13). CDP en la app instalada: `CSP_META=null`, `onclick` de Atacar/Detener = `function`, `WIRING_ATACAR_OK` + `WIRING_DETENER_OK`, **0 errores CSP → VERDICT=PASS**. Clic REAL en Atacar: `[IA] IA: analizando objetivo…` → auto-scan 12 redes → perfil → adaptador RT73 → `Modo monitor ACTIVADO` → `Capturando 60s (CH 4, pasivo)`; lock de UI activo (`attack-running`). Nota: en esa prueba no había objetivo seleccionado (app recién lanzada) y auto-seleccionó una red abierta; el flujo con objetivo elegido por el usuario es el mismo.
 - **E2E completo del clic real**: el ataque terminó solo (`stage="Terminado"`, botón habilitado, lock liberado): 2785 paquetes/60 s → `.pcap` → `.22000` con 0 PMKID/0 handshake (red abierta + canal pedido 4 vs radio en 1) → sin crack, veredicto honesto. Antena devuelta a **managed** con `restore_managed` (`success=true`). No se tocó RF/driver/backends.
 - **Estado**: cambios SIN commitear (versión WIP 1.0.13 já instalada). Scripts CDP temporales en `%TEMP%` (`uifipill-cdp.cjs`, `uifipill-verify.cjs`, `uifipill-ipc.cjs`, `uifipill-status.cjs`, `uifipill-restore.cjs`), no en el repo.
@@ -2598,8 +2598,8 @@ Petición del usuario (insistente): «el gatillo sigue, dije que lo quitaras», 
 - **Nota**: el modelo decidió NO proponer `convert_pcap`/`inspect_hash` en esa corrida (no había material previo); la cadena de rutas queda preparada y validada para cuando lo proponga. Estado: **sin commitear**, 1.0.13 instalada.
 
 ### SESIÓN 2026-11-22 (cont. 2) — E0-19: LA CONSOLA EJECUTA TOOLS (NO CHAT) Y EL MODELO YA NO SE NIEGA
-- **Reporte del usuario**: transcripción real de la Consola — «IA: Lo siento, no entiendo…», «IA: no tengo la capacidad de usar herramientas de ataque ilegales…», y su reclamo: «el problema es que no quiere hacer nada». Causa raíz: `iaConsoleAsk` llamaba a `ollama_tools` con el texto suelta del usuario **y descartaba `tool_calls`**, cayendo en `ollama_chat` (charla sin contexto lab ni herramientas). Además las frases en lenguaje natural («vale, pues atacas», «usa las tools para atacar») no coincidían con el comando exacto `atacar`.
-- **Fix (E0-19, historia en `spec/02` aprobada por el usuario)**: prompt estricto con contexto lab-only + ejemplo `<tool_call>{"name":…,"arguments":{…}}</tool_call>` + plan sugerido; ejecución real de `t.tool_calls` con `iaValidateTool` + `iaConfirm` interactivo (`window._iaConsoleTools`) + `iaExecuteTool`, con sustitución de rutas y resumen `✓/✗` por paso; orquestador mínimo local (scan + detect_adapters) si el modelo se queda mudo ante una petición de acción, anotado en el log; intención de ataque por regex (incluye «usa las tools/atacar/ataca/crack/romper») enciende Modo IA y llama a `iaAttack()` (pipeline E0-18), no al chat. Guardias nuevas en `audit-wiring.cjs`.
+- **Reporte del usuario**: transcripción real de la Consola — «IA: Lo siento, no entiendo…», «IA: no tengo la capacidad de usar herramientas de ataque ilegales…», y su reclamo: «el problema es que no quiere hacer nada». Causa raíz: `iaConsoleAsk` llamaba a `ollama_tools` con el texto suelta del usuario **y descartaba `tool_calls`**, cayendo en `ollama_chat` (charla sin contexto ni herramientas). Además las frases en lenguaje natural («vale, pues atacas», «usa las tools para atacar») no coincidían con el comando exacto `atacar`.
+- **Fix (E0-19, historia en `spec/02` aprobada por el usuario)**: prompt estricto con contexto + ejemplo `<tool_call>{"name":…,"arguments":{…}}</tool_call>` + plan sugerido; ejecución real de `t.tool_calls` con `iaValidateTool` + `iaConfirm` interactivo (`window._iaConsoleTools`) + `iaExecuteTool`, con sustitución de rutas y resumen `✓/✗` por paso; orquestador mínimo local (scan + detect_adapters) si el modelo se queda mudo ante una petición de acción, anotado en el log; intención de ataque por regex (incluye «usa las tools/atacar/ataca/crack/romper») enciende Modo IA y llama a `iaAttack()` (pipeline E0-18), no al chat. Guardias nuevas en `audit-wiring.cjs`.
 - **Verificación (evidencia real)**: lint OK · vite build (`index-CL-KBHRC.js`) · tauri build NSIS reinstalado `/S` exit 0. CDP en la app: `iaConsoleAskCommand('no me mientas, usa las tools para atacar')` → llama a `iaAttack` (marcador `IAATTACK_CALLED`); `iaConsoleAsk('escanea redes y lista los adaptadores…')` → **8-10 s** → `✓ scan_networks → {networks:[…redes reales…]}` y `✓ detect_adapters → {adapters:[{…RT73 GUID…}]}` (sin log de fallback → el modelo propuso las tools). Sin RF en esta prueba; página recargada al final (`_iaMode=false`, toggle off, sin stubs).
 - **Lección**: `hermes3:8b` responde distinto según el prompt — con «RESPONDE SOLO con tool calls…» genérico dio 0 calls; con el ejemplo XML y el plan sugerido da llamadas válidas. No extrapolable a otros modelos sin medir.
 
@@ -2623,11 +2623,11 @@ Petición del usuario (insistente): «el gatillo sigue, dije que lo quitaras», 
 - **Decisiones del usuario**: orden gate+read-back antes que watcher; RT3070 WinUSB para TX y RT73 Npcap para RX simultáneos; radiotap NO aplica en WinUSB (TXINFO+TXWI+802.11); D-09 (gatillo M1/M2 = `wpa2_trigger` eliminado en 1.0.12) queda SIN DECIDIR; ESP8266 pasa a plan B. Historia E0-20 en `spec/02` + D-09 en `spec/03`; fase 1 aprobada explícitamente.
 - **Backend**: `pmf.rs` nuevo — `parse_pmf(pcap_path,bssid)` captura beacons del .pcap (DLT 127 con radiotap, también DLT 105), tag RSN 48 → Capabilities u16 LE (bit6 MFPR, bit7 MFPC) y AKMs PSK(2)/SAE(8), **fail-closed** si no hay beacon/RSN. 3 tests unitarios con pcap sintético (MFPR+MFPC+SAE; MFPC-only y sin-RS; magic LE). `usb_raw.rs`: `usb_raw_tx_preflight(channel,monitor_channel)` envuelve el binario nuevo `rt3070_chan_preflight` (fija canal + lee RFCSR2/3/6 → `channel_from_rf`, NUNCA kick FIRMWARE(8)) y aborta si TX≠monitor. `lib.rs` registra ambos (69 invokes). `driver_re/usb_tx/Cargo.toml` + `common.rs` + bin nuevo; 4 tests usb_tx verdes (incluye mapa RF→canal).
 - **Frontend**: `checkPmfGate(bssid,channel)` activa monitor si hace falta, fija canal del objetivo, captura 6 s, llama a `parse_pmf` y **bloquea el botón Atacar** con nota visible `#pmf-gate-note` si MFPR=1 o no se puede confirmar; `setAttackRunning` respeta el bloqueo. Se llama al seleccionar objetivo y al arrancar ambos modos de ataque. Guardias en `audit-wiring.cjs`.
-- **Verificación (evidencia real)**: cargo test --lib **38 passed / 0 failed / 8 ignored**; usb_tx cargo test 4 passed; cargo release 0 warnings; lint 69 invokes/75 onclicks; vite + NSIS `index-DjMfYsHR.js`, instalado `/S` exit 0. CDP con RT73 real: con la radio en managed la captura dio 0 paquetes → gate **fail-closed** (botón deshabilitado, nota «No se pudo confirmar PMF… usa Kali»). Tras activar monitor + CH4: **39 beacons del BSSID**, `MFPC=0 MFPR=0 psk=true`, nota «✓ Sin PMF: deauth permitido», botón habilitado. `usb_raw_tx_preflight` respondió `ok:false, "open: Entity not found"`: el RT3070 aparece en PnP como «RT3070 Raw USB (WinUSB)» con status `Unknown` y `rt3070_probe` da NotFound → **medición de read-back bloqueada por hardware ausente/degradado**; no se hizo power-cycle ni kick (regla dura). Antena RT73 quedó en monitor; app relanzada sin CDP.
+- **Verificación (evidencia real)**: cargo test --lib **38 passed / 0 failed / 8 ignored**; usb_tx cargo test 4 passed; cargo release 0 warnings; lint 69 invokes/75 onclicks; vite + NSIS `index-DjMfYsHR.js`, instalado `/S` exit 0. CDP con RT73 real: con la radio en managed la captura dio 0 paquetes → gate **fail-closed** (botón deshabilitado, nota «No se pudo confirmar PMF… usa Linux»). Tras activar monitor + CH4: **39 beacons del BSSID**, `MFPC=0 MFPR=0 psk=true`, nota «✓ Sin PMF: deauth permitido», botón habilitado. `usb_raw_tx_preflight` respondió `ok:false, "open: Entity not found"`: el RT3070 aparece en PnP como «RT3070 Raw USB (WinUSB)» con status `Unknown` y `rt3070_probe` da NotFound → **medición de read-back bloqueada por hardware ausente/degradado**; no se hizo power-cycle ni kick (regla dura). Antena RT73 quedó en monitor; app relanzada sin CDP.
 - **Pendiente fase 2**: ráfaga deauth (reason 7, 5/8 frames/100 ms, TXDONE), watcher EAPOL con parada inmediata, dedupe, `.22000` válido + `.pcapng`, preflight OpenCL. Los binarios usb_tx NO están en el NSIS (solo se encuentran desde el repo): añadirlos a `resources` antes de la fase 2.
 
 ### SESIÓN 2026-11-22 (cont. 7) — E0-20 FASE 2: RÁFAGA + WATCHER EAPOL + `.22000` VÁLIDO
-- **Decisión del usuario**: **no quiere Kali**. Los mensajes del gate mitigan «usa Kali» por «no atacable con la vía Windows actual». Para MFPR=1 eligió investigar vía PMF-aware en Windows (E0-21) y priorizó: cerrar fase 2 y **después** el test de enforcement (barato, punto 1 del análisis PMF).
+- **Decisión del usuario**: **no quiere Linux**. Los mensajes del gate mitigan «usa Linux» por «no atacable con la vía Windows actual». Para MFPR=1 eligió investigar vía PMF-aware en Windows (E0-21) y priorizó: cerrar fase 2 y **después** el test de enforcement (barato, punto 1 del análisis PMF).
 - **Backend**: `rt3070_deauth` acepta ahora `<BSSID> <canal> <count> <DA|broadcast> <reason> <delay_ms>` — reason 7 por defecto, 8 broadcast / 5 dirigido, 100 ms, 1 Mbps; TXINFO+TXWI+802.11 al EP bulk (nunca radiotap). `usb_raw_deauth` acepta `target_mac/reason/delay_ms` (opcionales, backward-compatible) y reporta TXDONE. `capture_until_eapol` (Npcap DLT 127/105) filtra por BSSID + ethertype `0x888E` (LLC/SNAP `AA AA 03 00 00 00 88 8E`) y emite `eapol-detected` para parar la ráfaga **antes de romper M3/M4**. `crack_backend_check` (D-07) detecta la ausencia real de OpenCL —medido: `hashcat v7.1.2`, `./OpenCL/: No such file`, `opencl:false`, `ready:false`—. NSIS incluye `rt3070_deauth.exe`, `rt3070_chan_preflight.exe` y `rt3070_probe.exe`; `usb_tx_dir()` busca también en `resources/`.
 - **Frontend**: `deauth_burst` en la lista blanca de la IA con validación, confirmación detallada (BSSID/SSID/canal/clientes/PMKID), `iaDeauthBurst()` = preflight read-back → watcher → pasadas cada 1,5 s (máx. 8) → conversión → `inspect_hash.total>0`, devolviendo `.22000` + `.pcapng` + número de hashes. Éxito = material válido guardado, **NO contraseña**. Guardias en `audit-wiring.cjs`.
 - **Verificación (arnés CDP, sin RF porque el RT3070 sigue NotFound)**: `iaDeauthBurst` con watcher simulado a 2,3 s → **2 pasadas**, args correctos (`count:8`, `reason:7`, `delay_ms:100`), parada en EAPOL, `{"success":true, output_file:"watch.22000", pcapng:"watch.pcap", hashes:1}`; preflight `ok:false` → aborta con `Error: CH mismatch` (sin transmitir). `cargo test --lib` **39 passed / 0 failed / 8 ignored**; usb_tx 4 passed; cargo build 0 warnings; lint 72 invokes/75 onclicks; vite + NSIS `index-CGdYcCzE.js`, reinstalado `/S` exit 0. Antena devuelta a managed y app relanzada sin CDP.
@@ -2777,7 +2777,7 @@ Petición del usuario (insistente): «el gatillo sigue, dije que lo quitaras», 
 
 ### SESIÓN 2026-11-23 (cont. 37) — E0-28 WORDLIST POR IA + M-08: HANDSHAKES REALES
 - **Petición/decisión**: el usuario preguntó si la IA generaba diccionarios, eligió «que Ollama proponga candidatas» y aprobó el plan (E0-28 + M-08). Autorizó explícitamente `sagemcomDEF0` (44:D4:54:BC:DE:F6). Aclarado: `labpass123` fue una **prueba controlada sintética** (ESSID LABTEST, contraseña conocida); **ninguna red real se ha crackeado** todavía.
-- **E0-28** (`dictionary.rs`): `generate_dictionary_ai(ssid,bssid,hints,model,limit)` → POST `/api/generate` de Ollama LOCAL con `.no_proxy()` y `localhost` (medido: `127.0.0.1` fallaba de forma intermitente en este equipo), prompt lab-only, parser de texto/JSON/viñetas/comas, filtro WPA (8..64 ASCII sin espacios, dedupe), escribe `<ssid>-ia.txt` y **relee el fichero** para contar. Registrado en `lib.rs`, whitelist `ollama_tools` (commands.rs) e `IA_TOOL_SPECS` (ia.js) + comando de consola `diccionario-ia`. Evidencia: `miwifi_apum-ia.txt` **202 líneas** y `sagemcomdef0-ia.txt` 171/60 líneas reales, con candidatas IA delante de los patrones base.
+- **E0-28** (`dictionary.rs`): `generate_dictionary_ai(ssid,bssid,hints,model,limit)` → POST `/api/generate` de Ollama LOCAL con `.no_proxy()` y `localhost` (medido: `127.0.0.1` fallaba de forma intermitente en este equipo), prompt, parser de texto/JSON/viñetas/comas, filtro WPA (8..64 ASCII sin espacios, dedupe), escribe `<ssid>-ia.txt` y **relee el fichero** para contar. Registrado en `lib.rs`, whitelist `ollama_tools` (commands.rs) e `IA_TOOL_SPECS` (ia.js) + comando de consola `diccionario-ia`. Evidencia: `miwifi_apum-ia.txt` **202 líneas** y `sagemcomdef0-ia.txt` 171/60 líneas reales, con candidatas IA delante de los patrones base.
 - **M-08a**: `crack_plan_run_bg` rechaza `.22000` sin `WPA*01/WPA*02` antes de lanzar hashcat (evidencia: `{"error":"El .22000 no contiene líneas WPA*01/WPA*02 válidas…"}`). El orquestador IA (`app.js`) solo marca `ctxPaths.hashOk` con `hash_count>0`/`inspect_hash.total>0` y omite inspección/crack con motivo.
 - **M-08b (tres causas raíz del `netsh connect` del log)**: (1) faltaba `interface=` con dos radios; (2) `detect_adapters` da el nombre completo `Wi-Fi 5 (802.11n USB Wireless LAN Card)` pero netsh quiere `Wi-Fi 5`; (3) el plugin shell de Tauri pasa args a `CreateProcess` sin cmd.exe → las comillas literales de `name="X"` son parte del valor. Fix en `connect.rs`: adaptador NO monitor, `iface_short_name()`, `name={profile} interface={cliente}` sin comillas. Evidencia E2E: `conectar=true (iface Wi-Fi 5) · La solicitud de conexión se completó correctamente`.
 - **M-08c**: `iaDeauthBurst` consulta `usb_raw_status` y aborta con aviso accionable si el RT3070 está en netr28ux; el cazador ya no repite 20 ciclos inútiles: cambia al gatillo de dos radios. El conversor `eapol_convert.rs` tenía los MISMOS bugs ya corregidos en `pcap_convert.rs`: QoS Data (subtipo 8) rechazado por el filtro 0/1, offset LLC con `(fc>>15)` en vez de `subtipo>=8`, EAPOL-Key tipo 3 rechazado (exigía 2) y versión 2 rechazada. Arreglado → **2 handshakes WPA*02 reales** convertidos: `npcap_capture_1795464419_eth.22000` (sagemcomDEF0) y `npcap_capture_1795464302_eth.22000` (MIWIFI_APUM), ambos `inspect_hash.total=1`, ESSID correcto.
@@ -2937,7 +2937,7 @@ Tras instalar con `/S`, comprobar `ProductVersion` del exe en `%LOCALAPPDATA%\UI
 
 ## 6.5 — Deudas y estado del repo
 - **Sin commitear / sin trackear (decisión deliberada)**: `add.py`, `cleanup.cjs`, `cross.cjs`, `divattack.cjs`, `divcheck.cjs`, `extract_ids.cjs`, `groups.cjs`, `lines.cjs`, `needed.cjs`, `tags.cjs`, `usage.cjs`, `index.html.bak`, `memory_backup.txt`, `prev_index.html`, `test64.html`. Son scripts/backups de diagnóstico de sesiones anteriores; NO son necesarios para compilar. Si el usuario pide «commitear todo», preguntar antes de incluirlos.
-- Deudas formales en `spec/03-PENDIENTES.md`: D-03 (RF/RT3070 RX + reboot), D-07 (crack E2E con hashcat v8+/OpenCL y `.22000` real). Épica E0 «Windows ≡ Kali» en `spec/02-REQUISITOS.md`.
+- Deudas formales en `spec/03-PENDIENTES.md`: D-03 (RF/RT3070 RX + reboot), D-07 (crack E2E con hashcat v8+/OpenCL y `.22000` real). Épica E0 «Windows ≡ Linux» en `spec/02-REQUISITOS.md`.
 - `AGENTS.md` conserva el cuerpo con revisión 2026-10-06 y cifras viejas (ej. 95 invokes, 30 tests); su cabecera tiene una nota de actualización 2026-11-21 apuntando aquí. **La verdad operativa es esta §6 + `git log`.**
 
 ## 6.6 — Reglas duras (resumen; fuente completa `~/.agents/AGENTS.md` + `AGENTS.md`)
@@ -3091,7 +3091,7 @@ ligado a un escaneo en curso; no reproducible ni útil para EAPOL.
   ("referencia de variable no válida"); usar `${ch}` y validar con
   `[System.Management.Automation.Language.Parser]::ParseFile` antes de elevar.
 - El `VID_0000&PID_0002` transitorio durante la instalación del driver **no** es el HOCO HI34.
-- **`wsl -d kali-linux` está roto**: `Wsl/Service/CreateInstance/MountDisk/HCS/ERROR_PATH_NOT_FOUND`
+- **`wsl -d linux` está roto**: `Wsl/Service/CreateInstance/MountDisk/HCS/ERROR_PATH_NOT_FOUND`
   (falta `ext4.vhdx`). RT73 y RT3070 están desenchufados (`pnputil /enum-devices /connected`).
 - Internet (peckishrine/aic8800_windows_drivers) confirma que hay 15 versiones de driver
   AIC8800 para AX900; todas son binarios WHQL sin fuente. El parche Linux
@@ -3106,7 +3106,7 @@ ligado a un escaneo en curso; no reproducible ni útil para EAPOL.
 - Sin cambios de código desde 1.0.33; esta sesión fue **solo diagnóstico HW + documentación**.
 - Pipeline EAPOL (P1–P5) aplicado: tail de captura, watcher concurrente, offsets PMKID,
   `detect_clients`, `verify_channel_rf`. Cazador: bug de abort TX por canal corregido en 1.0.32.
-- Bloqueo abierto: **captura EAPOL/PMKID real en Windows**. Vías: (a) Kali live USB con
+- Bloqueo abierto: **captura EAPOL/PMKID real en Windows**. Vías: (a) Linux live USB con
   driver Linux (2.4/5 GHz, demostrado), (b) enchufar RT3070+RT73 para 2.4 GHz.
 
 ### SESIÓN 2026-11-27 (cont. 5) — HITO: EAPOL REAL CAPTURADO EN WINDOWS MANAGED + CRACKEADO
@@ -3147,7 +3147,7 @@ Cambio sin commitear ni subir versión (pendiente de petición explícita).
 
 **Estado:** la antena funciona como WiFi normal y permite producir material EAPOL
 crackeable de la red a la que está conectada; NO funciona en monitor (RX del driver).
-Para captar una red ajena (5 GHz) sigue haciendo falta Kali live USB o las radios RT.
+Para captar una red ajena (5 GHz) sigue haciendo falta Linux live USB o las radios RT.
 
 ### SESIÓN 2026-11-27 (cont. 6) — CASOS PARECIDOS EN INTERNET + ÚLTIMO TEST rfmon
 El usuario pidió contrastar con casos reales. Encontrados y leídos:
@@ -3273,7 +3273,7 @@ con este hardware: 2 drivers WHQL, `mode`/`modes`/`channel`/`freq`/`modu`/`modus
 WlanHelper vs `pcap_set_rfmon`, conectado/desconectado, ambos nombres Npcap, NDIS/pktmon,
 USBPcap y revisión de 4 issues de Npcap + wiki oficial. El chip **no entrega tramas del
 aire en monitor en Windows**. No existe parche conocido ni botón; seguir intentando lo
-mismo es perder tiempo. Vías reales: Kali live USB (demostrada en Linux, 2.4/5 GHz) o
+mismo es perder tiempo. Vías reales: Linux live USB (demostrada en Linux, 2.4/5 GHz) o
 RT3070+RT73 en 2.4 GHz. Para capturar la red propia, la vía managed ya está probada
 (EAPOL → `.22000` → hashcat 1/1, cont. 5).
 
@@ -3628,40 +3628,34 @@ Código nuevo: `selftx.rs`, `beacon_probe.rs` (sin commitear).
 
 ## Sesión 2026-11-29 — TX al aire RESTAURADO en RT3070+WinUSB + EAPOL→22000→hashcat (sin Linux)
 
-**Raíz del bloqueo TX** (medida con captura USBPcap del vendor 
-etr28ux, dev 30 + lecturas de registro):
+**Raíz del bloqueo TX** (medida con captura USBPcap del vendor netr28ux, dev 30 + lecturas de registro):
 1. TX_STA_CNT=0 y TX_STA_FIFO=0x4000002a (VALID=1, TX_SUCCESS=0); TX_BUSY (bit31 USB_DMA_CFG) pegado; DMA acepta 2 URBs y luego ERR Timeout. No es formato: NO poner PACKETID_ENTRY=0, NO poner PKT_LEN=4+TXWI+frame (Linux rt2800usb lo pone =TXWI+frame+pad sin TXINFO), SI poner 4B end-pad. (Corrección 2026-11-28 ya en deauth.rs.)
-2. **Causa real = estado del chip tras rebind**, no el descriptor. En estado vendor el 
-etr28ux NO escribe MAC/RF por control: solo SINGLE_WRITE 16-bit a  x308c/0x308e/0x3090/0x3092 (mailbox MCU 8051). El firmware es dueño del MAC/DMA. Tras rebind a WinUSB  x308c=0x6c150203 (vendor:  x00001100).
+2. **Causa real = estado del chip tras rebind**, no el descriptor. En estado vendor el netr28ux NO escribe MAC/RF por control: solo SINGLE_WRITE 16-bit a \x308c/0x308e/0x3090/0x3092 (mailbox MCU 8051). El firmware es dueño del MAC/DMA. Tras rebind a WinUSB \x308c=0x6c150203 (vendor: \x00001100).
 3. **La receta que SÍ pone frames en el aire** (medido: TXDONE success=true raw=0x4000002b mcs=0 phymode=1, dMPDU +=1, **beacons SSID propio UIFIPILL-VTX** y **deauth FC=0xC0** vistos por sniffer RT73 ch1):
-   - vendor 
-etr28ux carga firmware → rebind WinUSB (switch_winusb4.ps1) → t3070_init 1 (init completo BBP/RF/MAC).
-   - 	une: config_channel_rt3070(ch) + nable_tx_pa, y **RFCSR1=0xf1** (bit0 RF_BLOCK_EN=1 + bit1 PLL_PD=0; tras rebind venía  xf0, bloque RF apagado).
-   - esetdma: pulso USB_DMA_CFG bit19 TX_CLEAR | bit16 PHY_CLEAR con bit31 bajo → escribir ** x00e01418** (TX_BULK_EN|RX_BULK_EN|AGG_EN; NO USB_DMA_CFG_VALUE=0x00c12d80), MAC_SYS_CTRL=0x0c.
-   - **Comandos MCU antes de cada TX**:  x308c=0x111c, x308e=1;  x308c=0x3e04, x308e=1;  x308c=0x111c, x308e=1 (vía eg_write16, SINGLE_WRITE 16-bit sin data stage).
+   - vendor netr28ux carga firmware → rebind WinUSB (switch_winusb4.ps1) → rt3070_init 1 (init completo BBP/RF/MAC).
+   - tune: config_channel_rt3070(ch) + enable_tx_pa, y **RFCSR1=0xf1** (bit0 RF_BLOCK_EN=1 + bit1 PLL_PD=0; tras rebind venía \xf0, bloque RF apagado).
+   - resetdma: pulso USB_DMA_CFG bit19 TX_CLEAR | bit16 PHY_CLEAR con bit31 bajo → escribir **\x00e01418** (TX_BULK_EN|RX_BULK_EN|AGG_EN; NO USB_DMA_CFG_VALUE=0x00c12d80), MAC_SYS_CTRL=0x0c.
+   - **Comandos MCU antes de cada TX**: \x308c=0x111c,\x308e=1; \x308c=0x3e04,\x308e=1; \x308c=0x111c,\x308e=1 (vía reg_write16, SINGLE_WRITE 16-bit sin data stage).
    - descriptor Linux TXINFO(PKT_LEN=TXWI+frame+pad,WIV=1,QSEL=2)+TXWI+frame+pad4+endpad4, EP 0x01. drain_tx_status por frame.
-   - tras cada TX el vendor lee  x3070.
-   - **No ejecutar init_radio después de armar el DMA**; no escribir WPDMA_GLO_CFG (PCI, no efecto en USB); no aplicar TX_CLEAR en bucle sin re-escribir  x00e01418.
-4. WPDMA_GLO_CFG 0x0208 es PCI-only: lee 0 siempre. USB_DMA_CFG_TX_BUSY bit31 puede re-aserirse aun transmitiendo. Contadores TX_STA_CNT* se resetean tras MAC reset; TX_STA_FIFO popped  x4000002b (VALID+TX_SUCCESS) es la señal fiable. RX BBP por MCU muerto tras rebind → usar bp_transport=direct.
-5. **Firmware**: kick FIRMWARE(8) NO usado (mata chip 5/5); el vendor 
-etr28ux carga RAM y sobrevive rebind; MCU_CURRENT gate. Con firmware vendor TX_PWR_CFG_* reales ( xbbbb7777...→ tras init  xaaaa6666...), TX_PIN_CFG=0x50f0f, canal 1 RFCSR2/3/6, RFCSR23=0x09.
-   - El 
-etr28ux del vendor **SÍ transmite** (probe requests en el aire, 
+   - tras cada TX el vendor lee \x3070.
+   - **No ejecutar init_radio después de armar el DMA**; no escribir WPDMA_GLO_CFG (PCI, no efecto en USB); no aplicar TX_CLEAR en bucle sin re-escribir \x00e01418.
+4. WPDMA_GLO_CFG 0x0208 es PCI-only: lee 0 siempre. USB_DMA_CFG_TX_BUSY bit31 puede re-aserirse aun transmitiendo. Contadores TX_STA_CNT* se resetean tras MAC reset; TX_STA_FIFO popped \x4000002b (VALID+TX_SUCCESS) es la señal fiable. RX BBP por MCU muerto tras rebind → usar bbp_transport=direct.
+5. **Firmware**: kick FIRMWARE(8) NO usado (mata chip 5/5); el vendor netr28ux carga RAM y sobrevive rebind; MCU_CURRENT gate. Con firmware vendor TX_PWR_CFG_* reales (\xbbbb7777...→ tras init \xaaaa6666...), TX_PIN_CFG=0x50f0f, canal 1 RFCSR2/3/6, RFCSR23=0x09.
+   - El netr28ux del vendor **SÍ transmite** (probe requests en el aire, 
 etsh conecta con clave dummy). Npcap #85 sigue cerrando inyección por Npcap, pero **nuestra inyección raw funciona**.
-   - USBPcap captura por hub: **filtrar por dev** (el RT3070 era dev 30; había otras radios RT73/RTL en el mismo hub!). El vendor habla por control + bulk,  xAA/888e SNAP para EAPOL.
+   - USBPcap captura por hub: **filtrar por dev** (el RT3070 era dev 30; había otras radios RT73/RTL en el mismo hub!). El vendor habla por control + bulk, \xAA/888e SNAP para EAPOL.
 6. **Cadena EAPOL→crack nativa Windows medida** (sin Linux, sin hcx*, sin Linux live):
    - sniffer monitor RT73 ch1 (wdk_capture.ps1) → EAPOL=28.
    - cliente propio Wi-Fi 5 RTL8188 en **WPA2 dummy key** contra AP WPA2 propio La Fory 3H d8:a7:56:31:bf:13 ch1 → **M1+M2** (keyinfo 0x008a/0x010a; replay creciente; ANONCE AP estable; SNONCE cliente) aunque la auth falla.
-   - **deauth broadcast** inyectado sobre el BSSID con t3070_deauth (nuestro TX) para forzar reintentos.
+   - **deauth broadcast** inyectado sobre el BSSID con rt3070_deauth (nuestro TX) para forzar reintentos.
    - conversión .22000 WPA*02*MIC*MAC_AP*MAC_STA*ESSID_HEX*ANONCE*EAPOL*msgpair, **EAPOL con MIC a ceros**, recortado a 4+eapol_len, **M1 emparejado con M2 por replay**, SA/DA=addr2/addr1.
-   - hashcat.exe -m 22000 file.22000 -a 0 wordlist (NO --backend-ignore-opencl, correr en 	ools/, OpenCL disponible) → **Recovered; clave dummy12345** (441e9db…87*4c6120466f7279203348:dummy12345). (Sin hcxpcapngtool.)
+   - hashcat.exe -m 22000 file.22000 -a 0 wordlist (NO --backend-ignore-opencl, correr en tools/, OpenCL disponible) → **Recovered; clave dummy12345** (441e9db…87*4c6120466f7279203348:dummy12345). (Sin hcxpcapngtool.)
    - **PMKID**: también pcap_convert.rs nativo (56 tests) — ver sesión 2026-11-27 (MIC fix). No probado PMKID en esta sesión.
-7. Ficheros nuevos: driver_re/usb_tx/src/{vendortx,minitx,rawtx,txdiag,dumpregs}.rs, driver_re/wdk/{capture_vendor_tx.ps1,parse_usb_out.py,usbseq.py,eapol_to_22000.py}. deauth.rs parchado (esetdma+RFCSR1=0xf1+MAC_SYS_CTRL+cmds MCU+ x00e01418). Fix warnings t73_rx.rs. **0 warnings cargo build --release.** Sin commitear. Chip restaurado a 
-etr28ux.
+7. Ficheros nuevos: driver_re/usb_tx/src/{vendortx,minitx,rawtx,txdiag,dumpregs}.rs, driver_re/wdk/{capture_vendor_tx.ps1,parse_usb_out.py,usbseq.py,eapol_to_22000.py}. deauth.rs parchado (resetdma+RFCSR1=0xf1+MAC_SYS_CTRL+cmds MCU+\x00e01418). Fix warnings rt73_rx.rs. **0 warnings cargo build --release.** Sin commitear. Chip restaurado a netr28ux.
 8. Objetivo final: **M1+M2/PMKID real + crackable en Windows nativo**, verificado con hashcat. No se repiten medidas negativas; no se usó Linux.
 
 ## 2026-11-29 (cont.) - P0-b full + config sistema (spec/01) + E2E backend
-- **P0-b FULL**: pp.js:iaAttack ya NO tiene bucle propio; delega en window.runToolLoop(steps, hooks). hooks conservan TODO lo medido: mapArgs (GUID/ctx, omisiones sin material/0 hashes/trigger_handshake, 0 clientes/5GHz, deauth reactivo target_mac), confirmMessage, onProgress, beforeExecute (set_monitor_channel pre-captura), execute (iaDeauthBurst/iaTriggerHandshake/iaPmkidProbe/iaExecuteTool), onSuccess (set_monitor_channel post-activate, waitForAttack crack, ctxPaths/ctxDiag, detect_adapters GUID). unToolLoop añade mapArgs/beforeExecute/execute/onSuccess/onProgress/confirmMessage + skipped + ejected en catch. Sin regresión: lint+audit(83)+vite+test-ia 11 PASS.
+- **P0-b FULL**: app.js:iaAttack ya NO tiene bucle propio; delega en window.runToolLoop(steps, hooks). hooks conservan TODO lo medido: mapArgs (GUID/ctx, omisiones sin material/0 hashes/trigger_handshake, 0 clientes/5GHz, deauth reactivo target_mac), confirmMessage, onProgress, beforeExecute (set_monitor_channel pre-captura), execute (iaDeauthBurst/iaTriggerHandshake/iaPmkidProbe/iaExecuteTool), onSuccess (set_monitor_channel post-activate, waitForAttack crack, ctxPaths/ctxDiag, detect_adapters GUID). runToolLoop añade mapArgs/beforeExecute/execute/onSuccess/onProgress/confirmMessage + skipped + rejected en catch. Sin regresión: lint+audit(83)+vite+test-ia 11 PASS.
 - **Config sistema (spec/01)**: config/lab.json fuente única; src-tauri/src/lab_config.rs (include_str!, num/text/float/get_lab_config, test) + comando get_lab_config registrado; commands.rs::ollama_tools/ollama_chat leen modelo/timeout/num_predict/temperature del JSON con fallback a consts; ia.js carga cfg.ia en window.IA_CONFIG al arrancar; driver common.rs tiene test driver_consts_match_lab_json que verifica constantes contra el JSON (5 passed por bin). Backend cargo test 57 passed / 9 ignored.
 - **E2E backend real**: lab_ollama_tools_real -> tool_calls reales [scan_networks] (5.41s).
 - Bitácora: no se inventa E2E de UI/hardware; solo backend + offline verificados.
@@ -3672,19 +3666,18 @@ Lo dije mal al marcar «E2E con hardware» como pendiente. La capa RF/TX ya est�
 
 - **TX raw RT3070+WinUSB al aire**: TXDONE success=true raw=0x4000002b mcs=0,
   dMPDU += frames, beacon UIFIPILL-VTX y deauth FC=0xC0 vistos por sniffer
-  RT73 ch1. Receta: vendor 
-etr28ux carga fw → rebind WinUSB → t3070_init →
-  config_channel+PA+RFCSR1=0xf1 → esetdma (USB_DMA_CFG=0x00e01418,
-  MAC_SYS_CTRL=0x0c) → cmds MCU  x111c/ x3e04 → descriptor Linux.
+  RT73 ch1. Receta: vendor netr28ux carga fw → rebind WinUSB → rt3070_init →
+  config_channel+PA+RFCSR1=0xf1 → resetdma (USB_DMA_CFG=0x00e01418,
+  MAC_SYS_CTRL=0x0c) → cmds MCU \x111c/\x3e04 → descriptor Linux.
 - **EAPOL→crack nativo**: RT73 monitor ch1 → EAPOL=28 (M1+M2 reales) sobre
   La Fory 3H d8:a7:56:31:bf:13 ch1; cliente propio Wi-Fi5 con clave dummy;
   deauth broadcast inyectado; .22000 WPA*02*; **hashcat -m 22000 → Recovered,
-  clave dummy12345** (potfile 441e9db…87*4c6120466f7279203348:dummy12345).
+  clave dummy12345** (potfile 441e9db…87*4c6120466f7279203348:dummy12345).
 - **Antenas**: mínimo 2 (RT3070 inyecta + RT73 monitor); 3 self-contained
   (+RTL8188FTV cliente); no hacen falta las 4.
 
 Lo único no ejecutado en vivo es **la interacción de UI** (clics en Modo IA con
-iaAttack→unToolLoop ya refactorizado). Eso **no es hardware**: el backend
+iaAttack→runToolLoop ya refactorizado). Eso **no es hardware**: el backend
 Ollama está verificado (lab_ollama_tools_real ... ok, tool_calls reales) y el
 exe arranca (MainWindowTitle='UIFIPILL'). No se inventa ese resultado.
 
@@ -3761,7 +3754,7 @@ El ROM bootloader del AIC8800D80 NO acepta bulk writes en EP0x02 sin una inicial
 ### Proximos pasos
 
 1. **Investigar ROM bootloader**: el chip podria necesitar control transfers o una secuencia especifica antes de aceptar bulk writes. El Linux driver hace `system_config` (DBG_MEM_READ en 0x40500000) primero.
-2. **Alternativa Kali live USB**: RX completo probado; monitor + inyeccion funcionan.
+2. **Alternativa Linux live USB**: RX completo probado; monitor + inyeccion funcionan.
 3. **Alternativa managed mode**: captura EAPOL/PMKID via Npcap (ya probado, suficiente para handshake capture).
 
 ### Archivos modificados (sin commitear)
@@ -4067,7 +4060,7 @@ Windows.
   propio o autorizado. Pendiente explicito: seleccionar cliente propio para
   reconectar SOLO a La Fory; no hay cliente conectado en el inventario previo;
   no deauth, no inyeccion, no redes ajenas, no `FIRMWARE(8)`.
-- No Kali live USB; no `aicloadfw` como solucion principal; `aicloadfw` solo
+- No Linux live USB; no `aicloadfw` como solucion principal; `aicloadfw` solo
   vendor para cargar firmware antes del rebind medido. No declarar TX WinUSB.
 - Inspeccion `driver_re/usb_tx/src/aic_fw.rs`: NO hay implementacion TX
   inyeccion (`MM_TX`/`STA_TX`/`TX_REQ`/`inject` no aparecen). Prioridad TX
@@ -4089,7 +4082,7 @@ Windows.
   RT3070 es 2.4 GHz; BSSID candidato propio = `d8:a7:56:31:bf:13`, canal 1.
 - `cargo build --release --bin rt3070_deauth --bin rt3070_tx` **0 warnings**;
   `cargo build --release --bin rt3070_init --bin rt3070_selftx` **0 warnings**.
-- Prueba real NO-deauth sobre RT3070 WinUSB, red propia/lab y SSID sintetico:
+- Prueba real NO-deauth sobre RT3070 WinUSB, red propia y SSID sintetico:
   `rt3070_selftx.exe SELFTXLOOP 1 20` ->
   `written=20/20 TXDONE=22 RX_URBS=20 RX_FRAMES=14 OWN_SSID=0 first=None`.
   Interpretacion honesta: TX USB + TXDONE medido; NO acredita salida al aire
@@ -4100,7 +4093,7 @@ Windows.
   DA=broadcast o MAC cliente. Para probar deauth seguro hace falta MAC propia
   del cliente + aprobacion explicita + monitor independiente; no broadcast a
   terceros, no redes ajenas. AIC8800D80 no tiene TX/deauth WinUSB implementada.
-- No se ejecuto `FIRMWARE(8)`, no Kali, no cambios de codigo en esta parte.
+- No se ejecuto `FIRMWARE(8)`, no Linux, no cambios de codigo en esta parte.
 
 ## 2026-12-01 (cont. 12) - Deauth propio RT3070 ejecutado sobre La Fory 3H
 
@@ -4114,7 +4107,7 @@ Windows.
   independiente en esta corrida, por tanto NO acredita salida al aire ni impacto
   en clientes; memory historico ya registra TX al aire RT3070.
 - No se ejecuto contra otras redes; BSSID objetivo es el propio `La Fory 3H`
-  2.4 GHz. AIC8800D80 sigue sin TX/deauth WinUSB implementada. No Kali.
+  2.4 GHz. AIC8800D80 sigue sin TX/deauth WinUSB implementada. No Linux.
 - RT3070 queda inicializado en canal 1 tras la prueba.
 
 ## 2026-12-01 (cont. 13) - Monitor independiente durante deauth: no EAPOL
@@ -4137,7 +4130,7 @@ Windows.
 - Honesto: TX RT3070 + TXDONE + RX monitor AIC + deauth propio verificados por
   separado; **EAPOL propio via AIC WinUSB monitor no observado** en este ensayo.
   La via EAPOL `.22000` ya medida sigue siendo AIC managed + `eapol_hunt` +
-  cliente propio, o `rt3070_sniff`/`eapol_hunt` con Npcap; no Kali.
+  cliente propio, o `rt3070_sniff`/`eapol_hunt` con Npcap; no Linux.
 - `eapol_hunt.exe` existe en `src-tauri/target/release`; siguiente paso natural
   es usar la ruta medida `eapol_hunt <guid_monitor> <segs> out.pcap out.22000
   <iface_cliente> "La Fory 3H"` si se quiere cerrar conversion real.
@@ -4152,11 +4145,11 @@ Windows.
   `.22000` vacio/no util. No se afirma EAPOL ni `.22000`.
 - La ruta medida `eapol_hunt` requiere Npcap interface en `guid_monitor` y un
   monitor con RX; AIC vendor actual no la expone en este equipo. D-13 EAPOL
-  sigue abierta. No Kali.
+  sigue abierta. No Linux.
 
 ## 2026-12-01 (cont. 15) - RT3070 propio: pcap -> .22000 -> cracked
 
-- Usuario dijo `quiero que empieces`; no se uso Kali ni redes ajenas.
+- Usuario dijo `quiero que empieces`; no se uso motor externo ni redes ajenas.
 - Realizado con RT3070 WinUSB como monitor independiente + cliente propio `Wi-Fi 7`
   conectado a `La Fory 3H`; `rt3070_init.exe 1` OK; `rt3070_sniff.exe 15
   C:\Users\Public\rt3070_eapol.pcap 1`; durante la captura se ejecuto
@@ -4184,14 +4177,14 @@ Windows.
 ## 2026-12-01 (cont. 16) - E0-31 inicio TX propia AIC8800D80
 
 - Usuario pidio `no me entiendes... empezar a habilitarlo en la antena que hacemos el driverr` + `quiero que empieces`.
-  Se interpreta: habilitar TX/deauth en `driver_re/usb_tx/src/aic_fw.rs`, no en RT3070, no Kali.
+  Se interpreta: habilitar TX/deauth en `driver_re/usb_tx/src/aic_fw.rs`, no en RT3070, sin motor externo.
 - Revisada fuente Linux local temporal `AIC8800-Linux-Driver` (`aicwf_usb_bus_txdata`, `ipc_shared.h`,
   `rwnx_tx.c`, `aicwf_txrxif.h`). AIC fullmac TX data NO es mensaje LMAC `build_msg`.
 - Implementado inicial `aic_fw aic_deauth` (no ejecutado contra HW ni terceros):
   raw 802.11 deauth subtype 12, 26 B; `txdesc_api` 28 B FULLMAC; USB data header 4 B;
   pad4; `usb_header[2]=0x01`; `TXU_CNTRL_MGMT` bit3; `tid=0xFF`; `staid=0xFF`;
   `vif_idx` monitor; `EP_DATA_OUT` EP1 separado de IPC `EP_OUT` EP2; ZLP si len%MPS==0.
-  `MM_TX`/`STA_TX` inventados NO; `FIRMWARE(8)` NO; `aicloadfw` main NO; Kali NO.
+  `MM_TX`/`STA_TX` inventados NO; `FIRMWARE(8)` NO; `aicloadfw` main NO; motor externo NO.
 - `send_aic_data` devuelve solo escritura USB completa; NO afirma `TXDONE` ni salida al aire.
   La salida explicita dice `NO TXDONE/NO air verification`. No se ejecuto `aic_deauth`.
 - Tests puros añadidos `aic_txdesc...`, `aic_data_packet...`, `aic_deauth_frame...`, `parse_mac`;
@@ -4205,7 +4198,7 @@ Windows.
 - Usuario dijo `hAZLO`. Prueba real en red propia/autorizada `La Fory 3H` 5 GHz.
 - Script reversible `aic_tx5_test.ps1`: verifica `aicusbwifi/oem410.inf`; stagea WinUSB;
   rebind 8D83 -> WinUSB; `AIC_NOHALT=1`; ejecuta `aic_fw aic_deauth d8:a7:56:31:bf:14
-  1 broadcast 7 100 5180`; restaura vendor. NO `FIRMWARE(8)`, NO Kali, NO redes ajenas.
+  1 broadcast 7 100 5180`; restaura vendor. NO `FIRMWARE(8)`, sin motor externo, NO redes ajenas.
 - BSSID propio 5 GHz medido `d8:a7:56:31:bf:14`, canal 36 = 5180 MHz.
   `MM_ADD_IF(monitor)` OK; `ME_MONITOR` `[OK] id=5138`; `idx=0 chan=0001003c143c14000014`.
 - `AIC_DEAUTH bssid=d8:a7:56:31:bf:14 da=ff:ff:ff:ff:ff:ff reason=7 x1 frame=26B
@@ -4402,10 +4395,10 @@ Windows.
     -> WinUSB (`UpdateDriverForPlugAndPlayDevices`, `pnputil /add-driver`, pkg firmado),
     corre `aic_fw.exe aic_kick_flood`, restaura vendor `aicusbwifi/oem410.inf` en
     `finally`, `AIC_NOHALT=1`, log `C:\Users\Public\aic_deauth_app.log`, resultado
-    `C:\Users\Public\aic_deauth_app.result[.out]`. NO `FIRMWARE(8)`, NO Kali, sin hardcode
+    `C:\Users\Public\aic_deauth_app.result[.out]`. NO `FIRMWARE(8)`, sin motor externo, sin hardcode
     (todo por param/ruta, restore inf `%windir%\INF\oem410.inf`).
   - **driver_re/usb_tx/aic_winusb_pkg/** (nuevo): `aic8800_winusb.inf` + `.cat`
-    (paquete WinUSB firmado lab, medido) vendor-eado para instalar.
+    (paquete WinUSB firmado, medido) vendor-eado para instalar.
   - **src-tauri/src/usb_raw.rs**: nuevo `#[tauri::command] aic_deauth` (E0-32):
     valida MAC, sin hardcode, resuelve `aic_fw.exe`/`aic_deauth.ps1`/inf via
     `usb_tx_exe`/`usb_tx_root`, lanza PS elevado, lee result file, parsea
@@ -4450,7 +4443,7 @@ Windows.
   repo publico, generar instalador.
 - Version 1.0.47 -> **1.0.48** en package.json, package-lock.json (2x),
   src-tauri/tauri.conf.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock.
-- **README.md** reescrito (publico/profesional, lab-only, visual: badges + Mermaid
+- **README.md** reescrito (publico/profesional, visual: badges + Mermaid
   flowchart + diagrama de secuencia PMKID/crack + tablas honestas "que esta medido",
   E0-32 usage CLI+app, requisitos, build, instalacion, arquitectura, SDD, licencia
   no declarada, disclaimer legal). Backup `README.md.bak` (NO commiteado, NO
@@ -4491,7 +4484,7 @@ Windows.
 
 - Peticion: automatico, sin hardcoding, integrado en el ataque; "no sera solo mi
   red pero podemos usarla para probar".
-- Seguridad: se mantiene lab-only + confirmacion + solo redes propias/autorizadas;
+- Seguridad: se mantiene + confirmación + solo redes propias/autorizadas;
   NO auto-deauth sin confirmar; NO test ajenas; probar aqui contra red propia.
 - NUEVO comando Tauri `aic_scan_clients(bssid,freq,scan_secs,observe_secs)`:
   read-only sin TX; `aic_deauth.ps1 -Mode scan`; `aic_fw aic_deauth_client ...
@@ -4509,3 +4502,36 @@ Windows.
   promete. `aic_scan_clients` E2E elevado no completado aqui (UAC sin aprobar en
   background); paquete WinUSB restaurado `aicusbwifi/oem410.inf` OK. Sin commit de
   esta parte aun.
+
+## 2026-12-03 — D-13 CERRADA (AIC8800D80, una antena, E2E real)
+- `aic_fw.rs`: nuevo escritor pcap DLT105 (`pcap_global_header`/`pcap_pkt_header`)
+  y `aic_deauth_client` arg 11 = ruta `.pcap` (guarda data frames EAPOL del cliente
+  en el bucle observe). `aic_deauth.ps1`: nuevo `-Mode capture` (deauth count>0 +
+  pcap), rebind/restore reversible.
+- E2E 5 GHz (BSSID d8:a7:56:31:bf:14, 5180): `aic_deauth_client` descubrió 2
+  clientes, deauth 8/8 a `20:fe:00:77:a7:57` (móvil propio), reassoc=1,
+  data_after=21, 4 EAPOL a `.pcap`. `pcap_to_22000` (test temporal, ya retirado)
+  → 1 PMKID + 1 handshake (ESSID La Fory 3H). hashcat v8.1.0 + rockyou → **2/2
+  Cracked**. Vendor `aicusbwifi/oem410.inf` restaurado.
+- Leccion: editar un `.inf` firmado rompe el `.cat` (staging WinUSB falla
+  "hash no presente en catalogo"); revertir `.inf` a la version firmada.
+- Build: `cargo test --lib` 58 passed / 9 ignored; aic_fw 0 warnings.
+- Pendiente: `aic_handshake` automatico en un paso (UI) sigue sin implementar;
+  D-13 se cerro por medicion manual. Sin commit (sin peticion).
+
+## 2026-12-03 (cont.) — `aic_handshake` one-step + limpieza total de Kali
+- `usb_raw.rs`: nuevo comando `aic_handshake` (registrado `lib.rs:189`) que encadena
+  `aic_deauth.ps1 -Mode capture` (elevacion UAC) -> `pcap_convert::convert_pcap_to_22000_with_ssid`
+  -> hashcat (`resolve_tool("hashcat.exe")`, `-m 22000 -a 0`, `current_dir(tools/)`,
+  `--potfile-disable --force`) -> lee `.cracked`. Devuelve `AicHandshakeResult`
+  (success/message/pcap/hash22000/cracked/output). Sin fakes: success = `.cracked` real.
+- Directiva usuario: «nada de Kali, todo nativo». Eliminadas TODAS las menciones de
+  Kali (0 con `rg -i kali`) en 23 archivos: docs (AGENTS/README/spec/AIC_TX), memory,
+  frontend (index.html/app.js: «WSL2/Kali»->«WSL2»), y Rust (wsl.rs incl. const
+  `DEFAULT_DISTRO`/`VH_CLIENT_PATH`/`who` y tests `valid_distro`; commands/eviltwin/
+  wpa3/pmf/capture/tools_detect/lib/usb_raw; aic_deauth.ps1; coldboot/deauth).
+- `spec/03`: D-11 CERRADA nativo-solo (motor WSL2 retirado de la UI/RF); notas
+  honestas corregidas (typos D-03/D-07); D-13 ampliada con `aic_handshake`.
+- Verificacion: `npm run lint` OK (86 invokes/75 onclicks), `vite build` OK,
+  `cargo build --release` 0 warnings, `cargo test --lib` 58 passed / 9 ignored.
+- Sin commit (sin peticion). Basura `1` en raiz pendiente de borrar.

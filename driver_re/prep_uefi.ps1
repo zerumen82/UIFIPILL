@@ -6,7 +6,7 @@
 # 2. bcdedit /set testsigning on (con Secure Boot activo se ignora; al
 #    desactivarlo debe estar ya a ON para cargar el driver parcheado).
 # 3. Diagnóstico a prep_uefi_log.txt.
-# Ejecutar COMO ADMINISTRADOR. Lab-only.
+# Ejecutar COMO ADMINISTRADOR. Solo redes propias/autorizadas.
 # ============================================================================
 $ErrorActionPreference = 'Continue'
 $log = Join-Path $PSScriptRoot 'prep_uefi_log.txt'

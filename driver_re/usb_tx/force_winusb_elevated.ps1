@@ -2,7 +2,7 @@
 # Secuencia: ocultar inbox netr28ux → reinstalar paquete WinUSB →
 # UPDATE-driver vía SetupAPI → si falla, desinstalar el DEVICE (devnode)
 # y rescan para que PnP re-evalue drivers desde cero. Reversible con
-# restore_netr28ux.ps1. Ejecutar COMO ADMIN. Lab-only.
+# restore_netr28ux.ps1. Ejecutar COMO ADMIN. Solo redes propias/autorizadas.
 $ErrorActionPreference = 'Continue'
 $dir  = $PSScriptRoot
 $inst = 'USB\VID_148F&PID_3070\1.0'

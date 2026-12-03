@@ -1,4 +1,4 @@
-// Conexión a la red atacada — el objetivo final (lab).
+// Conexión a la red atacada — el objetivo final.
 // Windows no acepta SSID+clave por CLI directa: se genera un perfil XML
 // temporal, se importa con `netsh wlan add profile` y se conecta con
 // `netsh wlan connect`. 100% nativo, sin inyección ni monitor mode.

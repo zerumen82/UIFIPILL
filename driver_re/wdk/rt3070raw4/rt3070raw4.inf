@@ -1,0 +1,54 @@
+; rt3070raw.inf — WDM kernel driver para RT3070 (148F:3070)
+; Sustituye a WinUSB en este dispositivo. Entorno local, firmado con
+; certificado de test (testsigning=ON). Reversible con rt3070raw_restore.ps1.
+[Version]
+Signature   = "$Windows NT$"
+Class       = USB
+ClassGuid   = {36fc9e60-c465-11cf-8056-444553540000}
+Provider    = %ProviderName%
+CatalogFile = rt3070raw4.cat
+DriverVer   = 11/28/2026,4.0.0.0
+PnpLockdown = 1
+
+[Manufacturer]
+%ManufacturerName% = Standard, NTamd64
+
+[Standard.NTamd64]
+%DeviceName% = USB_Install, USB\VID_148F&PID_3070
+
+[USB_Install]
+; Sin Include/Needs de winusb.inf: este es un driver kernel (WDM).
+CopyFiles = DriverFiles
+
+[DriverFiles]
+rt3070raw4.sys
+
+[USB_Install.Services]
+AddService = rt3070raw4,0x00000002,Raw2_ServiceInstall
+
+[Raw2_ServiceInstall]
+DisplayName   = %ServiceName%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\rt3070raw4.sys
+
+[SourceDisksNames]
+1 = %DiskName%,,,
+
+[SourceDisksFiles]
+rt3070raw4.sys = 1
+
+[DestinationDirs]
+DriverFiles    = 12
+DefaultDestDir = 12
+
+[Strings]
+ProviderName     = "UIFIPILL Lab"
+ManufacturerName = "UIFIPILL Lab"
+DeviceName       = "RT3070 Raw USB (kernel WDM)"
+ServiceName      = "RT3070 raw USB kernel driver"
+DiskName         = "UIFIPILL Lab driver disk"
+
+
+

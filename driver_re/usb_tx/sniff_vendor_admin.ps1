@@ -11,7 +11,7 @@
 #   2. Ventana de SCAN: netsh en bucle -> comandos de sintonia/canal.
 #
 # Auto-eleva (UAC). Log en ruta ABSOLUTA hardcodeada (regla del proyecto:
-# Start-Transcript no es fiable en este equipo). Lab-only.
+# Start-Transcript no es fiable en este equipo). Solo redes propias/autorizadas.
 # Usage: powershell -File sniff_vendor_admin.ps1 [segundos-scan]   (default 30)
 $ErrorActionPreference = 'Continue'
 $secScan = 30

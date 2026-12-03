@@ -33,7 +33,7 @@ window.iaConfirm = function (msg) {
 
 // ── IA real: sondeo de Ollama al cargar ──────────────────────────────────────
 (async () => {
-  // Config única de laboratorio (spec/01): el backend expone config/lab.json.
+  // Config única (spec/01): el backend expone config/lab.json.
   try {
     const cfg = await window.__invoke('get_lab_config');
     if (cfg && cfg.ia && typeof cfg.ia === 'object') {
@@ -64,7 +64,7 @@ window.iaConsult = async function () {
   window.setIaStatus('IA: consultando modelo…');
   const bssid = (window.getSelectedBssid && window.getSelectedBssid()) || '';
   const ssid = (document.getElementById('simple-target-label')?.textContent || '').replace('Objetivo: ', '');
-  const prompt = 'Eres un asistente de seguridad WiFi en laboratorio. Objetivo: SSID=' + (ssid || '?') + ', BSSID=' + (bssid || '?') + '. Propón la secuencia de pasos (handshake/PMKID/crack/keygen/WPS) más adecuada y qué herramienta usar en cada paso. Responde en español, conciso.';
+  const prompt = 'Eres un asistente de seguridad WiFi (redes propias o autorizadas). Objetivo: SSID=' + (ssid || '?') + ', BSSID=' + (bssid || '?') + '. Propón la secuencia de pasos (handshake/PMKID/crack/keygen/WPS) más adecuada y qué herramienta usar en cada paso. Responde en español, conciso.';
   try {
     const r = await window.__invoke('ollama_chat', { prompt, model: null });
     if (r && r.success) {
@@ -221,7 +221,7 @@ window.iaConsult = async function () {
   window.setIaStatus('IA: consultando modelo…');
   const bssid = (window.getSelectedBssid && window.getSelectedBssid()) || '';
   const ssid = (document.getElementById('simple-target-label')?.textContent || '').replace('Objetivo: ', '');
-  const prompt = 'Eres un asistente de seguridad WiFi en laboratorio. Objetivo: SSID=' + (ssid || '?') + ', BSSID=' + (bssid || '?') + '. Propón y ejecuta la secuencia de pasos más adecuada usando las herramientas disponibles. Responde en español.';
+  const prompt = 'Eres un asistente de seguridad WiFi (redes propias o autorizadas). Objetivo: SSID=' + (ssid || '?') + ', BSSID=' + (bssid || '?') + '. Propón y ejecuta la secuencia de pasos más adecuada usando las herramientas disponibles. Responde en español.';
   try {
     const modelSel = document.getElementById('ia-model');
     const model = (modelSel && modelSel.value) ? modelSel.value : null;
@@ -271,7 +271,7 @@ window.clearIaConsole = function () { window.iaConsoleClear(); };
 
 // E0-19: la Consola ejecuta las herramientas que propone el modelo; antes
 // descartaba `tool_calls` y caía en ollama_chat (de ahí las respuestas de
-// «no puedo usar herramientas de ataque»). Mismo contexto lab y prompt
+// «no puedo usar herramientas de ataque»). Mismo contexto y prompt
 // estricto que el botón en Modo IA.
 // E0-23: inyectar las lecciones recordadas en el prompt (si hay memoria).
 window.iaMemoryContext = async function () {
@@ -286,7 +286,7 @@ window.iaMemoryContext = async function () {
 window.iaConsoleAsk = async function (q) {
   var text = String(q || '').trim();
   var strict = [
-    'Eres el orquestador de herramientas de un laboratorio WiFi (redes propias o autorizadas).',
+    'Eres el orquestador de herramientas de seguridad WiFi (redes propias o autorizadas).',
     'RESPONDE SOLO con bloques <tool_call>{"name":"nombre","arguments":{...}}</tool_call>, uno por herramienta, sin texto ni numeración.',
     'Herramientas: scan_networks, detect_adapters, profile_target, activate_monitor, capture_packets, convert_pcap, inspect_hash, crack_hash, restore_managed.',
     'Plan sugerido: scan_networks y detect_adapters; si el usuario pide atacar, añade profile_target, activate_monitor, capture_packets (60s), convert_pcap, inspect_hash, crack_hash y restore_managed.',
@@ -340,7 +340,7 @@ window.iaConsoleAsk = async function (q) {
   if (!reply) {
     try {
       var r = await window.__invoke('ollama_chat', {
-        prompt: 'Contexto: laboratorio WiFi, redes propias o autorizadas. Responde en español, conciso.\n\n' + text,
+        prompt: 'Contexto: seguridad WiFi, redes propias o autorizadas. Responde en español, conciso.\n\n' + text,
         model: null
       });
       if (r && r.success) reply = (r.response || '').trim();

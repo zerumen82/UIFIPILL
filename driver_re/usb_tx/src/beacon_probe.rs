@@ -1,4 +1,4 @@
-// Sonda comparativa de formato de descriptor TX (laboratorio).
+// Sonda comparativa de formato de descriptor TX (entorno).
 //   rt3070_beacon_probe <SSID> <canal> <count> <old|new>
 // old = formato histórico de tx.rs (PKT_LEN incluye TXINFO, sin end-pad)
 // new = formato de deauth.rs (PKT_LEN = TXWI+802.11+pad, +4 bytes end-pad)

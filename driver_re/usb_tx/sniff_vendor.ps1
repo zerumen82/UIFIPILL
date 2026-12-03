@@ -13,7 +13,7 @@
 #   4. Drive netsh scan loop 30-60 s so the vendor emits command traffic.
 #   5. Stop capture -> vendor.pcap in this folder (gitignored).
 #
-# Run AS ADMIN. Lab-only.
+# Run AS ADMIN. Solo redes propias/autorizadas.
 # Usage: sniff_vendor.ps1 [seconds]     (default 45)
 $ErrorActionPreference = 'Continue'
 $dir  = $PSScriptRoot

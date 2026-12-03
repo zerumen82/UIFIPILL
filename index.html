@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <!-- CSP desactivada (lab-only): Tauri inyecta hashes que bloquean los onclick
+  <!-- CSP desactivada: Tauri inyecta hashes que bloquean los onclick
        inline y el default-src bloquea el IPC de ipc.localhost. Sin meta, todo
        el cableado existente (botones + eventosTauri) funciona. -->
   <title>UIFIPILL</title>
@@ -267,12 +267,12 @@
             <!-- Chips de salto: abren y llevan a cada sección (2-8 son acordeón;
                  renderSectionNA marca «no aplica» según el perfil de la red) -->
             <div class="atk-chips" id="atk-chips">
-              <button class="atk-chip" onclick="jumpSection('sec-flow')" title="Siempre visible: el camino corto (TX USB, Kali, captura, convertir, crack)">1 · Flujo</button>
+              <button class="atk-chip" onclick="jumpSection('sec-flow')" title="Siempre visible: el camino corto (TX USB crudo WinUSB, captura Npcap, convertir, crack)">1 · Flujo</button>
               <button class="atk-chip" onclick="jumpSection('sec-crack')" title="Inspector .22000 + constructor hashcat">2 · Crack<span class="na-tag" id="na-sec-crack" title="No aplica a esta red según su perfil">no aplica</span></button>
               <button class="atk-chip" onclick="jumpSection('sec-wpa3')" title="Auditoría WPA3, rogue WPA2, Wacker">3 · WPA3<span class="na-tag" id="na-sec-wpa3" title="No aplica a esta red según su perfil">no aplica</span></button>
               <button class="atk-chip" onclick="jumpSection('sec-wps')" title="wash, WPS PIN, PBC, Pixie Dust">4 · WPS</button>
               <button class="atk-chip" onclick="jumpSection('sec-inject')" title="aireplay-ng: deauth, inyección, ataques clásicos">5 · Inyecci&oacute;n<span class="na-tag" id="na-sec-inject" title="No aplica a esta red según su perfil">no aplica</span></button>
-              <button class="atk-chip" onclick="jumpSection('sec-dos')" title="Beacon flood (lab)">6 · DoS</button>
+              <button class="atk-chip" onclick="jumpSection('sec-dos')" title="Beacon flood">6 · DoS</button>
               <button class="atk-chip" onclick="jumpSection('sec-evil')" title="Kit Evil Twin + verificación de candidato">7 · Evil Twin</button>
               <button class="atk-chip" onclick="jumpSection('sec-access')" title="Conectar con clave + keygen de fábrica">8 · Acceso</button>
             </div>
@@ -394,7 +394,7 @@
                     </div>
                   </div>
 
-                  <!-- E0-32: deauth AIC8800D80 por WinUSB (no RT3070, no Kali) -->
+                  <!-- E0-32: deauth AIC8800D80 por WinUSB (no RT3070, nativo Windows) -->
                   <div class="wiz-step" id="aic-deauth-panel" style="margin-top:12px;border-top:1px solid var(--border,#333);padding-top:10px">
                     <h4 style="margin:4px 0">AIC8800D80 — deauth 2,4/5 GHz (WinUSB reversible)</h4>
                     <p class="wiz-desc" style="margin:4px 0">Antena propia Wi-Fi 6. Rebind WinUSB reversible (UAC); restaura <code>aicusbwifi/oem410.inf</code>. Mientras actúa, la antena no es WiFi para Windows. El efecto se mide por re-asociación observada, no se simula. Un cliente puntual no siempre responde al deauth puntual: se usa flood bidireccional.</p>
@@ -415,20 +415,20 @@
                   </div>
                 </div>
 
-                <!-- PASO B: Kali -->
+                <!-- PASO B: WSL2 (Linux) -->
                 <div class="wiz-step">
                   <div class="wiz-head">
                     <span class="wiz-n">A</span>
                     <div>
-                      <h3 class="wiz-title">Atacar con Kali (WSL) &#8212; verbose en vivo</h3>
-                      <p class="wiz-desc">El RT3070 se pasa a Kali por usbipd y los ataques corren all&iacute; (canal e inyecci&oacute;n s&iacute; funcionan en Linux). OJO medido: por usbipd la RX llega MUERTA a Kali en este equipo (0 pkts, re-medido 3 veces) — si «Salud RF» dice RX muerta, usa el paso B (captura Windows).</p>
+                      <h3 class="wiz-title">Atacar con WSL2 (Linux) &#8212; verbose en vivo</h3>
+                      <p class="wiz-desc">El RT3070 se pasa a WSL2 por usbipd y los ataques corren all&iacute; (canal e inyecci&oacute;n s&iacute; funcionan en Linux). OJO medido: por usbipd la RX llega MUERTA a WSL2 en este equipo (0 pkts, re-medido 3 veces) &#8212; si &#171;Salud RF&#187; dice RX muerta, usa el paso B (captura Windows nativa).</p>
                     </div>
                   </div>
-                  <div id="wsl-health-line" class="wiz-status">Estado Kali: sin verificar — pulsa «Salud RF»</div>
+                  <div id="wsl-health-line" class="wiz-status">Estado WSL2: sin verificar &#8212; pulsa &#171;Salud RF&#187;</div>
                   <div class="wiz-btns">
                     <button class="atk-btn" onclick="doWslHealth()">&#x1FA7A; Salud RF</button>
-                    <button class="atk-btn atk-btn--blue" onclick="wslStreamAirodump()">&#x1F4E1; Ver redes en Kali (30s)</button>
-                    <button class="atk-btn" onclick="wslStreamPmkid()">&#x1F50D; PMKID en Kali (60s)</button>
+                    <button class="atk-btn atk-btn--blue" onclick="wslStreamAirodump()">&#x1F4E1; Ver redes en WSL2 (30s)</button>
+                    <button class="atk-btn" onclick="wslStreamPmkid()">&#x1F50D; PMKID en WSL2 (60s)</button>
 
                     <button class="atk-btn atk-stop" style="background:var(--red)" onclick="cancelCurrentAttack()">&#x25A0; Detener</button>
                   </div>
@@ -438,7 +438,7 @@
                       <button class="atk-btn" onclick="doWslAttach()">&#x1F517; Attach USB</button>
                       <button class="atk-btn" onclick="doWslDetach()">&#x1F519; Detach USB</button>
                       <button class="atk-btn" onclick="doWslExec()">&#x25B6; Comando libre</button>
-                      <button class="atk-btn" onclick="wslStreamDeauth()">&#x26A1; Deauth x10 (SOLO tu AP)</button>
+                      <button class="atk-btn" onclick="wslStreamDeauth()">&#x26A1; Deauth x10</button>
                     </div>
                     <div class="atk-fields" style="margin-top:10px">
                       <div class="field-row">
@@ -446,11 +446,11 @@
                         <input id="wsl-busid" type="text" value="1-10" title="Busid usbipd del RT3070 (ver con usbipd list)">
                       </div>
                       <div class="field-row">
-                        <label>Comando Kali:</label>
+                        <label>Comando WSL2:</label>
                         <input id="wsl-cmd" type="text" value="echo ok">
                       </div>
                       <div class="field-row">
-                        <label>BSSID (solo AP propio):</label>
+                        <label>BSSID:</label>
                         <input id="wsl-bssid" type="text" placeholder="AA:BB:CC:DD:EE:FF">
                       </div>
                       <div class="field-row">
@@ -470,12 +470,12 @@
                   </details>
                 </div>
 
-                <!-- PASO B: capturar en Windows -->
+                <!-- PASO B: capturar en Windows (nativo) -->
                 <div class="wiz-step">
                   <div class="wiz-head">
                     <span class="wiz-n">B</span>
                     <div>
-                      <h3 class="wiz-title">Capturar en Windows (si Kali no est&aacute; disponible)</h3>
+                      <h3 class="wiz-title">Capturar en Windows nativo (Npcap)</h3>
                       <p class="wiz-desc">Npcap captura pasiva 802.11 (requiere modo monitor activo en el modal del tab Escanear). Sin inyecci&oacute;n: solo escucha.</p>
                     </div>
                   </div>
@@ -760,7 +760,7 @@
                     <span class="wiz-n wiz-n--orange">&#x2699;</span>
                     <div>
                       <h3 class="wiz-title">Rogue WPA2 (downgrade)</h3>
-                      <p class="wiz-desc">Genera el .conf de hostapd-mana para capturar el handshake WPA2 en Kali</p>
+                      <p class="wiz-desc">Genera el .conf de hostapd-mana para capturar el handshake WPA2 en Linux (WSL2)</p>
                     </div>
                   </div>
                   <div class="atk-fields">
@@ -773,7 +773,7 @@
                       <input id="wpa3-chan" type="number" min="1" max="165" value="1">
                     </div>
                     <div class="field-row">
-                      <label>Iface (Kali):</label>
+                      <label>Iface (Linux/WSL2):</label>
                       <input id="wpa3-iface" type="text" placeholder="wlan1">
                     </div>
                     <div class="field-row">
@@ -792,7 +792,7 @@
                     <span class="wiz-n wiz-n--red">&#x1F9EA;</span>
                     <div>
                       <h3 class="wiz-title">Wacker online (experimental)</h3>
-                      <p class="wiz-desc">Fuerza bruta SAE en vivo — lento, ruidoso, solo vs claves débiles. Se ejecuta en Kali, no aquí.</p>
+                      <p class="wiz-desc">Fuerza bruta SAE en vivo — lento, ruidoso, solo vs claves débiles. Se ejecuta en Linux (WSL2), no en Windows nativo.</p>
                     </div>
                   </div>
                   <div class="atk-fields">
@@ -801,7 +801,7 @@
                       <input id="wpa3-wl" type="text" placeholder="rockyou.txt">
                     </div>
                     <div class="field-row">
-                      <label>Iface (Kali):</label>
+                      <label>Iface (Linux/WSL2 managed):</label>
                       <input id="wpa3-miface" type="text" placeholder="wlan0 (managed)">
                     </div>
                   </div>
@@ -823,7 +823,7 @@
                     <span class="wiz-n wiz-n--blue">&#x1F9FC;</span>
                     <div>
                       <h3 class="wiz-title">Wash scan (WPS)</h3>
-                      <p class="wiz-desc">Enumera APs con WPS y locked — wash.exe nativo. Lab-only.</p>
+                      <p class="wiz-desc">Enumera APs con WPS y locked — wash.exe nativo.</p>
                     </div>
                   </div>
                   <div class="atk-fields">
@@ -873,13 +873,13 @@
                     <span class="wiz-n wiz-n--orange">&#x1F511;</span>
                     <div>
                       <h3 class="wiz-title">WPS PIN bruteforce</h3>
-                      <p class="wiz-desc">reaver.exe por defecto; bully.exe solo si existe (opcional). WSL2/Kali como alternativa si la interfaz no soporta inyección en Windows. Fija canal: reaver Win no cambia solo. Npcap + RTL8812AU/AR9271.</p>
+                      <p class="wiz-desc">reaver.exe por defecto; bully.exe solo si existe (opcional). WSL2 (Linux) como alternativa si la interfaz no soporta inyección en Windows. Fija canal: reaver Win no cambia solo. Npcap + RTL8812AU/AR9271.</p>
                     </div>
                   </div>
                   <div class="atk-fields">
                     <div class="field-row">
-                      <label>Tool:</label>
-                       <select id="wps-tool"><option value="auto">auto (reaver, bully si existe)</option><option value="reaver">reaver.exe</option><option value="bully">bully.exe (opcional)</option><option value="wsl">wsl (Kali-WSL2)</option></select>
+<label>Tool:</label>
+                        <select id="wps-tool"><option value="auto">auto (reaver, bully si existe)</option><option value="reaver">reaver.exe</option><option value="bully">bully.exe (opcional)</option><option value="wsl">wsl (WSL2)</option></select>
                     </div>
                     <div class="field-row">
                       <label>Interface:</label>
@@ -997,7 +997,7 @@
                     <span class="wiz-n wiz-n--orange">&#x26A1;</span>
                     <div>
                       <h3 class="wiz-title">Deauth / Disassoc</h3>
-                      <p class="wiz-desc">Fuerza desconexión de un cliente para capturar re-handshake. SOLO tu propio AP.</p>
+                      <p class="wiz-desc">Fuerza desconexión de un cliente para capturar re-handshake.</p>
                     </div>
                   </div>
                   <div class="atk-fields">
@@ -1206,7 +1206,7 @@
                     <span class="wiz-n wiz-n--orange">&#x1F525;</span>
                     <div>
                       <h3 class="wiz-title">Beacon Flood (airbase-ng)</h3>
-                      <p class="wiz-desc">Inunda el espectro con beacons falsos (airbase-ng). SOLO laboratorio.</p>
+                      <p class="wiz-desc">Inunda el espectro con beacons falsos (airbase-ng).</p>
                     </div>
                   </div>
                   <div class="atk-fields">
@@ -1244,8 +1244,8 @@
                   <div class="wiz-head">
                     <span class="wiz-n wiz-n--red">&#x1F608;</span>
                     <div>
-                      <h3 class="wiz-title">Kit Evil Twin (lab)</h3>
-                      <p class="wiz-desc">Genera hostapd + dnsmasq + portal + verificación para Kali (2 adaptadores). Sin handshake previo no hay verificación: captúralo primero.</p>
+                      <h3 class="wiz-title">Kit Evil Twin</h3>
+                      <p class="wiz-desc">Genera hostapd + dnsmasq + portal + verificación para Linux (WSL2, 2 adaptadores). Sin handshake previo no hay verificación: captúralo primero.</p>
                     </div>
                   </div>
                   <div class="atk-fields">
@@ -1259,7 +1259,7 @@
                     </div>
                     <div class="field-row">
                       <label>Iface AP:</label>
-                      <input id="et-iface" type="text" placeholder="wlan1 (Kali)">
+                      <input id="et-iface" type="text" placeholder="wlan1 (Linux/WSL2)">
                     </div>
                     <div class="field-row">
                       <label>Gateway:</label>
@@ -1335,18 +1335,18 @@
                   </div>
                 </div>
 
-                <!-- (Puente WSL2/Kali retirado: duplicaba ids del paso A del wizard
+<!-- (Puente WSL2 retirado: duplicaba ids del paso A del wizard
                      (wsl-busid/wsl-cmd/wsl-status…) y sus lecturas iban al primer
                      id = el del wizard. Todo vive ahora en el paso A.) -->
-                <!-- VirtualHere: transporte USB alternativo a usbipd (ROADMAP_WSL2 Fase 6b) -->
-                <div class="wiz-step wiz-step--gray">
-                  <div class="wiz-head">
-                    <span class="wiz-n wiz-n--gray">&#x1F50C;</span>
-                    <div>
-                      <h3 class="wiz-title">VirtualHere — USB a Kali</h3>
-                      <p class="wiz-desc">Alternativa a usbipd para mover el RT3070 a Kali. Requiere el servidor VH en Windows (puerto 7575). OJO: el USE por consola exige licencia de pago; con trial da API Timeout.</p>
-                    </div>
-                  </div>
+                 <!-- VirtualHere: transporte USB alternativo a usbipd -->
+                 <div class="wiz-step wiz-step--gray">
+                   <div class="wiz-head">
+                     <span class="wiz-n wiz-n--gray">&#x1F50C;</span>
+                     <div>
+                       <h3 class="wiz-title">VirtualHere — USB a WSL2 (Linux)</h3>
+                       <p class="wiz-desc">Alternativa a usbipd para mover el RT3070 a WSL2. Requiere el servidor VH en Windows (puerto 7575). OJO: el USE por consola exige licencia de pago; con trial da API Timeout.</p>
+                     </div>
+                   </div>
                   <div class="wiz-btns">
                     <button class="atk-btn" onclick="doVhCheck()">&#x1F50D; Servidor</button>
                     <button class="atk-btn" onclick="doVhProvision()">&#x1F4E5; Provision</button>
@@ -1437,11 +1437,6 @@
                 </div>
               </div>
             </details>
-
-            <!-- Info box -->
-            <div class="info-box">
-              <p>&#x26A0;&#xFE0F; <strong>UIFIPILL Lab Only</strong> — Estas herramientas deben usarse exclusivamente sobre redes de tu propiedad/campo de pruebas. La captura PMKID y el WPS PIN bruteforce sin autorización violan las leyes locales y federales. Linux/Windows nativo. <span id="attack-warn"></span></p>
-            </div>
 
             <!-- Tools status panel -->
             <div class="tools-panel">
@@ -1586,7 +1581,7 @@
         await wslShow('vh', window.__invoke('vh_server_check', { serverIp: vhServer() }));
       }
       async function doVhProvision() {
-        log('>>> VH: instalando cliente consola en Kali si falta…', 'info');
+        log('>>> VH: instalando cliente consola en WSL2 si falta…', 'info');
         await wslShow('vh', window.__invoke('vh_provision', {}));
       }
       async function doVhDaemon() {

@@ -1,4 +1,4 @@
-# AIC8800D80 — TX crudo / deauth (WinUSB, sin Kali)
+# AIC8800D80 — TX crudo / deauth (WinUSB)
 
 Estado: **deauth E2E confirmado al aire en 2,4 GHz y en 5 GHz, con víctima propia.**
 En 5 GHz, un móvil propio (`42:81:41:55:4f:69`) **se desautenticó y re-asoció**
@@ -258,13 +258,15 @@ observada.
 
 ## Pendiente
 
-- Integración en la app (comando Tauri con rebind reversible) — no hecha.
+- Integración en la app: **hecha** (E0-32) — comando Tauri `aic_deauth`
+  (`usb_raw.rs`) + panel UI, con rebind reversible `aic_deauth.ps1` y
+  restauración del vendor `aicusbwifi/oem410.inf` en `finally`.
 - `MM_STA_ADD_REQ` / `MM_SET_VIF_STATE_REQ` no usados; el firmware acepta el TX
   con `staid=0xFF` y vif monitor. Solo harían falta para asociar como STA.
 
 ## Notas de uso / seguridad
 
 - Los scripts son reversibles: rebind WinUSB → prueba → restaurar `aicusbwifi/oem410.inf` en `finally`.
-- No `FIRMWARE(8)`, no Kali, no `aicloadfw`.
+- No `FIRMWARE(8)`, no `aicloadfw`.
 - Logs: `C:\Users\Public\aic_*.log`.
 - `AIC_NOHALT=1` obligatorio para no hacer `clear_halt`.

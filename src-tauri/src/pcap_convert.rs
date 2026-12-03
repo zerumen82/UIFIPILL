@@ -149,6 +149,8 @@ pub async fn convert_pcap_to_22000_with_ssid(pcap_path: String, output_path: Str
 
     let mut pmkid_entries: Vec<PmkidEntry> = vec![];
     let mut handshakes: BTreeMap<[u8; 12], HandshakeState> = BTreeMap::new();
+    // SSID por BSSID visto en beacons/probeResp/(re)assocReq del propio pcap.
+    let mut ssids: BTreeMap<[u8; 6], Vec<u8>> = BTreeMap::new();
 
     let mut offset = 24; // skip global header
     let mut pkt_num = 0;
@@ -172,25 +174,38 @@ pub async fn convert_pcap_to_22000_with_ssid(pcap_path: String, output_path: Str
             if pkt.len() < 4 { offset += incl_len; continue }
             let rt_len = u16::from_le_bytes([pkt[RADIOTAP_LEN_OFFSET], pkt[RADIOTAP_LEN_OFFSET+1]]) as usize;
             if rt_len > pkt.len() { offset += incl_len; continue }
-            process_80211_frame(pkt, rt_len, &mut pmkid_entries, &mut handshakes);
+            process_80211_frame(pkt, rt_len, &mut pmkid_entries, &mut handshakes, &mut ssids);
         } else if network != 1 && network != 127 {
             // DLT 105 (IEEE802_11, sin radiotap): rt_len = 0, frame control empieza en offset 24.
-            process_80211_frame(pkt, 0, &mut pmkid_entries, &mut handshakes);
+            process_80211_frame(pkt, 0, &mut pmkid_entries, &mut handshakes, &mut ssids);
         }
 
         offset += incl_len;
     }
 
     // Build output (formato hc22000: WPA*01*PMKID*MAC_AP*MAC_STA*ESSID_HEX***)
+    // FIX 2026-11-30: hashcat exige 9 campos; sin ESSID rechaza la linea con
+    // "Separator unmatched" y NUNCA crackea el PMKID (medido: 2 lineas
+    // rechazadas en aic_hs.22000 hasta reinsertar el ESSID a mano).
+    // FIX 2026-12-01: si el caller no pasa el SSID se usa el que trae el propio
+    // pcap. Antes la app escribia ESSID vacio y hashcat daba 0/2 aunque la PSK
+    // fuera correcta (medido: 0/2 -> 2/2 tras rellenar el ESSID).
+    let essid_de = |ap: &[u8; 6]| -> String {
+        if let Some(s) = ssid {
+            return hex(s.as_bytes());
+        }
+        ssids.get(ap).map(|v| hex(v)).unwrap_or_default()
+    };
     let mut out_lines: Vec<String> = vec![];
     let mut pmkid_lines: Vec<HashLine> = vec![];
     for e in &pmkid_entries {
         let pmkid_hex = hex(&e.pmkid);
         let line = format!(
-            "WPA*01*{}*{}*{}***",
+            "WPA*01*{}*{}*{}*{}***",
             pmkid_hex,
             mac_str(&e.apmac, 0),
             mac_str(&e.stmac, 0),
+            essid_de(&e.apmac),
         );
         pmkid_lines.push(HashLine {
             line: line.clone(),
@@ -202,9 +217,12 @@ pub async fn convert_pcap_to_22000_with_ssid(pcap_path: String, output_path: Str
         out_lines.push(line);
     }
     for (_key, hs) in &handshakes {
-        if let Some(line) = build_hash_line(hs, ssid.as_deref()) {
+        if let Some(line) = build_hash_line(hs, &essid_de(&hs.apmac)) {
             out_lines.push(line);
         }
+    }
+    if ssid.is_none() && out_lines.iter().any(|l| l.split('*').nth(5).map(|f| f.is_empty()).unwrap_or(false)) {
+        messages.push("Aviso: hash sin ESSID (no aparece en el pcap); pasa el SSID para poder crackearlo".into());
     }
 
     let hash_count = out_lines.len();
@@ -239,6 +257,7 @@ fn process_80211_frame(
     pkt: &[u8], rt_len: usize,
     pmkids: &mut Vec<PmkidEntry>,
     handshakes: &mut BTreeMap<[u8; 12], HandshakeState>,
+    ssids: &mut BTreeMap<[u8; 6], Vec<u8>>,
 ) {
     let fc_off = rt_len;
     if fc_off + 2 > pkt.len() { return }
@@ -258,8 +277,33 @@ fn process_80211_frame(
     };
 
     // Mgmt frames: no producen hashes aquí (el PMKID real viene del EAPOL M1
-    // o de (Re)AssocReq; el RSNE de beacon lleva el PMKID list vacío).
-    let _ = (ftype, fsub, da, sa, bssid);
+    // o de (Re)AssocReq; el RSNE de beacon lleva el PMKID list vacío), pero sí
+    // aportan el SSID que hashcat exige en el campo ESSID del .22000.
+    if ftype == 0 {
+        // beacons (8) y probe responses (5): 24 cabecera + 12 params fijos.
+        // (re)assoc request (0/2): 24 cabecera + 4 params fijos.
+        let (ie_off, ap) = match fsub {
+            8 | 5 => (fc_off + 36, bssid),
+            0 | 2 => (fc_off + 28, a1),
+            _ => (0, [0u8; 6]),
+        };
+        if ie_off != 0 && ap != [0u8; 6] && !ap.iter().all(|&b| b == 0xff) {
+            let mut p = ie_off;
+            while p + 2 <= pkt.len() {
+                let t = pkt[p];
+                let l = pkt[p + 1] as usize;
+                if p + 2 + l > pkt.len() { break }
+                if t == 0 {
+                    // IE SSID: 1..32 bytes no nulos (0 = SSID oculto)
+                    if l > 0 && l <= 32 && pkt[p + 2..p + 2 + l].iter().any(|&b| b != 0) {
+                        ssids.entry(ap).or_insert_with(|| pkt[p + 2..p + 2 + l].to_vec());
+                    }
+                    break;
+                }
+                p += 2 + l;
+            }
+        }
+    }
 
     // EAPOL (Data frame, subtype 0x00 o QoS-Data 0x01)
     // Data (0..7) y QoS Data (8..15): los handshakes reales suelen venir como
@@ -404,7 +448,7 @@ fn process_80211_frame(
 /// Formato (hcxpcapngtool): WPA*02*MIC*MAC_AP*MAC_STA*ESSID_HEX*ANONCE*EAPOL_MIC_CERO*MP
 /// - EAPOL = mensaje completo (header EAPOL + Key) con los 16 bytes del MIC a 0.
 /// - MP 00 = M1+M2 con EAPOL tomado de M2 (challenge).
-fn build_hash_line(hs: &HandshakeState, ssid: Option<&str>) -> Option<String> {
+fn build_hash_line(hs: &HandshakeState, essid_hex: &str) -> Option<String> {
     let m1 = hs.eapol_m1.as_ref()?;
     let m2 = hs.eapol_m2.as_ref()?;
     let anonce = hs.anonce.as_ref()?;
@@ -428,9 +472,8 @@ fn build_hash_line(hs: &HandshakeState, ssid: Option<&str>) -> Option<String> {
     for b in &mut eapol[mic_off..mic_off + 16] { *b = 0; }
 
     let mic_hex = hex(&mic);
-    // hashcat necesita el ESSID para derivar el PMK; si el caller lo conoce,
-    // lo escribe en el campo 6 de la línea 22000.
-    let essid_hex = ssid.map(|s| hex(s.as_bytes())).unwrap_or_default();
+    // El ESSID ya viene resuelto por el caller (parámetro o el que trae el
+    // pcap): hashcat lo necesita para derivar el PMK.
     let _ = m1;
 
     Some(format!(
@@ -464,13 +507,33 @@ mod tests {
             eapol_m4: None,
             keyver: 2,
         };
-        let line = build_hash_line(&hs, Some("La Fory 3H")).expect("línea 22000");
+        let line = build_hash_line(&hs, "4c6120466f7279203348").expect("línea 22000");
         let f: Vec<&str> = line.split('*').collect();
         assert_eq!(f[0], "WPA");
         assert_eq!(f[1], "02");
+        assert_eq!(f[5], "4c6120466f7279203348");
         assert_eq!(f[2], hex(&(0xA0u8..0xB0u8).collect::<Vec<_>>()));
         let blob = hex_to_bytes(f[7]);
         assert_eq!(&blob[81..97], &[0u8; 16]);
+    }
+
+    /// Un beacon debe aportar el SSID al mapa: sin ESSID hashcat no crackea.
+    #[test]
+    fn beacon_ssid_fills_essid_map() {
+        let mut pkt = vec![0u8; 24 + 12 + 2 + 10];
+        pkt[0] = 0x80; // beacon
+        pkt[16..22].copy_from_slice(&[0xd8, 0xa7, 0x56, 0x31, 0xbf, 0x14]);
+        pkt[36] = 0x00;
+        pkt[37] = 10;
+        pkt[38..48].copy_from_slice(b"La Fory 3H");
+        let mut pm = vec![];
+        let mut hs = BTreeMap::new();
+        let mut ssids = BTreeMap::new();
+        process_80211_frame(&pkt, 0, &mut pm, &mut hs, &mut ssids);
+        assert_eq!(
+            ssids.get(&[0xd8, 0xa7, 0x56, 0x31, 0xbf, 0x14]),
+            Some(&b"La Fory 3H".to_vec())
+        );
     }
 
     fn hex_to_bytes(s: &str) -> Vec<u8> {

@@ -2,17 +2,17 @@
 
 # 🧪 UIFIPILL
 
-### Suite WiFi profesional para Windows · laboratorio autorizado
+### Suite WiFi profesional para Windows · autorizado
 
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)](#requisitos)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2-orange?logo=tauri)](#arquitectura)
 [![Frontend](https://img.shields.io/badge/frontend-Vanilla%20JS-F7DF1E?logo=javascript)](#arquitectura)
 [![Version](https://img.shields.io/badge/version-1.0.48-0a7)](#instalación)
 [![License](https://img.shields.io/badge/license-unspecified-lightgrey)](#licencia-y-política)
-[![Scope](https://img.shields.io/badge/scope-lab--only-critical)](#política-de-uso)
+[![Scope](https://img.shields.io/badge/scope-authorized)](#política-de-uso)
 
 **Scan · modo monitor · captura PMKID/handshake · crack hashcat · WPS (honesto) · keygen · TX/deauth (RT3070 WinUSB + AIC8800D80 WinUSB)**
-**Sin Kali obligatorio · sin éxitos simulados · restauración reversible del driver**
+**Sin éxitos simulados · restauración reversible del driver**
 
 [Funciones](#funciones) · [Qué está medido](#qué-está-confirmado-al-aire-medido) · [Deauth AIC8800D80](#deauth-en-5-ghz-con-aic8800d80) · [Build](#build) · [Instalación](#instalación) · [Arquitectura](#arquitectura) · [Política](#política-de-uso) · [Spec SDD](#documentación)
 
@@ -22,7 +22,7 @@
 
 ## ⚠️ Política de uso (léelo primero)
 
-> **UIFIPILL es exclusivamente para laboratorio de seguridad autorizado.**
+> **UIFIPILL es para uso de seguridad autorizado.**
 > Solo sobre redes **propias** o con **autorización explícita por escrito** del titular.
 > Prohibido usar contra terceros, redes ajenas, infraestructura que no controlas o
 > sin permiso. El autor no asume responsabilidad por uso indebido.
@@ -37,7 +37,7 @@ Principios del proyecto (ver `AGENTS.md`, `spec/00-PRINCIPIOS.md`):
 - **Honestidad de reporte.** Si no se observó efecto, se dice. El bit ACK del
   firmware **no** se usa como prueba.
 - **Reversibilidad.** Cambios de driver (WinUSB) siempre restauran el vendor.
-  **No** se hace kick `FIRMWARE(8)`. **No** Kali obligatorio. **No** `aicloadfw`.
+  **No** se hace kick `FIRMWARE(8)`. **No** `aicloadfw`.
 - **Acceso mínimo.** No se toca alimentación; no se borran paquetes de driver;
   logs a `C:\Users\Public`, nunca secretos en el repo.
 
@@ -46,7 +46,7 @@ Principios del proyecto (ver `AGENTS.md`, `spec/00-PRINCIPIOS.md`):
 ## 🎯 Qué es
 
 **UIFIPILL** es una suite de escritorio **Windows + Rust/Tauri v2 + JS** para
-pruebas de seguridad WiFi **en laboratorio**. Frontend vanilla sin framework.
+pruebas de seguridad WiFi. Frontend vanilla sin framework.
 
 ```mermaid
 flowchart LR
@@ -57,7 +57,7 @@ flowchart LR
   TAURI --> HASH[hashcat -m 22000<br/>+ conversor Rust .22000 nativo]
   USB --> RT3070[RT3070 + driver parcheado<br/>monitor + canal + TX + RX]
   USB --> AIC[AIC8800D80<br/>vendor aicusbwifi ↔ WinUSB reversible<br/>TX 5 GHz + deauth]
-  TAURI -. opcional .-> WSL[WSL2/Kali opcional<br/>motor dual]
+  TAURI -. opcional .-> WSL[WSL2 opcional<br/>motor dual]
 ```
 
 ---
@@ -71,11 +71,11 @@ flowchart LR
 | **Captura** | pasiva Npcap; `native_capture`; **PMKID + handshake EAPOL**; auto-convierte `.22000` |
 | **Crack** | hashcat `-m 22000`, **conversor `.22000` nativo en Rust** (MIC real + ESSID); éxito = `.cracked` |
 | **Ataques** | deauth/disassoc/fakeauth/arp-replay/chopchop/cafe-latte/fragment-inject; beacon-flood; rogue-AP; injection-test |
-| **WPS** | reaver port Windows + wash; **veredicto honesto**; Pixie Dust; PBC; **TX en Windows nativo NO** (Npcap #85) → Kali opcional |
+| **WPS** | reaver port Windows + wash; **veredicto honesto**; Pixie Dust; PBC; **TX en Windows nativo NO** (Npcap #85) → sin ruta Windows nativa |
 | **Keygen** | routers Comtrend + Thomson |
 | **USB crudo RT3070** | WinUSB: init (sin kick `FIRMWARE(8)`), scan hopping, TX, deauth, sniff sostenido cancelable, preflight canal, restore; RX confirmado |
 | **AIC8800D80** | fullmac `txdesc_api` + EP1; **TX 5 GHz**; **spoofing de SA**; **deauth 2,4/5 GHz**; rebind reversible `aicusbwifi/oem410.inf` ↔ WinUSB |
-| **Motor dual** | WSL2/Kali opcional (`wsl_*`, usbipd) + VirtualHere; **no obligatorio** |
+| **Motor dual** | WSL2 opcional (`wsl_*`, usbipd) + VirtualHere; **no obligatorio** |
 | **Perfilado / WPA3 / Evil Twin** | `profiler`, `wpa3`, `eviltwin` |
 | **Ataque UI** | flujo único por red, auto-attack, quick-attack, `applyHardwareGates` informativo |
 
@@ -84,7 +84,7 @@ flowchart LR
 ## ✅ Qué está **confirmado al aire** (medido, no promesas)
 
 Hardware de prueba: red propia **`La Fory 3H`** (2,4 GHz `d8:a7:56:31:bf:13` CH1/2412 ·
-5 GHz `d8:a7:56:31:bf:14` CH36/5180), **sin Kali**.
+5 GHz `d8:a7:56:31:bf:14` CH36/5180).
 
 | Prueba | Resultado medido |
 |---|---|
@@ -106,7 +106,7 @@ en 5 GHz se usa OFDM 6M (no CCK); rate 0 = 1Mbps CCK (inválido en 5 GHz).
 ## ⚡ Deauth en 5 GHz con AIC8800D80
 
 Requiere antena **propia** `USB\VID_A69C&PID_8D83`, driver vendor `aicusbwifi/oem410.inf`,
-**testsigning lab**, y rebind reversible a WinUSB. **Sin Kali, sin `FIRMWARE(8)`, sin `aicloadfw`.**
+**testsigning**, y rebind reversible a WinUSB. **Sin `FIRMWARE(8)`, sin `aicloadfw`.**
 
 ### Desde la app (E0-32)
 
@@ -173,15 +173,15 @@ funciona no-admin; la elevación es solo por script con log absoluto).
 
 **Drivers:** **Npcap 1.10+** (WinPcap-compatible + Dot11, monitor) · antenas con driver
 Dot11 o USB crudo compatible · **AIC8800D80** vendor `aicusbwifi/oem410.inf` (+ testsigning
-lab para rebind WinUSB) · **netr28ux parcheado** para canal en monitor en RT3070 (rollback incluido).
+testsigning para rebind WinUSB) · **netr28ux parcheado** para canal en monitor en RT3070 (rollback incluido).
 
 **Herramientas:** **hashcat 7.x** + wordlist (`tools/`, `rockyou.txt`) · reaver/wash port Windows ·
 airodump/aireplay/mdk3/airbase/aircrack (Windows nativo) · hcx* / bully / mdk3 / pixiewps
-(opcional Kali) · **WSL2/Kali opcional**, no obligatorio · USBPcap (investigación).
+(sin port Windows) · **WSL2 opcional**, no obligatorio · USBPcap (investigación).
 
 **Estado honesto hardware (resumen):** RT3070+Npcap pasiva/crack OK, **inyección NO**
 (Npcap #85) · RT3070+WinUSB TX/RX **SÍ** · AIC8800D80 managed + **TX/monitor-raw por
-WinUSB** + deauth medido · **Kali live USB opcional**. Ver `AGENTS.md` + `memory.md`.
+WinUSB** + deauth medido. Ver `AGENTS.md` + `memory.md`.
 
 ---
 
@@ -231,13 +231,13 @@ src-tauri/                 Backend Rust + Tauri v2
   src/capture.rs           captura pasiva wpcap.dll
   src/pcap_convert.rs      conversor .22000 nativo (PMKID + EAPOL, MIC real)
   src/usb_raw.rs           USB crudo WinUSB (RT3070) + E0-32 aic_deauth (AIC8800D80)
-  src/wsl.rs               motor dual WSL2/Kali + VirtualHere (opcional)
+  src/wsl.rs               motor dual WSL2 + VirtualHere (opcional)
   src/profiler.rs / wpa3.rs / eviltwin.rs / crack.rs / keygen.rs / connect.rs / tools_detect.rs
 src/app.js · index.html    Frontend vanilla (Tauri camelCase ↔ Rust snake_case)
 driver_re/usb_tx/          binarios USB crudo + aic_fw.rs + drivers reversibles
   src/aic_fw.rs            AIC8800D80 fullmac TX + CFM + modos
   aic_deauth.ps1           rebind reversible AIC→WinUSB→restore (E0-32)
-  aic_winusb_pkg/          paquete WinUSB firmado lab (AIC)
+  aic_winusb_pkg/          paquete WinUSB firmado (AIC)
   rt3070_*.inf/.cat        driver WinUSB RT3070; netr28ux parcheado + rollback
 ```
 
@@ -266,12 +266,12 @@ sin `onclick`/id huérfano; `audit-wiring.cjs` lo verifica.
 ## 📜 Licencia y política
 
 **Licencia no declarada** (no se concede ningún derecho implícito; contacta al autor).
-Proyecto **lab-only**. Uso responsable obligatorio. **Sin garantías**. No afiliado a
-los fabricantes de adaptadores/drivers (AIC, Ralink/RT3070, Npcap, hashcat, Kali…).
+Proyecto **de autorización**. Uso responsable obligatorio. **Sin garantías**. No afiliado a
+los fabricantes de adaptadores/drivers (AIC, Ralink/RT3070, Npcap, hashcat…).
 
 **UIFIPILL no facilita ni fomenta actos ilegales.** Eres responsable de cumplir la
 legislación y la autorización del titular de la red.
 
 ---
 
-<div align="center"><sub>UIFIPILL · Rust + Tauri v2 · Windows · lab-only · sin éxitos simulados</sub></div>
+<div align="center"><sub>UIFIPILL · Rust + Tauri v2 · Windows · sin éxitos simulados</sub></div>

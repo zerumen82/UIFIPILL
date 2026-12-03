@@ -1,4 +1,4 @@
-//! Configuración única de laboratorio (`config/lab.json`).
+//! Configuración única (`config/lab.json`).
 //! LOCAL-FIRST: un solo fichero para backend Tauri, frontend y driver.
 //! Expuesto al frontend con el comando `get_lab_config`.
 

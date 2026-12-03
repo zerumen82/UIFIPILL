@@ -1,5 +1,5 @@
 // Constantes del protocolo RT2870/RT3070 — portadas del driver Linux
-// rt2x00usb/rt2800usb (GPL-2.0, torvalds/linux). Solo uso lab interno.
+// rt2x00usb/rt2800usb (GPL-2.0, torvalds/linux). Solo uso interno.
 // Nota: los 6 binarios consumen subconjuntos distintos de este módulo;
 // silenciar dead_code en vez de perseguir warnings por binario.
 #![allow(dead_code)]

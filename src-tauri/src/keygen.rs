@@ -1,4 +1,4 @@
-// Keygen de claves por defecto — vía de CONEXIÓN sin RF (lab).
+// Keygen de claves por defecto — vía de CONEXIÓN sin RF.
 // Algoritmos públicos (Router Keygen, GPLv3):
 // - Comtrend (Jazztel_XXXX / WLAN_XXXX): MD5(magic+magia2+XX+ssid4+mac)[0..20], 512 candidatos si OUI 001A2B, 1 candidato en resto.
 // - Thomson (ThomsonXXXXXX, Orange-XXXXXX, ...): SHA1("CP"+YY+WW+hex3) con diccionario
