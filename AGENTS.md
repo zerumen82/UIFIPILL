@@ -1,5 +1,30 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-04 (lee también `memory.md` cont. 11-28):** versión **1.0.75**.
+> **1.0.75 (cont. 28):** la app **restaura el driver vendor AIC al arrancar**
+> (`aic_vendor_restore` → `aic_restore_vendor.ps1`, idempotente, sin UAC extra
+> porque ya va elevada): si una captura anterior dejó el dongle en WinUSB, la
+> antena vuelve a ser WiFi antes del auto-scan (medido: netsh ve "Wi-Fi 6" + 43
+> redes). Auditoría anti-fakes: `usb_raw_init` ya no loguea "OK" incondicional;
+> Modo IA ya no pinta `✓`/"paso correcto" cuando el backend devuelve
+> `success:false` (contador `failed` real); eliminados hardcodes `~21.8M`/`6-8
+> frames`. Verificado: lint 88 invokes, vite OK, cargo 0 warnings, 61 tests.
+> La app **se relanza elevada al abrir (un solo UAC por ejecución)**; los ataques
+> ya no piden permiso. `aic_deauth_client` distingue banda (`band=2.4g|5g`), cuenta
+> EAPOL/M1/M2/M3, usa **flood bidireccional** si el deauth simple no para al
+> cliente (caso medido 5 GHz) y el script reintenta la **otra banda del mismo
+> SSID** en la misma elevación (`-AltBssid/-AltFreq`, pcap aparte fusionado al
+> `.22000`; solo si mismo OUI y BSSID a ≤8 bits). Si hay EAPOL suelto sin pareja
+> M1+M2, el mensaje lo dice en vez de "pcap vacío".
+> **1.0.62 (cont. 12):** las capturas AIC están **serializadas** (`aic_lock`) y
+> `_aicBusy` en la UI impide lanzar dos a la vez (medido: cazador + ataque
+> solapados dejaban el pcap sin generar). `aic_deauth.ps1` guarda el **exit code
+> real** (`.result.code`) y reintenta una vez si el pcap no aparece; `aic_fw`
+> sale con código 3 y mensaje si no puede crear pcap/vif/canal; detector M1/M2/M3
+> corregido (MIC 0x0100, Install=0). Verificado: install 1.0.62, `aic_fw.exe`
+> byte-idéntico, tests OK, 0 warnings. **Pendiente de medición al aire en `IEWZL`
+> (5 GHz) con el UAC aceptado.** Sin commitear.
+>
 > **ACTUALIZACIÓN DE ESTADO 2026-12-02 (lee esto primero):** **TX y deauth del
 > AIC8800D80 por USB crudo WinUSB funcionan al aire** (`driver_re/usb_tx/src/aic_fw.rs`),
 > sin RT3070 y sin `FIRMWARE(8)`. Medido en la red propia `La Fory 3H`:

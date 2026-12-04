@@ -166,3 +166,37 @@ monitor vif y reconfigurar canal con `ME_CONFIG_MONITOR_REQ`; no se ejecutó TX 
 | ID | Historia | Criterio verificable | Estado |
 |---|---|---|---|
 | E0-32 | Como usuario, quiero desautenticar mi propio cliente en 5/2,4 GHz desde la app UI sin salir de UIFIPILL, sobre el AIC8800D80, con rebind WinUSB reversible y restauracion del driver vendor. | Comando Tauri `aic_deauth_app` (nombre a confirmar) que: 1) comprueba binding vendor `aicusbwifi/oem410.inf`, 2) rebind a WinUSB (`UpdateDriverForPlugAndPlayDevices` o pnputil, con UAC), 3) invoca `aic_fw.exe aic_kick_flood <BSSID> <freq> <client> <flood_secs> <reason>`, 4) restaura vendor en `finally`, 5) reporta `assoc`/`auth`/`max_gap_ms`/honesto sin simular. UI: seleccion de cliente + confirmacion. | **APROBADA / IMPLEMENTADA** (lint+vite+cargo 0 warnings+58+15 tests; script E2E rebind+restauracion PASS `result=0`; efecto al aire medido E0-31; packaging NSIS real pendiente; ver memory cont. 25/26/27). |
+### E0-32x APROBADA 2026-12-04 - Handshake AIC 1 paso + cazador automatico + retarget + UI robusta
+Historia: con AIC8800D80 (sin Npcap monitor), conseguir material crackeable
+(PCAP EAPOL M1+M2 -> `.22000` -> hashcat) de forma automatica, robusta y honesta.
+
+Criterios de aceptacion (verificados lint + NSIS; evidencia en memory.md cont. 11-18):
+1. UAC una sola vez al arrancar; no re-pedir durante la sesion.
+2. Handshake 1 paso `aic_handshake` (deauth + flood bidireccional + captura EAPOL +
+   M1/M2/M3 + PMKID-KDE + clientless auth->M1 + doble banda hermana misma SSID
+   OUI +-8b + convertir + hashcat) integrado en cualquier ataque.
+3. Banda 5 GHz vs 2.4 GHz explicita en logs/UI; distinguir en deauth.
+4. Serializacion `aic_lock` + `_aicBusy`; no dos rebinds WinUSB; `.result.code`
+   real; reintento; pcap len>24; no lanzar crack sobre `.22000` vacio; mensajes
+   honestos (candidates=0/no PMKID/no M2 no es bug; no se inventa m2/crack).
+5. MODO AUTOMATICO `_autoHunt`: cazador AIC en bucle hasta material o Detener.
+6. CAMBIO DE OBJETIVO reinicia todo hacia el nuevo; no heredar material de otra red.
+7. Boton rescan; `F5`/`Ctrl+R` rescan no recarga; contextmenu sin Recargar;
+   logs persistidos `localStorage` `uifipill.log.v1`; no reiniciar UI ni borrar
+   logs; limpiar solo explicito.
+
+### E0-32y APROBADA 2026-12-04 (cont. 28) - Restauracion vendor al arrancar + anti-fakes
+Historia: si una captura AIC anterior se cerro/mato antes del `finally` de
+`aic_deauth.ps1`, el dongle queda en WinUSB y la antena deja de ser WiFi (netsh=0).
+Ademas, algunos logs afirmaban exito sin evidencia real.
+
+Criterios de aceptacion (verificados lint + vite + cargo 0 warnings + 61 tests):
+1. Al arrancar (app ya elevada), `aic_vendor_restore` ejecuta `aic_restore_vendor.ps1`
+   y ESPERA su `OK:` real (binding verificado con Get-PnpDeviceProperty); idempotente;
+   sin UAC extra. Se ejecuta ANTES del auto-scan.
+2. `aic_restore_vendor.ps1` empaquetado en `resources` (NSIS).
+3. Anti-fakes: `usb_raw_init` solo loguea "OK" si `success`; Modo IA cuenta `✓`/
+   "paso correcto" y `executed` solo si `res.success !== false` (nuevo contador
+   `failed`); restauración a managed no se afirma sin verificar; eliminados
+   hardcodes `~21.8M` y `6/8 frames`.
+

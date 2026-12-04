@@ -11,6 +11,24 @@ fn tool_path(var: &str, fallback: &str) -> std::path::PathBuf {
     std::env::var(var).unwrap_or_else(|_| fallback.to_string()).into()
 }
 
+/// true si el proceso corre elevado (UAC pedido una sola vez al arrancar).
+/// La UI lo usa para confirmar que los ataques no volverán a pedir permiso.
+#[command]
+pub fn is_elevated() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "shell32")]
+        extern "system" {
+            fn IsUserAnAdmin() -> i32;
+        }
+        unsafe { IsUserAnAdmin() != 0 }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // MODELOS
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -371,7 +389,7 @@ pub async fn scan_wifi(app: AppHandle) -> ScanResult {
                 "El adaptador WiFi ve 0 redes ahora mismo. Causas típicas:\n\
                  · El adaptador acaba de volver del motor WSL2 (usbipd detach) — espera 5-10 s y reescanea.\n\
                  · Radio recién cambiada monitor↔managed.\n\
-                 · Señal demasiado débil. Pulsa «Escanear ahora» de nuevo.",
+                 · Señal demasiado débil. Reintento automático; no hace falta pulsar «Escanear».",
             );
         }
         log::warn!("scan_wifi: salida de netsh no contuvo SSIDs parseables ({} bytes). Primeras líneas: {}",

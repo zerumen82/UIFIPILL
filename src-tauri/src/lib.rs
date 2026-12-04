@@ -41,12 +41,13 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_shell::init())
+    tauri::Builder::default()        .plugin(tauri_plugin_shell::init())
         .manage(AppState {
             running_attacks: Mutex::new(HashMap::new()),
         })
         .invoke_handler(tauri::generate_handler![
+            // UAC / entorno
+            commands::is_elevated,
             // commands
             commands::scan_wifi,
             commands::pmkid_capture,
@@ -182,6 +183,7 @@ pub fn run() {
             usb_raw::usb_raw_sniff_bg,
             usb_raw::usb_raw_restore,
             usb_raw::usb_raw_prepare,
+            usb_raw::aic_vendor_restore,
             usb_raw::usb_raw_diag,
             usb_raw::usb_raw_scan,
             usb_raw::usb_raw_tx_preflight,

@@ -539,7 +539,7 @@ window.runToolLoop = async function (toolCalls, opts) {
   const calls = list.slice(0, maxSteps);
   const lines = [];
   let lastPcap = null, lastHash = null;
-  let ranMonitor = false, ranDeauth = false, executed = 0, rejected = 0, skipped = 0;
+  let ranMonitor = false, ranDeauth = false, executed = 0, rejected = 0, skipped = 0, failed = 0;
 
   if (list.length > calls.length) lines.push('… ' + (list.length - calls.length) + ' paso(s) descartado(s): presupuesto IA_MAX_STEPS=' + maxSteps);
 
@@ -587,9 +587,13 @@ window.runToolLoop = async function (toolCalls, opts) {
       const res = (typeof opts.execute === 'function')
         ? await opts.execute(name, args, stepIdx, calls.length)
         : await window.iaExecuteTool(name, args);
-      executed++;
-      lines.push('✓ ' + name + ' → ' + _iaSafeJson(res).slice(0, 300));
-      if (window.log) window.log('[IA] ' + name + ' → ' + _iaSafeJson(res).slice(0, 300), 'ok');
+      // 2026-12-04: no contar como "✓ correcto" un tool que devolvio
+      // success:false (p.ej. aic_handshake con "pcap vacío"). El ✓/nivel ok y
+      // el contador `executed` reflejan el resultado REAL (regla 2, sin fakes).
+      const okRes = !(res && res.success === false);
+      if (okRes) executed++; else failed++;
+      lines.push((okRes ? '✓ ' : '✗ ') + name + ' → ' + _iaSafeJson(res).slice(0, 300));
+      if (window.log) window.log('[IA] ' + name + ' → ' + _iaSafeJson(res).slice(0, 300), okRes ? 'ok' : 'warn');
       const out = (res && (res.output_file || res.outputFile)) || (res && res.output && (res.output.output_file || res.output.outputFile)) || null;
       if (typeof out === 'string' && out) {
         if (/\.22000$/i.test(out)) lastHash = out;
@@ -608,7 +612,7 @@ window.runToolLoop = async function (toolCalls, opts) {
   if ((ranMonitor || ranMonitorLocal) && !calls.some(c => c && c.name === 'restore_managed')) {
     try { const guid = monitorGuid || ''; if (guid && (window.IA_CONFIG ? window.IA_CONFIG.restoreOnExit : true)) { await window.__invoke('restore_managed', { ifaceGuid: guid }); lines.push('✓ restore_managed (limpieza automática)'); } } catch (e) { lines.push('✗ restore_managed: ' + e); }
   }
-  return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor: ranMonitor || ranMonitorLocal, ranDeauth, executed, rejected, skipped, cancelled: !!window._iaCancel };
+  return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor: ranMonitor || ranMonitorLocal, ranDeauth, executed, rejected, failed, skipped, cancelled: !!window._iaCancel };
 };
 window.iaCancel = function () { window._iaCancel = true; window._iaCancelRequested = true; window._simpleStop = true; window._autoStop = true; return true; };
 

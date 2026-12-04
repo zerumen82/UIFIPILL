@@ -16,7 +16,7 @@
       <div class="logo-wrap">
         <div class="logo">◈</div>
         <span class="brand">UIFIPILL</span>
-        <span style="font-size:10px;color:var(--muted);margin-left:6px">v1.0.24</span>
+        <span id="brand-version" style="font-size:10px;color:var(--muted);margin-left:6px">v__APP_VERSION__</span>
       </div>
 
       <div class="nav-group">
@@ -33,7 +33,7 @@
          </div><!-- /nav-group -->
 
         <div class="nav-footer">
-          <span class="badge-wi">v1.0 · Rust + Tauri</span>
+          <span class="badge-wi" id="nav-version">v__APP_VERSION__ · Rust + Tauri</span>
         </div>
       </nav>
 
@@ -42,7 +42,7 @@
         <header class="app-header" id="app-header">
           <div class="logo">◈</div>
           <span class="brand">UIFIPILL</span>
-          <span class="version-badge" id="app-version">v1.0.24</span>
+          <span class="version-badge" id="app-version">v__APP_VERSION__</span>
         </header>
         <!-- SCAN TAB -->
         <section id="tab-scan" class="tab active">
@@ -54,6 +54,9 @@
             <div class="phead-actions">
               <button class="scan-btn" id="scanBtn" onclick="doScan()">
                 &#x1F50D; Escanear ahora
+              </button>
+              <button class="scan-btn" id="scanRescanBtn" onclick="window.rescanNow()" title="Volver a escanear (F5 bloqueado; NO recarga la app ni borra logs)" style="background:var(--green)">
+                &#x21BB; Rescan / refrescar
               </button>
               <button class="scan-btn" id="scanUsbBtn" onclick="usbRawScan()" style="background:var(--green)"
                       title="Escaneo directo con la antena (canales 1-13) — funciona aunque Windows no la vea como WiFi">
@@ -1670,5 +1673,33 @@
         }
       }
     </script>
+  <script>
+    // ── No recargar/reiniciar la UI sin querer; conservar logs ─────────────
+    // Bloquea menú contextual (botón derecho) y recarga (F5 / Ctrl+R / Ctrl+F5).
+    // Si la UI se recarga igualmente, los logs se rehidratan desde localStorage.
+    (function () {
+      document.addEventListener('contextmenu', function (ev) {
+        // Permitir menú nativo en campos de texto para copiar/pegar, pero
+        // nunca "Recargar/Reload".
+        var t = ev.target;
+        var isField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+        if (!isField) { ev.preventDefault(); }
+      }, true);
+      document.addEventListener('keydown', function (ev) {
+        var k = (ev.key || '').toUpperCase();
+        // F5, Ctrl+R, Ctrl+Shift+R, Ctrl+F5: no recargar.
+        if (k === 'F5' || ((ev.ctrlKey || ev.metaKey) && k === 'R')) {
+          ev.preventDefault(); ev.stopPropagation();
+          try { if (window.rescanNow) window.rescanNow(); } catch (e) {}
+          return false;
+        }
+        // Ctrl+Shift+R / botón recargar del navegador webview.
+        if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && k === 'R') { ev.preventDefault(); return false; }
+      }, true);
+      window.addEventListener('beforeunload', function () {
+        try { window.__flushLog && window.__flushLog(); } catch (e) {}
+      });
+    })();
+  </script>
   </body>
 </html>
