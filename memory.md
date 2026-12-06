@@ -5744,4 +5744,8 @@ NSIS 1.0.81 recompilado e instalado. Sin commit.
 - NSIS `UIFIPILL_1.0.82_x64-setup.exe` (67,7 MB) compilado e instalado en
   silencio (/S, currentUser) en %LOCALAPPDATA%\UIFIPILL; version instalada
   verificada 1.0.82. Incluye la logica M1/M2 nueva (aic_fw 00:45).
-- lint OK (91 invokes/79 onclicks). Sin commit.
+- lint OK (91 invokes/79 onclicks).
+- **Commiteado 2026-12-06** como `483376d` ("1.0.82: E0-33 crack ledger +
+  hashcat v8 + M1/M2 fixes + UI extensions"); `git status` limpio, subido a
+  `origin/master`. (La nota previa "Sin commit" quedaba desfasada: el commit es
+  posterior a esta bitacora y ya está en el repo.)

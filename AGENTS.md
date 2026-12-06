@@ -1,6 +1,17 @@
 # AGENTS.md — UIFIPILL Project
 
-> **NOTA 2026-12-04 (lee también `memory.md` cont. 11-28):** versión **1.0.75**.
+> **NOTA 2026-12-06 (lee también `memory.md` cont. 11-34):** versión **1.0.82**.
+> **1.0.82 (cont. 30-34, commit `483376d`):** E0-33 registro de etapas agotadas
+> (`crack_ledger.rs`, override `UIFIPILL_LEDGER_PATH`) + crack delegado al plan
+> dirigido (el `.22000` no se pisa con uno vacío; `count_wpa_lines`); E0-34 hashcat
+> **v8.1.0** + `rockyou.txt` (14.344.391) + `best64.rule` empaquetados y verificados
+> en la app instalada; nuevas vías de crack (dict SSID, híbridos, máscaras, bruta
+> numérica por tandas reanudable); fix M1/M2 (`m2_client`, ciclos de deauth, aviso
+> SAE/PMF). Verificado: lint 91/79, vite OK, cargo 0 warnings, 71 lib + 17 aic_fw tests.
+> NSIS `UIFIPILL_1.0.82_x64-setup.exe` instalado. **Pendiente real (D-15/D-17):**
+> validación E2E con captura AIC al aire (app auto-elevada pide UAC) y M1+M2 en vivo.
+>
+> **NOTA 2026-12-04 (histórica) — versión 1.0.75.**
 > **1.0.75 (cont. 28):** la app **restaura el driver vendor AIC al arrancar**
 > (`aic_vendor_restore` → `aic_restore_vendor.ps1`, idempotente, sin UAC extra
 > porque ya va elevada): si una captura anterior dejó el dongle en WinUSB, la

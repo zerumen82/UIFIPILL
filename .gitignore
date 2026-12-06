@@ -36,6 +36,7 @@ driver_re/usb_tx/USBPcapSetup-1.5.4.0.exe
 .DS_Store
 Thumbs.db
 *.tmp
+*.bak
 # artefactos de compilación de herramientas vendorizadas (se regeneran)
 *.o
 *.obj
