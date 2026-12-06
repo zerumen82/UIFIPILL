@@ -5787,3 +5787,12 @@ ia_memory tras operacion real). 4 fixes aplicados:
   camino AIC (aic_*) es independiente y sigue funcionando sin la 3070.
 - Verificado: lint 91/79, `vite build` OK. Sin bump. (No hay MAC/antena
   hardcodeada en produccion; las refs RT3070 son su modulo driver dedicado.)
+
+## 2026-12-06 - Version 1.0.83 (bump + instalable)
+- Bump 1.0.82 -> 1.0.83 en package.json, src-tauri/tauri.conf.json y
+  src-tauri/Cargo.toml (Cargo.lock actualizado al compilar; uifipill 1.0.83).
+- Incluye los fixes anti-fake/hardcode (cont.35) y el gate RT3070 (cont.36).
+- NSIS `UIFIPILL_1.0.83_x64-setup.exe` compilado (vite + cargo release 0 warnings
+  + makensis) en src-tauri/target/release/bundle/nsis/.
+- Verificado: lint 91/79, cargo build --release 0 warnings, 72 tests, vite OK.
+- Pendiente: instalar/validar la app 1.0.83 (D-15/D-17 siguen abiertas: E2E al aire).
