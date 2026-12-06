@@ -605,7 +605,7 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         format!("Requiere hashcat v8+ con ataque -a 4 PCFG (detectado: {}).",
             major.map(|m| format!("v{}", m)).unwrap_or_else(|| "versión desconocida".into()))
     } else {
-        "26,4·10^9 candidatas (≈15 h a 490 kH/s): fuera del plan automático — lanzar a mano con crack_custom modo 4".into()
+        "26,4·10^9 candidatas (orientativo: ~15 h a ~490 kH/s en una RTX 3060 Ti): fuera del plan automático — lanzar a mano con crack_custom modo 4".into()
     };
     stages.push(PlanStage {
         id: "pcfg_default".into(),

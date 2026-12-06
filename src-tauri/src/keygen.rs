@@ -244,10 +244,15 @@ pub async fn keygen_detect(_app: AppHandle, ssid: String) -> CmdResponse {
             format!("{} → Comtrend (Jazztel_/WLAN_). Genera candidatos con keygen_run (necesita BSSID).", ssid.trim()),
             true,
         ),
-        KeygenAlg::Thomson => (
-            format!("{} → Thomson/familia: algoritmo RouterKeygen real (SHA1 de seriales CP+AÑO+SEMANA+dic, 2004-2012). Búsqueda completa ~21.8M hashes con threads. Genera con keygen_run.", ssid.trim()),
-            true,
-        ),
+        KeygenAlg::Thomson => {
+            let space = THOMSON_DIC_SIZE as u64
+                * (THOMSON_YEAR_MAX - THOMSON_YEAR_MIN + 1) as u64
+                * THOMSON_WEEK_MAX as u64;
+            (
+                format!("{} → Thomson/familia: algoritmo RouterKeygen real (SHA1 de seriales CP+AÑO+SEMANA+dic, 2004-2012). Búsqueda completa ({} SHA1) con threads. Genera con keygen_run.", ssid.trim(), space),
+                true,
+            )
+        }
         KeygenAlg::None => (
             format!("{} → sin keygen conocido. Vías: PMKID/handshake + crack, portal, WPS.", ssid.trim()),
             false,

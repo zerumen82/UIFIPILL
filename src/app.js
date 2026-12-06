@@ -3062,10 +3062,10 @@ window.doAirodumpScan = async function () {
 
 window.doArpreply = async function () {
   const bssid = valOrEmpty($('arpreply-bssid').value);
-  const mac   = valOrEmpty($('arpreply-mac').value) || 'ff:ff:ff:ff:ff:ff';
+  const mac   = valOrEmpty($('arpreply-mac').value) || undefined;
   const iface = valOrEmpty($('arpreply-iface').value) || 'wlan0mon';
   if (!bssid) { log('Especifica el BSSID del AP objetivo.', 'warn'); return; }
-  log(`ARP Replay: AP=${bssid} mac=${mac} iface=${iface}`, 'warn');
+  log(`ARP Replay: AP=${bssid} mac=${mac || 'interfaz'} iface=${iface}`, 'warn');
   showProgress(true);
   return invokeAttack('arp_replay_inject', { targetBssid: bssid, address: mac, iface });
 };
@@ -3088,7 +3088,7 @@ window.doChopChop = async function () {
   const srcMac   = valOrEmpty($('chopchop-mac').value) || undefined;
   const iface    = valOrEmpty($('chopchop-iface').value) || 'wlan0mon';
   if (!bssid) { log('Especifica el BSSID del AP objetivo.', 'warn'); return; }
-  log(`ChopChop: AP=${bssid} src=${srcMac || '00:11:22:33:44:55'} iface=${iface}`, 'warn');
+  log(`ChopChop: AP=${bssid} src=${srcMac || 'interfaz'} iface=${iface}`, 'warn');
   showProgress(true);
   return invokeAttack('chopchop_inject', { targetBssid: bssid, sourceMac: srcMac, iface });
 };
@@ -3099,7 +3099,7 @@ window.doRogueAp = async function () {
   const ch     = valOrEmpty($('rogue-chan').value) || '1';
   const iface  = valOrEmpty($('rogue-iface').value) || 'wlan0mon';
   if (!essid) { log('Especifica el ESSID del AP falso.', 'warn'); return; }
-  log(`Evil Twin: ESSID=${essid} BSSID=${bssid || '00:11:22:33:44:55'} chan=${ch} iface=${iface}`, 'warn');
+  log(`Evil Twin: ESSID=${essid} BSSID=${bssid || 'aleatorio'} chan=${ch} iface=${iface}`, 'warn');
   showProgress(true);
   return invokeAttack('rogue_ap', { essid, bssid, channel: parseInt(ch) || 1, iface });
 };
@@ -4155,7 +4155,7 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
       }
       if (hashFile) {
       setStage('Probando contraseñas (plan dirigido)…', 65);
-      log('[crack] Plan dirigido: keygen (si aplica) → diccionarios (objetivo + rockyou) → híbridos → máscaras (incl. patrón del SSID) → PCFG (visible pero fuera del plan automático: ~15 h) → candidatas detectadas → externo opcional. Se detiene en .cracked real y no repite etapas ya agotadas para este AP.', 'info');
+      log('[crack] Plan dirigido: keygen (si aplica) → diccionarios (objetivo + rockyou) → híbridos → máscaras (incl. patrón del SSID) → PCFG (visible pero fuera del plan automático: ~15 h orientativo, depende de la GPU) → candidatas detectadas → externo opcional. Se detiene en .cracked real y no repite etapas ya agotadas para este AP.', 'info');
       currentAttackId = 'crack_plan';
       try {
         await window.iaConfirm('IA: lanzar crack plan en ' + hashFile + ' para ' + (ssid || bssid || 'objetivo') + ' (acción destructiva) — ¿ejecutar?');
@@ -4664,7 +4664,7 @@ window.doFakeauth = async function () {
   const mac   = valOrEmpty($('fakeauth-mac').value) || undefined;
   const iface = valOrEmpty($('fakeauth-iface').value) || '';
   if (!bssid) { log('Especifica el BSSID del AP objetivo.', 'warn'); return; }
-  log(`Fakeauth: AP=${bssid} mac=${mac || '00:11:22:33:44:55'} iface=${iface || '(requerida)'}`, 'warn');
+  log(`Fakeauth: AP=${bssid} mac=${mac || 'interfaz'} iface=${iface || '(requerida)'}`, 'warn');
   showProgress(true);
   return invokeAttack('fakeauth_inject', { bssid, sourceMac: mac, iface });
 };

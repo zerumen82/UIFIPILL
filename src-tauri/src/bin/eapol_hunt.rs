@@ -14,7 +14,7 @@ async fn main() {
     let out_pcap = a.get(3).cloned().unwrap_or_else(|| "eapol_hunt.pcap".into());
     let out_22000 = a.get(4).cloned().unwrap_or_else(|| "eapol_hunt.22000".into());
     let client_iface = a.get(5).cloned().unwrap_or_default(); // p. ej. "Wi-Fi 6"
-    let net_name = a.get(6).cloned().unwrap_or_else(|| "La Fory 3H".into());
+    let net_name = a.get(6).cloned(); // opcional; si falta, el ESSID se deriva del beacon
 
     if guid.is_empty() {
         eprintln!("uso: eapol_hunt <guid_monitor> <segs> <out.pcap> <out.22000> [iface_cliente] [nombre_red]");
@@ -23,9 +23,9 @@ async fn main() {
 
     // Provocar reconexiones del cliente propio mientras capturamos.
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let kick = if !client_iface.is_empty() {
+    let kick = if !client_iface.is_empty() && net_name.is_some() {
         let iface = client_iface.clone();
-        let name = net_name.clone();
+        let name = net_name.clone().unwrap_or_default();
         let stop2 = stop.clone();
         let h = std::thread::spawn(move || {
             while !stop2.load(std::sync::atomic::Ordering::Relaxed) {
@@ -44,7 +44,7 @@ async fn main() {
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     if let Some(h) = kick { let _ = h.join(); }
 
-    let conv = convert_pcap_to_22000_with_ssid(out_pcap.clone(), out_22000.clone(), Some(net_name.as_str())).await;
+    let conv = convert_pcap_to_22000_with_ssid(out_pcap.clone(), out_22000.clone(), net_name.as_deref()).await;
     println!("convert hashes={} pmkids={} hs={} -> {out_22000}", conv.hash_count, conv.pmkid_count, conv.handshake_count);
     for m in conv.messages.iter().take(5) { println!("  {m}"); }
 }

@@ -771,9 +771,12 @@ pub async fn disassoc_inject(app: AppHandle, bssid: String, client_mac: Option<S
 pub async fn arp_replay_inject(app: AppHandle, target_bssid: String, address: Option<String>, iface: Option<String>) -> CmdResponse {
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let addr     = address.unwrap_or_else(|| "ff:ff:ff:ff:ff:ff".into());
-    let args = vec!["--arpreply".into(), "-b".into(), target_bssid.clone(), "-h".into(), addr.clone(), iface_in.clone()];
+    let addr = address.filter(|s| !s.trim().is_empty());
+    let mut args = vec!["--arpreply".into(), "-b".into(), target_bssid.clone()];
+    if let Some(a) = &addr { args.push("-h".into()); args.push(a.clone()); }
+    args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
+    let addr = addr.unwrap_or_else(|| "(MAC real de la interfaz)".into());
     let body = format!("Binario: {}\nBSSID: {}\nMAC fake: {}\nInterface: {}\n\n{}", prog.display(), target_bssid, addr, iface_in, r.output);
     let body = with_iface_warn(body, &iface_warn);
     CmdResponse { success: r.success, output: wrap(&format!("ARP Replay · {}", target_bssid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
@@ -786,13 +789,14 @@ pub async fn arp_replay_inject(app: AppHandle, target_bssid: String, address: Op
 #[command]
 pub async fn beacon_flood(app: AppHandle, essid: String, bssid: Option<String>, channel: Option<u8>, beacon_count: Option<u32>, iface: Option<String>) -> CmdResponse {
     let prog  = tool_path("MDK3_PATH", "mdk3.exe");
-    let bssid = bssid.unwrap_or_else(|| "00:11:22:33:44:55".into());
+    let bssid = bssid.filter(|s| !s.trim().is_empty());
     let ch    = channel.unwrap_or(1).to_string();
     let cnt   = beacon_count.unwrap_or(50);
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
     let mut args = vec![iface_in.clone(), "b".into(), "-c".into(), ch.clone(), "-n".into(), essid.clone(), "-s".into(), cnt.to_string()];
-    args.push("-a".into()); args.push(bssid.clone());
+    if let Some(b) = &bssid { args.push("-a".into()); args.push(b.clone()); }
     let r = run_bin(&app, prog.to_str().unwrap_or("mdk3.exe"), &args).await;
+    let bssid = bssid.unwrap_or_else(|| "(aleatorio de mdk3)".into());
     let body = format!("Binario: {}\nESSID: {}\nBSSID: {}\nCanal: {}\nBeacons: {}\nInterface: {}\n\n{}", prog.display(), essid, bssid, ch, cnt, iface_in, r.output);
     let body = with_iface_warn(body, &iface_warn);
     CmdResponse { success: r.success, output: wrap(&format!("Beacon Flood · {}", essid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
@@ -834,10 +838,13 @@ pub async fn wps_pbc_attack(app: AppHandle, bssid: String, iface: Option<String>
 pub async fn chopchop_inject(app: AppHandle, target_bssid: String, source_mac: Option<String>, iface: Option<String>) -> CmdResponse {
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let src_mac   = source_mac.unwrap_or_else(|| "00:11:22:33:44:55".into());
+    let src_mac   = source_mac.filter(|s| !s.trim().is_empty());
     let out_file = format!("chopchop_{}.xor", target_bssid.replace(':', ""));
-    let args = vec!["--chopchop".into(), "-b".into(), target_bssid.clone(), "-h".into(), src_mac.clone(), "-F".into(), out_file.clone(), iface_in.clone()];
+    let mut args = vec!["--chopchop".into(), "-b".into(), target_bssid.clone()];
+    if let Some(m) = &src_mac { args.push("-h".into()); args.push(m.clone()); }
+    args.push("-F".into()); args.push(out_file.clone()); args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
+    let src_mac = src_mac.unwrap_or_else(|| "(MAC real de la interfaz)".into());
     let body = format!("Binario: {}\nBSSID: {}\nMAC origen: {}\nInterface: {}\nSalida: {}\n\n{}", prog.display(), target_bssid, src_mac, iface_in, out_file, r.output);
     let body = with_iface_warn(body, &iface_warn);
     CmdResponse { success: r.success, output: wrap(&format!("ChopChop · {}", target_bssid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
@@ -850,10 +857,13 @@ pub async fn chopchop_inject(app: AppHandle, target_bssid: String, source_mac: O
 pub async fn rogue_ap(app: AppHandle, essid: String, bssid: Option<String>, channel: Option<u8>, iface: Option<String>) -> CmdResponse {
     let prog = tool_path("AIRBASE_PATH", "airbase-ng.exe");
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let bssid_val = bssid.unwrap_or_else(|| "00:11:22:33:44:55".into());
+    let bssid_val = bssid.filter(|s| !s.trim().is_empty());
     let ch        = channel.unwrap_or(1);
-    let args = vec!["--essid".into(), essid.clone(), "-b".into(), bssid_val.clone(), "-c".into(), ch.to_string(), "-W".into(), "2".into(), iface_in.clone()];
+    let mut args = vec!["--essid".into(), essid.clone()];
+    if let Some(b) = &bssid_val { args.push("-b".into()); args.push(b.clone()); }
+    args.push("-c".into()); args.push(ch.to_string()); args.push("-W".into()); args.push("2".into()); args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("airbase-ng.exe"), &args).await;
+    let bssid_val = bssid_val.unwrap_or_else(|| "(aleatorio de airbase)".into());
     let body = format!("Binario: {}\nESSID: {}\nBSSID: {}\nCanal: {}\nInterface: {}\n\n{}", prog.display(), essid, bssid_val, ch, iface_in, r.output);
     let body = with_iface_warn(body, &iface_warn);
     CmdResponse { success: r.success, output: wrap(&format!("Rogue AP \u{00B7} {}", essid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
@@ -883,11 +893,14 @@ pub async fn injection_test(app: AppHandle, iface: Option<String>) -> CmdRespons
 #[command]
 pub async fn fakeauth_inject(app: AppHandle, bssid: String, source_mac: Option<String>, delay: Option<u8>, iface: Option<String>) -> CmdResponse {
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
-    let src_mac = source_mac.unwrap_or_else(|| "00:11:22:33:44:55".into());
+    let src_mac = source_mac.filter(|s| !s.trim().is_empty());
     let dly = delay.unwrap_or(1);
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let args = vec!["--fakeauth".into(), dly.to_string(), "-a".into(), bssid.clone(), "-h".into(), src_mac.clone(), iface_in.clone()];
+    let mut args = vec!["--fakeauth".into(), dly.to_string(), "-a".into(), bssid.clone()];
+    if let Some(m) = &src_mac { args.push("-h".into()); args.push(m.clone()); }
+    args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
+    let src_mac = src_mac.unwrap_or_else(|| "(MAC real de la interfaz)".into());
     let body = format!("Binario: {}\nBSSID: {}\nMAC origen: {}\nDelay: {}s\nInterface: {}\n\n{}", prog.display(), bssid, src_mac, dly, iface_in, r.output);
     let body = with_iface_warn(body, &iface_warn);
     CmdResponse { success: r.success, output: wrap(&format!("Fakeauth · {}", bssid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
@@ -1122,10 +1135,13 @@ pub async fn wps_bruteforce_reaver(app: AppHandle, bssid: String, iface: Option<
 #[command]
 pub async fn cafe_latte_attack(app: AppHandle, bssid: String, client_mac: Option<String>, iface: Option<String>) -> CmdResponse {
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
-    let mac = client_mac.unwrap_or_else(|| "ff:ff:ff:ff:ff:ff".into());
+    let mac = client_mac.filter(|s| !s.trim().is_empty());
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let args = vec!["--cafe-latte".into(), "-a".into(), bssid.clone(), "-h".into(), mac.clone(), iface_in.clone()];
+    let mut args = vec!["--cafe-latte".into(), "-a".into(), bssid.clone()];
+    if let Some(m) = &mac { args.push("-h".into()); args.push(m.clone()); }
+    args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
+    let mac = mac.unwrap_or_else(|| "(MAC real de la interfaz)".into());
     let body = format!("Binario: {}\nBSSID: {}\nMAC cliente: {}\nInterface: {}\n\n{}", prog.display(), bssid, mac, iface_in, r.output);
     let body = with_iface_warn(body, &iface_warn);
     CmdResponse { success: r.success, output: wrap(&format!("Café Latte · {}", bssid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
@@ -1151,10 +1167,13 @@ pub async fn interactive_inject(app: AppHandle, iface: Option<String>) -> CmdRes
 #[command]
 pub async fn fragment_inject(app: AppHandle, bssid: String, source_mac: Option<String>, iface: Option<String>) -> CmdResponse {
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
-    let src_mac = source_mac.unwrap_or_else(|| "00:11:22:33:44:55".into());
+    let src_mac = source_mac.filter(|s| !s.trim().is_empty());
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let args = vec!["--fragment".into(), "-a".into(), bssid.clone(), "-h".into(), src_mac.clone(), iface_in.clone()];
+    let mut args = vec!["--fragment".into(), "-a".into(), bssid.clone()];
+    if let Some(m) = &src_mac { args.push("-h".into()); args.push(m.clone()); }
+    args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
+    let src_mac = src_mac.unwrap_or_else(|| "(MAC real de la interfaz)".into());
     let body = format!("Binario: {}\nBSSID: {}\nMAC origen: {}\nInterface: {}\n\n{}", prog.display(), bssid, src_mac, iface_in, r.output);
     let body = with_iface_warn(body, &iface_warn);
     CmdResponse { success: r.success, output: wrap(&format!("Fragment Inject · {}", bssid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }

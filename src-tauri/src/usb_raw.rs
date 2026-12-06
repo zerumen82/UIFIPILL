@@ -1257,7 +1257,7 @@ mod tests {
         std::fs::write(&meta, target).unwrap();
         std::fs::write(&pcap, [0u8; 25]).unwrap();
         std::fs::write(&hash, good).unwrap();
-        let as_str = |p: &std::path::Path| p.to_str().unwrap();
+        fn as_str(p: &std::path::Path) -> &str { p.to_str().unwrap() }
         let (reuse, prev) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
         assert!(reuse);
         assert_eq!(prev.as_deref(), Some(good));

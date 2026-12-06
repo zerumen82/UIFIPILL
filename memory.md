@@ -5749,3 +5749,30 @@ NSIS 1.0.81 recompilado e instalado. Sin commit.
   hashcat v8 + M1/M2 fixes + UI extensions"); `git status` limpio, subido a
   `origin/master`. (La nota previa "Sin commit" quedaba desfasada: el commit es
   posterior a esta bitacora y ya está en el repo.)
+
+## 2026-12-06 (cont. 35) - Auditoria anti-fakes/hardcoding: 4 mejoras aplicadas
+Revision del codigo buscando fakes (exito simulado) y hardcoding. Resultado: la
+mayoria de `success:true` ya estaban condicionados a evidencia real (monitor_mode
+SET aceptado + beacons, `rx_alive=packets>0`; connect/require_bin/client_scan/
+ia_memory tras operacion real). 4 fixes aplicados:
+1. **MACs/BSSID placeholder** (`commands.rs`): `arp_replay_inject`, `beacon_flood`,
+   `chopchop_inject`, `rogue_ap`, `fakeauth_inject`, `cafe_latte_attack`,
+   `fragment_inject` usaban `00:11:22:33:44:55` / `ff:ff:ff:ff:ff:ff` por defecto.
+   Ahora **omiten** `-h`/`-a`/`-b` si no se pasan -> aireplay/mdk3/airbase usan la
+   MAC REAL de la interfaz o BSSID aleatorio. `app.js` ya no fuerza broadcast en
+   arpreply; logs muestran "interfaz"/"aleatorio".
+2. **`keygen.rs`**: quitado hardcode `~21.8M hashes`; ahora calcula el espacio real
+   (46656×9×52 = 21.840.192) desde las constantes y lo imprime exacto.
+3. **`crack_plan.rs` / `app.js`**: el "~15 h a 490 kH/s" del PCFG queda marcado
+   "orientativo … en una RTX 3060 Ti" (no es universal; atado a la GPU medida).
+4. **`eapol_hunt.rs`**: eliminado el default de lab `"La Fory 3H"`; `net_name` es
+   opcional y si falta el ESSID se deriva del beacon (el kick de netsh solo corre
+   si hay iface+nombre).
+- **No era fake (verificado)**: `capture.rs` `.expect("wpcap")` solo en tests
+  `lab_*` ignorados; la produccion (`native_capture`, `capture_until_eapol`) ya
+  usa `Wpcap::load()` con `Err` accionable ("Instala Npcap…").
+- **Bug real colateral**: `usb_raw.rs` test `aic_cache_reads_meta_and_hash_before_cleanup`
+  NO compilaba (closure con lifetime) -> `cargo test --lib` roto en el commit;
+  sustituido por `fn as_str`.
+- Verificado: lint 91/79, `cargo build --release` 0 warnings, `cargo test --lib`
+  **72 passed / 0 failed / 9 ignored**, `vite build` OK. Sin bump de version.
