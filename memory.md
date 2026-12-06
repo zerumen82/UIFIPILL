@@ -5512,3 +5512,236 @@ hc22000 + MIC real/cero + ESSID + keying + QoS/Order/ToDS + tests verdes.
 - npm run lint OK (88 invokes/76 onclicks); npx vite build OK.
 - cargo build --release 0 warnings; cargo test --lib --release 61 passed/0 failed/9 ignored.
 - Sin commit. Version actual 1.0.74 (sin bump en este paso).
+
+## 2026-12-05 (cont. 29) - Fix contencion cazador AIC + tiempos + re-scan (1.0.77)
+- Log real: doble caza (Auto-caza + ataque manual IA/simple) peleando por la unica
+  radio AIC -> spam "ya hay una captura" y aic_handshake de 85-102 s.
+- P1 app.js: pauseHunterForAttack ahora pausa TAMBIEN el cazador AIC
+  (_aicHuntStopRequested) y resumeHunterIfPaused lo reanuda (_hunterPausedAic).
+  runAicHandshake, si _aicBusy, ESPERA (hasta 120 s) en vez de fallar al instante.
+- P2: runAicHandshake defaults scan 10->8 s, observe 15->12 s. doScan: si netsh=0
+  y hubo captura AIC hace <20 s, espera re-enumeracion WiFi y reintenta netsh
+  (hasta 12 s) antes de saltar a usb-scan RT3070 (exit 1 = ruido).
+- P3: startAicHunter maxAttempts 20->8 (red sin material no da mas por insistir).
+- Verificado: node -c OK, audit-wiring 88/76, vite OK, NSIS 0 warnings.
+  Instalador UIFIPILL_1.0.77_x64-setup.exe. Sin commit.
+
+## 2026-12-05 (cont. 30) - E0-33: la captura AIC va al plan dirigido + registro de etapas agotadas (1.0.80, sin bump)
+- Log del usuario 07:55-07:58: `aic_handshake` capturo EAPOL real de `MIWIFI_APUM`
+  (`.22000` de 1 hash, `Parsed 1/1`) y luego lanzo **solo** `hashcat -a 0 rockyou`
+  (usb_raw.rs) -> `Exhausted 0/1`. El plan bueno (`crack_plan`) nunca vio ese hash.
+- Auditoria contra memory: `rockyou+best66` sobre ese mismo AP ya constaba **agotado
+  el 2026-11-23** (cont. 37) y `_autoCrackTried` vive solo en memoria -> se mato el
+  job redundante que habia lanzado (32 min de GPU ahorrados). Regla aplicada: no
+  repetir intentos fallidos documentados.
+- Bug propio corregido: puse la mascara ANTES del hashfile (`-a 3 <mask> <hash>`) ->
+  hashcat la leyo como hash (`Hash 'MIWIFI_APUM?d...': Separator unmatched`, exit -1).
+  Reordenado y medido de verdad: `MIWIFI_APUM+4d` (10.000) 17 s, `MIWIFI_APUM+8d`
+  (100 M) 3 m 29 s, `?d x8` (100 M) 3 m 29 s -> **las tres `Exhausted`, 0/1**.
+- Correccion honesta sobre el rendimiento: `CUDA_PATH` v12.4 existe pero hashcat cae a
+  OpenCL ("CUDA SDK Toolkit not installed"); **489 kH/s es lo normal en una 3060 Ti**
+  para `-m 22000`, no hay ganancia facil ahi (antes dije 700-900 kH/s: era incorrecto).
+- Cambios:
+  - `usb_raw.rs`: `finish()` ya NO lanza hashcat. Devuelve `crack_delegated=true`,
+    `hash_count` real y `success=true` solo si hay >=1 linea `WPA*01/02` (o `.cracked`
+    previo). Mensaje: "EAPOL capturado... crack delegado al plan".
+  - `app.js`: `runAicHandshake` y `usbRawHandshake` encadenan `autoCrackHandshake`
+    (techo 5 min, `_autoCrackTried`); se libera `_aicBusy` antes del plan (radio vs
+    CPU/GPU). Veredicto del auto-crack ahora cuenta **probadas vs omitidas**.
+    Nuevo `window.crackLedgerClear()`.
+  - `crack_ledger.rs` (nuevo): `%LOCALAPPDATA%\UIFIPILL\crack_ledger.json`
+    `{BSSID:{stage:{outcome,keyspace,at,material}}}`; solo `exhausted` y solo con el
+    MISMO `material` (ruta+bytes+mtime / mascara / version PCFG) permite omitir.
+    Override `UIFIPILL_LEDGER_PATH` para tests.
+  - `crack_plan.rs`: `stage_material()`; en `build_plan` las etapas agotadas quedan
+    `enabled=false` con `skip_reason` "ya agotada el <fecha> (N candidatas)"; el run
+    registra `exhausted`/`cracked`; comando `crack_ledger_clear`. `lib.rs`: mod+handler.
+  - `spec/02`: historia E0-33 con 5 criterios. `spec/03`: deuda D-15 (E2E instalada).
+- Verificado: `npm run lint` OK (89 invokes/76 onclicks, 0 huerfanos);
+  `npx vite build` OK; `cargo build --release` **0 warnings** (1 m 46 s);
+  `cargo test --lib` **67 passed / 0 failed / 9 ignored** (+6 nuevos: 4 de ledger,
+  identidad de mascara y preview que omite la etapa agotada y no la propaga a otro AP).
+- No se toco RF/driver/USB. Sin commit (no pedido). NSIS no recompilado.
+
+## 2026-12-05 (cont. 31) - E0-34: crack para CUALQUIER red (hashcat v8 + rockyou empaquetado + bruta cableada) — 1.0.81
+- Queja del usuario: "no centrarse solo en una red; varias formas de desencriptarlo
+  y nada sin cablear". Auditoria del PAQUETE INSTALADO (no del repo) y esto es lo
+  que habia: `_up_\tools` con 28 reglas y **0 wordlists** (sin `rockyou.txt`) ->
+  en el instalador las etapas `rockyou` y `rockyou+best66` se omitian SIEMPRE;
+  `best64.rule` inexistente (referencia muerta); `list_crack_assets` contaba
+  `env!("CARGO_MANIFEST_DIR")` grabado en compilacion (en dev "veia 15 wordlists"
+  que el paquete no lleva); la bruta por tandas vivia en `%TEMP%`, fuera del repo;
+  `pcfg_hints` pasaba `hintwords=`, opcion que hashcat v8 NO tiene (etapa muerta).
+- **hashcat v7.1.2 -> v8.1.0** en `tools/` (7z oficial 23.049.543 B,
+  sha256 876B8F03C980580A5293334476DDF9EBF5781C4F730C87373C1B4D44EEEA97A0):
+  se copiaron `modules/ OpenCL/ charsets/ masks/ tunings/ bridges/ pcfg/ feeds/
+  tables/ tokensets/`, `hashcat-8.1.dll`, `liblzma/libzstd/zlib1.dll` y las reglas.
+  Verificado: `hashcat --version` v8.1.0, `-I` ve la 3060 Ti por CUDA 13.5 y por
+  OpenCL 3.0. **backup v7 en `%TEMP%\opencode\hc7_backup`**.
+- `best64.rule` (102 lineas) recuperada del tag **v6.2.6** de hashcat: ni v7 ni v8
+  la distribuyen. Ahora la etapa `rockyou_best64` existe de verdad.
+- `rockyou.txt` (133,4 MB, **14.344.391 lineas** - cuadra con la constante del
+  codigo) desde SecLists (tar.gz 50,8 MB). `tauri.conf` la empaqueta junto a
+  `wordlists/*`, `rules/*` y TODO lo que v8 necesita en runtime.
+- **PCFG medido** con el .22000 real de `MIWIFI_APUM`: gramatica por defecto =
+  **26.386.266.585** candidatas (`pcfg: OMEN escape..., 26386266585 guesses`) ->
+  ~15 h a 490 kH/s y las genera el motor host del plugin. Se deja VISIBLE con su
+  coste real y **deshabilitada** en el plan automatico; se lanza a mano con
+  `crack_custom` **modo 4** (nuevo en la UI y en el backend). `pcfg_hints`
+  eliminada en vez de dejarla mintiendo (en v8 el 2. posicional de `-a 4` es un
+  ruleset, no `hintwords=`).
+- Nuevas vias del plan (`crack_plan.rs`), todas cableadas:
+  `dict_ssid` (diccionario del propio SSID/BSSID/pistas), `dict_ssid_hybrid`
+  (esas candidatas + 4 digitos, `-a 6`), `mask_ssid_*` (patron del SSID: sufijo
+  decimal -> `?d`, hex -> `?h`, keyspace <=10^6; `Livebox-1234` ->
+  `Livebox-?d?d?d?d`), `hybrid_rockyou_1d` (143 M ~5 min, habilitada) y
+  `hybrid_rockyou_2d` (1,43 G ~48 min, visible y fuera del plan). Orden:
+  keygen -> wordlists/dict -> hibridos -> macaras -> PCFG.
+- **Bruta numerica cableada** (`crack_bruteforce_digits` + panel UI «Fuerza bruta
+  numerica (por tandas)»): `?d x N` con N=8..12 (WPA exige >=8 caracteres: hashcat
+  descarta mascaras de 7 el "smaller than the minimum password length"), tandas de
+  10^8, `--hwmon-temp-abort` (78 por defecto), `-w 1`, enfriado a <=70 C antes de
+  cada tanda, checkpoint `.restore` por tanda si hashcat llego a escribirlo y
+  estado `<hash>.bf<N>d.json` -> **reanudable**. Al agotar el espacio se anota
+  `exhausted` en el registro E0-33 (`brute_<N>d`). `crack_bruteforce_cancel`.
+- `list_crack_assets` (A2): solo rutas de runtime (carpeta del hashcat que se
+  ejecuta, `_up_/tools`, `_up_/tools/wordlists`, dirs de instalacion).
+- **Medido de verdad** (hashcat v8, hash real): `-a 0` diccionario -> `Exhausted`
+  exit 1; `-a 3 "Livebox-?d?d?d?d"` -> 10.000, `Exhausted` exit 1; `-a 6 rockyou
+  ?d` -> aceptado y recorre candidatas (orden `hash wl mask` correcto); flags de
+  la bruta -> `Watchdog: Temperature abort trigger set to 78c` y, con la GPU ya a
+  **83 C** por mis propias pruebas, **aborto real exit 2**: el watchdog funciona
+  (mi bucle lo trata como tanda no probada, enfria y repite).
+- Verificado: `npm run lint` OK (91 invokes / 79 onclicks, 0 huerfanos);
+  `npx vite build` OK; `cargo build --release` **0 warnings**;
+  `cargo test --lib` **69 passed / 0 failed / 9 ignored** (+3 tests nuevos:
+  patron de SSID, `count_hashes` y un test que recorre 5 formas de SSID reales
+  -MIWIFI_APUM, Livebox-1234, Jazztel_1A2B, WIFI_4F2A, ThomsonA1B2C3- y exige
+  que ninguna etapa omitida quede sin motivo).
+- Sin commit. NSIS **pendiente**: D-16 (verificar hashcat v8 + rockyou en la app
+  instalada; el instalador pasara de ~7 MB a ~50 MB). No se toco RF/driver/USB.
+
+### Seguimiento 2026-12-05 (cont. 31b) - paquete verificado + cierre de un hueco JS
+- **Paquete real comprobado sin instalar**: tras `npx tauri build --bundles nsis`
+  (NSIS `UIFIPILL_1.0.81_x64-setup.exe`, **67,7 MB**; instaladores previos 30,2;
+  con `rockyou` sube ~+37 MB), el staging `target/release/_up_/tools` contiene
+  todo lo declarado y se COPIO a una ruta **con espacios** para probarlo:
+  `hashcat.exe --version` -> v8.1.0; `-a 0 rockyou.txt` (14.344.391) `Parsed 1/1`;
+  `-a 4` PCFG carga `pcfg/`+`feeds/`; `Parsed Hashes: 1/1`. `best64.rule` presente.
+  `list_crack_assets` ya no puede listar material que no exista en `_up_/tools`.
+- **Bug propio de JS cazado por auditoria**: en `runBruteforceDigits` las ramas
+  `already_exhausted`/`already_cracked` del backend llegaron antes que el log de
+  `r.chunks_total` -> `TypeError` sobre `r.chunk_keyspace`. Reordenado + `return`
+  + `setAttackRunning(false)/showProgress(false)`. (No lo cazo `node -c`; lo cazo
+  releer el flujo. Regla confirmada: leer lo que se edita.)
+- Reverificado: `npm run lint` OK (91 invokes/79 onclicks), `npx vite build` OK.
+
+### Seguimiento 2026-12-05 (cont. 31c) - NSIS instalado, D-16 cerrada
+- `UIFIPILL_1.0.81_x64-setup.exe` instalado en silencio `/S` (currentUser) en
+  `%LOCALAPPDATA%\UIFIPILL` (antes corria la 1.0.77; cerrada antes de instalar).
+- Verificado en la app INSTALADA: `_up_\tools` completo (rockyou 14.344.391,
+  hashcat v8 + dlls, 29 reglas + best64, pcfg/feeds/bridges/tunings/tables/
+  tokensets/masks/charsets, 1715 modules, 2003 OpenCL, wordlists) y hashcat
+  v8.1.0 arranca desde esa carpeta con espacios (`-a 0 rockyou`, `-a 4`).
+- Arranque medido: proceso vivo y respondiendo, pero **pide UAC** (app
+  auto-elevada, un solo UAC por ejecucion) -> pendiente de aceptar por el
+  usuario; no se puede clicar UAC desde aqui. Panel "Assets" dentro de la app
+  queda como ultimo check visual (no un gap de codigo ni de empaquetado).
+
+## 2026-12-05 (cont. 32) - Dos agujeros honestos que delata el log de la app instalada
+- **Preflight `crack_backend_check` daba falso negativo con hashcat v8** (`[crack]
+  Sin backend OpenCL ... hashcat v7.x sin runtime`) justo cuando el backend
+  funcionaba (`hashcat (v8.1.0)`, `OpenCL Platform ID #1`, `Backend Device ID
+  #02`, GPU 3060 Ti, exit 0). Causa: yo buscaba `Platform #`/`Device #`, pero
+  v8 escribe **`Platform ID #` / `Device ID #`** y v8 puede ir por CUDA. Corregido
+  (`listed`, `broken`, `ready=ok&&listed&&!broken`); el mensaje ya no insiste en
+  "v7.x sin runtime" ni en instalar v8 (que ya va dentro).
+- **Una captura fallida PISABA un `.22000` bueno** (artifacto en temp/kilo se
+  quedo a **0 bytes** tras intentos sin material en otras redes; en el log,
+  `Q0030207711424`/`Livebox6-34D0`/`WIFI2` -> "pcap sin hash crackeable... Escrito
+  ...aic_handshake.pcap.22000"). Ahora `finish()` guarda el `.22000` valido
+  anterior y lo **restaura** si la captura nueva no produce material (mensaje
+  "Se conserva el .22000 anterior (no se pisa con uno vacio)"). `.pcap` sigue
+  siendo evidencia del intento actual.
+- **Mi propia afirmacion era inexacta**: `total` contaba **lineas no vacias**,
+  no lineas WPA*01/02. Corregido con `count_wpa_lines()`, asi
+  `success=hash_count` (E0-33) y `crack_delegated` solo con material real
+  crackeable, y `crack_plan` no recibe un `.22000` con basura. Ajusta la letra
+  de E0-33 a lo que el codigo hace de verdad.
+- Verificado: `cargo test --lib` **71 passed / 0 failed / 9 ignored** (+2 tests:
+  `count_wpa_lines`, `failed_capture_restores_previous_22000`).
+- NSIS recompilado (1.0.81, incluye lo anterior). No se toca RF/driver/USB. Sin commit.
+
+## 2026-12-05 (cont. 33) - Revisión a fondo del propio trabajo: 3 bugs reales encontrados y corregidos
+Revisado el diff completo de la sesión (no solo lo último). Bugs REALES (no cosméticos):
+1. **`finish()` leía el `.22000` previo DESPUÉS del conversor**: el comentario decía
+   "antes de sobrescribirlo" pero `read_prev_22000` se llamaba tras
+   `convert_pcap_to_22000_with_ssid`, así que leía el fichero ya pisado (vacío) y
+   la restauración del material bueno no habría ocurrido nunca. Movido antes.
+   El test unitario pasaba porque probaba los helpers por separado, no el orden.
+2. **«■ Detener» global relanzaba o envenenaba la bruta/plan**: `cancel_attack` solo
+   mata el proceso hijo; la bandera del módulo no se ponía. En la bruta, un kill
+   devuelve exit 1 (TerminateProcess) = indistinguible de «agotada» → la tanda
+   matada se habría contado como probada (falso negativo permanente) o se
+   relanzaba. En el plan, la etapa matada se anotaba `exhausted` en el registro
+   E0-33. Corregido: `cancel_attack` marca `request_plan_cancel()` /
+   `request_bruteforce_cancel()` ANTES de matar, y ambos bucles salen como
+   «cancelado» sin registrar nada. Además la bruta ahora exige EVIDENCIA de
+   hashcat para dar una tanda por agotada (`Status...: Exhausted` o
+   `Approaching final keyspace` con exit 1); un kill/error ya no se disfraza.
+3. **Sesiones `.restore` compartidas entre hashes**: el nombre era
+   `uifipill_bf<N>d_p<k>`; al cambiar de hash, un checkpoint del hash A se
+   reanudaba como si fuera del B (hashcat restaura el comando original: otro
+   fichero y otro `.cracked`). Ahora el sufijo es un FNV-1a de la ruta del hash.
+También corregidos en la misma pasada: `huntAllNetworks` contaba como éxito
+cualquier `r.hash22000` (la ruta casi siempre viene aunque falle) → exige
+`r.success`; mensajes/comentarios que aún decían «crack en un paso» (ahora el crack
+es el plan dirigido); log de enfriamiento cada 60 s (antes cada 10 s) y
+comentario WPA3 mal colocado en index.html.
+Verificado: `cargo test --lib` **71 passed / 0 failed / 9 ignored**;
+`cargo build --release` 0 warnings; `npm run lint` OK (91/79); `npx vite build` OK.
+NSIS 1.0.81 recompilado e instalado. Sin commit.
+
+## 2026-12-05 (cont. 34) - M1 sin M2: revisión de la lógica de captura y arreglo (sin hardcoding)
+- Pregunta del usuario: por qué solo M1 sin M2. Respuesta medida leyendo código + logs:
+  M1 es AP->STA; M2 lo manda el CLIENTE. Sin M2 (ni PMKID en M1) no hay hash.
+  En clientless (sin cliente real) M1 sin M2 es ESPERADO: no conocemos la PSK.
+- Agujeros reales encontrados (y arreglados) en `driver_re/usb_tx/src/aic_fw.rs`:
+  1. El flood bidireccional se saltaba si `eapol != 0`: un M1 de CUALQUIER STA ya
+     lo bloqueaba, justo en el caso "M1 sin M2". Ahora se decide por
+     `m2_client` (M2 enviado POR el cliente objetivo, a2=client).
+  2. Solo se hacía UNA ráfaga de deauth antes de observar. Ahora hay ciclos
+     (máx 3): deauth -> ventana observe_secs -> si no hay M2 del cliente y el
+     AP/cliente sigue activo, re-deauth y otra ventana (detecta cliente que
+     re-asocia tarde o duerme y se despierta).
+  3. `txdone` contaba como "entregado" un deauth fixed-rate SIN ACK. Ahora se
+     separa `sent` (escrito al chip) de `txdone` (confirmado por firmware, solo
+     en modo cfm) y se dice "(sin ACK)" en el log.
+  4. `assoc_ok` contaba CUALQUIER assoc response, incluida rechazada
+     (status != 0). Ahora solo status==0 cuenta y se imprime el status.
+  5. La banda alternativa solo se reintentaba si "0 EAPOL" (un M1 suelto la
+     saltaba). Ahora `aic_deauth.ps1` reintenta si NO hubo `m2_client` > 0.
+  6. No se avisaba de SAE/PMF. Nuevo `rsn_akms()`: imprime los AKM y avisa si el
+     AP anuncia SAE (puro o transición) o MFPR=1, porque entonces un cliente
+     puede no hacer el 4-way PSK.
+- `pcap_convert.rs`: `handshakes` contaba estados M1 aunque NO hubiera M2
+  (mensaje "1 handshakes" con 0 hashes). Ahora `handshake_count` = handshakes
+  COMPLETOS (M1+M2+ANonce) y se informa aparte "N M1/EAPOL sin M2".
+- `usb_raw.rs`: el mensaje distingue clientless, usa `m2_client`, y añade las
+  notas de SAE/PMF. `eapol_key_kind()` extraído y probado (M1/M2/M3 y el bit
+  Key Type 0x0008).
+- NO hardcoding: todos los contadores salen de las tramas reales; el veredicto
+  es "sin M2 del cliente" solo si `m2_client == 0` (no por suposiciones).
+- Verificado offline: `cargo test --bin aic_fw` **17 passed** (dos tests nuevos:
+  RSN AKM/caps con IE sintético y clasificación M1/M2/M3); `aic_fw` release 0
+  warnings; `cargo test --lib` **71 passed / 0 failed / 9 ignored**; lint/vite OK.
+- **SIN validación de RF**: haría falta una red propia con cliente real asociado.
+  La lógica nueva solo puede confirmarse al aire; no se afirma que capture M2.
+
+## 2026-12-06 - Version 1.0.82 (bump + instalable)
+- Bump 1.0.81 -> 1.0.82 en package.json, src-tauri/tauri.conf.json y
+  src-tauri/Cargo.toml (Cargo.lock se actualiza al compilar).
+- NSIS `UIFIPILL_1.0.82_x64-setup.exe` (67,7 MB) compilado e instalado en
+  silencio (/S, currentUser) en %LOCALAPPDATA%\UIFIPILL; version instalada
+  verificada 1.0.82. Incluye la logica M1/M2 nueva (aic_fw 00:45).
+- lint OK (91 invokes/79 onclicks). Sin commit.

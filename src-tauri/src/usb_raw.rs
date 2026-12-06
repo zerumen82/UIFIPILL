@@ -846,7 +846,10 @@ pub async fn aic_deauth(
     }
 }
 
-// ── D-13: aic_handshake — EAPOL + .22000 + crack en un paso (AIC sola) ───────
+// ── D-13 / E0-33: aic_handshake — EAPOL + .22000 en un paso (AIC sola) ──────
+// El crack NO se hace aquí: lo ejecuta el plan dirigido (`crack_plan_run_bg`)
+// desde la UI. Antes se lanzaba un `rockyou` suelto (sin reglas ni máscaras)
+// que además no dejaba rastro de etapas agotadas (medido 2026-12-05).
 #[derive(Serialize)]
 pub struct AicHandshakeResult {
     pub success: bool,
@@ -855,6 +858,10 @@ pub struct AicHandshakeResult {
     pub hash22000: String,
     pub cracked: String,
     pub output: String,
+    /// true = hay .22000 con hash(es) válidos y el crack queda para el plan.
+    pub crack_delegated: bool,
+    /// Nº real de líneas WPA*01/WPA*02 escritas.
+    pub hash_count: usize,
 }
 
 #[command]
@@ -866,13 +873,12 @@ pub async fn aic_handshake(
     count: Option<u32>,
     scan_secs: Option<u64>,
     observe_secs: Option<u64>,
-    wordlist: Option<String>,
     alt_bssid: Option<String>,
     alt_freq: Option<u16>,
 ) -> AicHandshakeResult {
     let fail = |msg: String| AicHandshakeResult {
         success: false, message: msg, pcap: String::new(), hash22000: String::new(),
-        cracked: String::new(), output: String::new(),
+        cracked: String::new(), output: String::new(), crack_delegated: false, hash_count: 0,
     };
     let bssid = bssid.trim().to_lowercase();
     if !is_mac(&bssid) { return fail("❌ BSSID inválido".into()); }
@@ -912,24 +918,18 @@ pub async fn aic_handshake(
     // pueden pedirla a la vez y dos rebinds WinUSB simultáneos se pisan (medido:
     // uno restaura el vendor mientras el otro abre el chip -> "pcap no generado").
     let _guard = aic_lock().lock().await;
+    let meta = format!("bssid={bssid}\nfreq={freq}\n");
+    // Comprobar la caché y guardar el hash ANTES de borrar la marca de objetivo.
+    let (reuse, prev_valid) = aic_cache_state(meta_file, &pcap_m, &hash22000, &meta);
+    if reuse {
+        let out = std::fs::read_to_string(log).unwrap_or_default();
+        return finish(&pcap_m, &hash_m, ssid.as_str(), out, alt_pcap, alt_hash, prev_valid).await;
+    }
+
     let _ = std::fs::remove_file(result_file);
     let _ = std::fs::remove_file(format!("{result_file}.out"));
     let _ = std::fs::remove_file(format!("{result_file}.alt.out"));
     let _ = std::fs::remove_file(&meta_file);
-
-    // Reutilizar una captura fresca del MISMO objetivo (mismo bssid+freq y <90 s)
-    // en vez de tirar lo ya capturado y volver a pedir WinUSB.
-    let meta = format!("bssid={bssid}\nfreq={freq}\n");
-    if let (Ok(b), Ok(t)) = (std::fs::read(&meta_file), std::fs::metadata(&pcap_m)) {
-        let s = String::from_utf8_lossy(&b);
-        let fresh = t.modified().ok()
-            .and_then(|m| m.elapsed().ok()).map(|d| d.as_secs() < 90).unwrap_or(false);
-        let has = std::fs::read(&pcap_m).map(|d| d.len() > 24).unwrap_or(false);
-        if s.contains(&format!("bssid={bssid}")) && s.contains(&format!("freq={freq}")) && fresh && has {
-            let out = std::fs::read_to_string(log).unwrap_or_default();
-            return finish(&pcap_m, &hash_m, ssid.as_str(), out, alt_pcap, alt_hash, root.clone(), wordlist.clone()).await;
-        }
-    }
 
     let _ = std::fs::remove_file(&pcap);
     let _ = std::fs::remove_file(&hash22000);
@@ -963,10 +963,24 @@ pub async fn aic_handshake(
         let code = std::fs::read_to_string(format!("{result_file}.code")).unwrap_or_default();
         let tail: Vec<String> = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default()
             .lines().rev().take(12).map(|s| s.to_string()).collect();
-        return fail(format!("❌ pcap vacío ({pcap_len} B, sin paquetes) (result='{}' code='{}'). Últimas líneas:\n{}\nLog: {log}\n{log_text}",
+        let keep = restore_prev_22000(&hash22000, &prev_valid);
+        return fail(format!("❌ pcap vacío ({pcap_len} B, sin paquetes) (result='{}' code='{}'). Últimas líneas:\n{}\nLog: {log}\n{log_text}{keep}",
             res.trim(), code.trim(), tail.into_iter().rev().collect::<Vec<_>>().join("\n")));
     }
-    finish(&pcap, &hash22000, ssid.as_str(), log_text, alt_pcap, alt_hash, root.clone(), wordlist.clone()).await
+    finish(&pcap, &hash22000, ssid.as_str(), log_text, alt_pcap, alt_hash, prev_valid).await
+}
+
+fn aic_capture_fresh(pcap: &str) -> bool {
+    std::fs::metadata(pcap).ok().is_some_and(|t| {
+        t.len() > 24 && t.modified().ok()
+            .and_then(|m| m.elapsed().ok()).is_some_and(|d| d.as_secs() < 90)
+    })
+}
+
+fn aic_cache_state(meta_file: &str, pcap: &str, hash: &str, expected_meta: &str) -> (bool, Option<String>) {
+    let same_target = std::fs::read_to_string(meta_file).ok().as_deref() == Some(expected_meta);
+    if !same_target { return (false, None); }
+    (aic_capture_fresh(pcap), read_prev_22000(hash))
 }
 
 fn hlog_get(log: &str, key: &str) -> u32 {
@@ -981,8 +995,37 @@ fn hlog_get(log: &str, key: &str) -> u32 {
     v
 }
 
-// Convierte el/los pcap a .22000, los fusiona y lanza hashcat. Devuelve un
-// veredicto honesto: hash crackeado, hash no crackeado, o EAPOL parcial.
+/// Cuenta líneas con material crackeable real (WPA*01 PMKID / WPA*02 EAPOL).
+fn count_wpa_lines(text: &str) -> usize {
+    text.lines().filter(|l| {
+        let t = l.trim_start();
+        t.starts_with("WPA*01*") || t.starts_with("WPA*02*")
+    }).count()
+}
+
+/// `.22000` válido que ya había en disco ANTES de sobrescribirlo con una
+/// captura nueva (se lee antes de llamar al conversor).
+fn read_prev_22000(path: &str) -> Option<String> {
+    let prev = std::fs::read_to_string(path).ok()?;
+    if count_wpa_lines(&prev) > 0 { Some(prev) } else { None }
+}
+
+/// Si la captura no produjo nada crackeable, restaura el `.22000` anterior y
+/// devuelve una nota para el mensaje (nunca se deja un fichero vacío pisando
+/// material bueno).
+fn restore_prev_22000(path: &str, prev: &Option<String>) -> String {
+    match prev {
+        Some(p) => {
+            let _ = std::fs::write(path, p);
+            " Se conserva el .22000 anterior (no se pisa con uno vacío).".to_string()
+        }
+        None => String::new(),
+    }
+}
+
+// Convierte el/los pcap a .22000 y los fusiona. NO lanza hashcat (E0-33): el
+// crack lo hace el plan dirigido. Veredicto honesto: hash listo, EAPOL parcial
+// o pcap sin material.
 async fn finish(
     pcap: &str,
     hash22000: &str,
@@ -990,9 +1033,12 @@ async fn finish(
     log_text: String,
     alt_pcap: String,
     alt_hash: String,
-    root: std::path::PathBuf,
-    wordlist: Option<String>,
+    prev_valid: Option<String>,
 ) -> AicHandshakeResult {
+    // Material honesto: SOLO líneas WPA*01/WPA*02 cuentan como hash crackeable
+    // (no cualquier línea no vacía). Y NUNCA se pisa un `.22000` válido previo
+    // con uno vacío: una captura fallida no destruye el material que ya tenías.
+    // El llamador ya lo leyó antes de borrar el hash y lanzar la captura.
     let conv = crate::pcap_convert::convert_pcap_to_22000_with_ssid(
         pcap.to_string(), hash22000.to_string(), Some(ssid)).await;
 
@@ -1011,61 +1057,71 @@ async fn finish(
         let _ = std::fs::write(&hash22000, lines.join("\n"));
         alt_msg = format!(" Banda alternativa {}: {}.", alt_pcap, conv2.messages.join("; "));
     }
-    let total = std::fs::read_to_string(&hash22000).unwrap_or_default()
-        .lines().filter(|l| !l.trim().is_empty()).count();
+    let total = count_wpa_lines(&std::fs::read_to_string(&hash22000).unwrap_or_default());
 
     if total == 0 {
         // Distinguir "no hay nada" de "hay EAPOL parcial": un EAPOL suelto
         // (M1 o M3 sin pareja) no es crackeable y antes se reportaba como si
-        // el pcap estuviera vacio.
+        // el pcap estuviera vacio. Los contadores vienen del log REAL de aic_fw.
+        let m1 = hlog_get(&log_text, "m1="); let m2 = hlog_get(&log_text, "m2=");
+        let m3 = hlog_get(&log_text, "m3="); let eapol = hlog_get(&log_text, "eapol=");
+        // M2 del CLIENTE objetivo (m2_client=), no el global (puede ser de otro STA).
+        let m2c = hlog_get(&log_text, "m2_client=");
         let partial_n = conv.handshake_count + alt_partial;
-        let partial = if partial_n > 0 {
-            // Contadores REALES del log de aic_fw (eapol/m1/m2/m3), no el numero
-            // de AP+STA con EAPOL que cuenta pcap_convert.
-            let m1 = hlog_get(&log_text, "m1="); let m2 = hlog_get(&log_text, "m2="); let m3 = hlog_get(&log_text, "m3=");
-            let eapol = hlog_get(&log_text, "eapol=");
+        let partial = if partial_n > 0 || m1 > 0 || m2 > 0 || m3 > 0 {
             let n = if eapol > 0 { eapol } else { partial_n as u32 };
-            if m1 > 0 && m2 == 0 {
-                format!("Se vieron {n} EAPOL (m1={m1}, m2={m2}, m3={m3}) pero sin M2 del cliente ni PMKID en M1: no es crackeable. La red no tiene clientes reales o no expone PMKID. ")
+            let clientless = log_text.contains("clientless_result") || log_text.contains("clientless:");
+            let mut notes = String::new();
+            if log_text.contains("akm_sae=1") {
+                notes += "El AP anuncia SAE (WPA3): si el cliente elige SAE no habrá M1/M2 PSK. ";
+            }
+            if log_text.contains("MFPR=1") {
+                notes += "PMF obligatorio: el deauth sin protección se ignora. ";
+            }
+            if m1 > 0 && (m2c == 0) {
+                if clientless {
+                    format!("Se intentó SIN CLIENTE REAL (clientless): {n} EAPOL (m1={m1}, M2=0). M1 sin M2 es lo esperado (no conocemos la PSK): solo serviría un PMKID incluido en M1 y el AP no lo envió. {notes}")
+                } else {
+                    format!("Se vieron {n} EAPOL (m1={m1}, m2={m2}, m2_cliente={m2c}, m3={m3}) sin M2 del cliente ni PMKID en M1: no es crackeable. Causas posibles: cliente dormido/en otra banda, su M2 no se recibe, o el AP no expone PMKID. {notes}")
+                }
+            } else if m2 > 0 {
+                format!("Se vieron {n} EAPOL (m1={m1}, m2={m2}, m2_cliente={m2c}, m3={m3}) pero no se pudo construir el .22000 (falta ANonce/ESSID o el EAPOL no es válido). {notes}")
             } else {
-                format!("Se vieron {n} EAPOL (m1={m1}, m2={m2}, m3={m3}) pero sin hash crackeable (no se pudo construir la pareja M1+M2). ")
+                format!("Se vieron {n} EAPOL sin pareja M1+M2 utilizable (m1={m1}, m2={m2}, m3={m3}). {notes}")
             }
         } else {
             String::new()
         };
         return AicHandshakeResult { success: false,
-            message: format!("❌ pcap sin hash crackeable. {partial}{}{alt_msg}", conv.messages.join("; ")),
-            pcap: pcap.to_string(), hash22000: hash22000.to_string(), cracked: String::new(), output: log_text };
+            message: format!("❌ pcap sin hash crackeable. {partial}{}{alt_msg}{keep}", conv.messages.join("; "),
+                keep = restore_prev_22000(hash22000, &prev_valid)),
+            pcap: pcap.to_string(), hash22000: hash22000.to_string(), cracked: String::new(),
+            output: log_text, crack_delegated: false, hash_count: 0 };
     }
 
-    let wl = wordlist.filter(|w| !w.trim().is_empty()).unwrap_or_else(|| {
-        [root.join("..").join("..").join("tools").join("rockyou.txt"),
-         std::path::PathBuf::from(r"D:\PROJECTS\UIFIPILL\tools\rockyou.txt")]
-            .iter().find(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
-    });
-    let cracked = format!("{hash22000}.cracked");
-    let tools_dir = std::env::current_dir().unwrap_or_default();
-    let (hc_ok, hc, _) = crate::tools_detect::resolve_tool("hashcat.exe");
-    let crack_out = if !hc_ok || hc.is_empty() || !std::path::Path::new(&wl).exists() {
-        format!("hashcat o wordlist no encontrados (hc='{hc}' wl='{wl}')")
-    } else {
-        let hc2 = hc.clone(); let wl2 = wl.clone(); let h2 = hash22000.to_string(); let c2 = cracked.clone();
-        let out = tauri::async_runtime::spawn_blocking(move || {
-            crate::process_util::hidden_command(&hc2)
-                .args(["-m","22000","-a","0",&h2,&wl2,"-o",&c2,"--potfile-disable","--force"])
-                .current_dir(&tools_dir).output()
-        }).await;
-        match out { Ok(Ok(o)) => format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
-                    Ok(Err(e)) => format!("hashcat error: {e}"), Err(_) => "join error".into() }
+    // E0-33: aquí NO se lanza hashcat. El crack lo ejecuta el plan dirigido
+    // (`crack_plan_run_bg`) desde la UI: keygens, wordlists, reglas, máscaras y
+    // registro persistente de etapas agotadas. Antes se gastaba una pasada de
+    // `rockyou` suelto y el .22000 nunca entraba en el plan.
+    let cracked_path = format!("{hash22000}.cracked");
+    let ya_crackeado = std::fs::read_to_string(&cracked_path).unwrap_or_default()
+        .lines().map(str::trim).find(|l| !l.is_empty()).map(|s| s.to_string());
+    let (success, message) = match &ya_crackeado {
+        Some(pw) => (true, format!("✅ Handshake ya crackeado antes: {} (hash={hash22000})", pw)),
+        None => (true, format!(
+            "✅ EAPOL capturado y .22000 generado ({total} hash(es)). Crack delegado al plan dirigido \
+             (keygens → wordlists/reglas → máscaras); no se lanza hashcat suelto. pcap={pcap}")),
     };
-    let cracked_text = std::fs::read_to_string(&cracked).unwrap_or_default();
-    let success = !cracked_text.trim().is_empty();
-    let message = if success {
-        format!("✅ Handshake crackeado: {} (pcap={pcap}, hash={hash22000})", cracked_text.trim())
-    } else {
-        format!("⚠️ EAPOL capturado y .22000 generado ({total} hashes), pero no crackeado con la wordlist. {crack_out}")
-    };
-    AicHandshakeResult { success, message, pcap: pcap.to_string(), hash22000: hash22000.to_string(), cracked, output: format!("{log_text}\n{crack_out}") }
+    AicHandshakeResult {
+        success,
+        message,
+        pcap: pcap.to_string(),
+        hash22000: hash22000.to_string(),
+        cracked: ya_crackeado.unwrap_or_default(),
+        output: log_text,
+        crack_delegated: true,
+        hash_count: total,
+    }
 }
 
 // ── E0-32b: escaneo read-only de clientes AIC8800D80 (sin TX) ────────────────
@@ -1160,6 +1216,60 @@ pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn count_wpa_lines_only_counts_crackeable_material() {
+        assert_eq!(count_wpa_lines("WPA*01*pmkid*aa*bb*ssid\n"), 1);
+        assert_eq!(count_wpa_lines("WPA*02*mic*aa*bb*ssid*nonce*frame*00\n"), 1);
+        // Ni líneas vacías ni basura cuentan.
+        assert_eq!(count_wpa_lines("\n  \n#comentario\nWPA*01*x*a*b*s"), 1);
+        assert_eq!(count_wpa_lines("basura\nEscrito: fichero\nWPA*03*no"), 0);
+        assert_eq!(count_wpa_lines(""), 0);
+    }
+
+    #[test]
+    fn failed_capture_restores_previous_22000() {
+        let dir = std::env::temp_dir().join(format!("uifipill_keep22000_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let f = dir.join("x.22000");
+        let good = "WPA*02*mic*aa*bb*ssid*nonce*frame*00\n";
+        // Una captura previa válida…
+        std::fs::write(&f, good).unwrap();
+        let prev = read_prev_22000(f.to_string_lossy().as_ref());
+        assert!(prev.is_some());
+        // …la captura nueva deja el fichero vacío…
+        std::fs::write(&f, "").unwrap();
+        assert!(restore_prev_22000(f.to_string_lossy().as_ref(), &prev).contains("conserva"));
+        // …y se restaura lo que había.
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), good);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn aic_cache_reads_meta_and_hash_before_cleanup() {
+        let dir = std::env::temp_dir().join(format!("uifipill_aic_cache_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = dir.join("capture.meta");
+        let pcap = dir.join("capture.pcap");
+        let hash = dir.join("capture.pcap.22000");
+        let target = "bssid=00:11:22:33:44:55\nfreq=5180\n";
+        let good = "WPA*02*mic*aa*bb*ssid*nonce*frame*00\n";
+        std::fs::write(&meta, target).unwrap();
+        std::fs::write(&pcap, [0u8; 25]).unwrap();
+        std::fs::write(&hash, good).unwrap();
+        let as_str = |p: &std::path::Path| p.to_str().unwrap();
+        let (reuse, prev) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
+        assert!(reuse);
+        assert_eq!(prev.as_deref(), Some(good));
+        let (reuse_other, prev_other) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), "bssid=other\nfreq=5180\n");
+        assert!(!reuse_other);
+        assert!(prev_other.is_none());
+        std::fs::remove_file(&pcap).unwrap();
+        let (reuse_missing, prev_same) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
+        assert!(!reuse_missing);
+        assert_eq!(prev_same.as_deref(), Some(good));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn parses_chan_preflight_json() {

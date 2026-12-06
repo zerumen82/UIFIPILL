@@ -1,4 +1,4 @@
-﻿# spec/03 — PENDIENTES (deudas declaradas y riesgos)
+# spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
 > historia. Última revisión: 2026-12-03.
@@ -65,10 +65,15 @@ Lo dije mal al marcar «E2E con hardware» como pendiente. La capa RF/TX ya est�
   (+RTL8188FTV cliente); no hacen falta las 4.
 
 Lo único no ejecutado en vivo es **la interacción de UI** (clics en Modo IA con
-iaAttack→unToolLoop ya refactorizado). Eso **no es hardware**: el backend
+iaAttack→
+unToolLoop ya refactorizado). Eso **no es hardware**: el backend
 Ollama está verificado (lab_ollama_tools_real ... ok, tool_calls reales) y el
 exe arranca (MainWindowTitle='UIFIPILL'). No se inventa ese resultado.
 
 ## 2026-12-01 - E0-31 inicio AIC TX propia
 
 D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC sobre data EP1, no RT3070 TXWI; tests offline 11/11 + build 0 warnings. Falta validacion HW reversible en red propia con restauracion vendor `aicusbwifi/oem410.inf`, `TXDONE`/monitor independiente y EAPOL; no FIRMWARE(8); no deauth terceros. Ver E0-31.
+| D-15 | E0-33: verificacion E2E en la app INSTALADA (NSIS) | El encadenado `aic_handshake` -> `autoCrackHandshake` y el registro `crack_ledger.json` solo se verificaron con `cargo test --lib` (67 passed) y builds; falta medirlo con el instalador recompilado y una captura AIC real. | **ABIERTA 2026-12-05**: codigo implementado, lint/vite/cargo release 0 warnings y 67 tests verdes. No se genero NSIS ni se relanzo la app (seguia corriendo la 1.0.77 con el usuario dentro). Sin commit. |
+
+| D-16 | E0-34: paquete hashcat v8 + rockyou en el instalador | **CERRADA 2026-12-05**: NSIS `UIFIPILL_1.0.81_x64-setup.exe` (67,7 MB) instalado en silencio `/S` currentUser en `%LOCALAPPDATA%\UIFIPILL`, v1.0.81. En la app INSTALADA `_up_\tools` (ruta con espacios) estan `rockyou.txt` (14.344.391), `hashcat-8.1.dll`, `liblzma/libzstd/zlib1`, `hashcat.bin`, `hcstat2`, 29 reglas (`best64` OK), `pcfg/`, `feeds/`, `bridges/`, `tunings/`, `tables/`, `tokensets/`, `masks/`, `charsets/`, 1715 `modules`, 2003 `OpenCL`, `wordlists/`; y **hashcat v8.1.0 arranca desde esa carpeta**: `-a 0 rockyou` `Parsed 1/1`, `-a 4` PCFG OK. `list_crack_assets` no puede listar lo que no existe (sin rutas de compilacion). | **RESIDUO**: no se ha visto el panel dentro de la app porque el arranque pide **UAC** (app auto-elevada); aceptarlo y pulsar «Assets». Sin commit. |
+| D-17 | E0-31/E0-32: validar al aire la captura M1+M2 con la lógica nueva | Ciclos de deauth, flood decidido por `m2_client`, banda alternativa si no hay M2, aviso SAE/PMF y checkpoints de hashcat: todo verificado offline (17 tests aic_fw, 71 app), pero **no** con radio. | **ABIERTA 2026-12-05**: hace falta una red propia con un cliente real asociado (o un PMKID incluido en M1) para confirmar que se captura M1+M2. Sin commit. |

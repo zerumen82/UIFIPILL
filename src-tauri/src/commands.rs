@@ -1313,6 +1313,12 @@ pub(crate) async fn run_path_bg(app: &AppHandle, state: &State<'_, AppState>, at
 /// Cancelar un ataque en background por su ID
 #[command]
 pub async fn cancel_attack(state: State<'_, AppState>, attack_id: String) -> Result<CmdResponse, String> {
+    // Marcar la bandera del plan/bruta ANTES de matar el proceso: si solo se
+    // mata el hashcat, el plan puede leer el exit code como «agotada» y anotar
+    // un falso negativo en el registro E0-33 (o relanzar la tanda). Con la
+    // bandera puesta, el bucle devuelve «cancelado» sin registrar nada.
+    if attack_id == "crack_plan" { crate::crack_plan::request_plan_cancel(); }
+    if attack_id == "crack_bruteforce" { crate::crack_plan::request_bruteforce_cancel(); }
     let mut map = state.running_attacks.lock().unwrap();
     if let Some(child) = map.remove(&attack_id) {
         let _ = child.kill();

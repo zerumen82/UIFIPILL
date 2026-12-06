@@ -2,6 +2,7 @@
 // Éxito = .cracked escrito por hashcat (exit 0) o .cracked existente. Sin fakes.
 use crate::commands::CmdResponse;
 use crate::crack::valid_mask;
+use crate::crack_ledger;
 use crate::keygen::{self, KeygenAlg};
 use crate::tools_detect::resolve_tool;
 use crate::AppState;
@@ -80,15 +81,15 @@ fn supports_pcfg(major: Option<u32>) -> bool {
     major.map(|m| m >= 8).unwrap_or(false)
 }
 
-/// Hintword seguro para hashcat PCFG hints (coma-separado; sin espacios/inyección).
-fn sanitize_hintword(ssid: &str) -> Option<String> {
-    let s = ssid.trim();
-    if s.is_empty() || s.len() > 32 { return None; }
-    if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.') {
-        Some(s.to_string())
-    } else {
-        None
-    }
+/// E0-34: `.22000` con material real (≥1 línea WPA*01/WPA*02). El plan y la
+/// fuerza bruta no deben lanzar hashcat contra un fichero vacío.
+pub(crate) fn count_hashes(hash_file: &str) -> usize {
+    std::fs::read_to_string(hash_file)
+        .map(|s| s.lines().filter(|l| {
+            let t = l.trim_start();
+            t.starts_with("WPA*01*") || t.starts_with("WPA*02*")
+        }).count())
+        .unwrap_or(0)
 }
 
 /// Estima keyspace de una máscara hashcat (charset built-in). None si inválida/desconocida.
@@ -260,6 +261,103 @@ pub(crate) fn find_rule(name: &str) -> Option<String> {
     None
 }
 
+/// E0-34: máscaras derivadas del PATRÓN del SSID (no del SSID entero).
+/// Cubre nombres de fábrica con sufijo numérico (`Livebox-1234`) o hexadecimal
+/// (`WIFI_4F2A`). Sustituir el sufijo por `?d`/`?h` es mucho más barato que
+/// `SSID + ?d×8` y ataca justo la parte que varía entre routers del mismo modelo.
+fn ssid_pattern_masks(ssid: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let s = ssid.trim();
+    if s.len() < 4 { return out; }
+    // Sufijo decimal (1..=8 dígitos) al final del nombre.
+    let digits: String = s.chars().rev().take_while(|c| c.is_ascii_digit()).collect::<String>()
+        .chars().rev().collect();
+    if (1..=8).contains(&digits.len()) && digits.len() < s.len() {
+        let prefix = &s[..s.len() - digits.len()];
+        // El prefijo debe ser literal seguro para la máscara (se conserva el
+        // separador: `Livebox-` → `Livebox-?d?d?d?d`).
+        if let Some(lit) = sanitize_ssid_literal(prefix) {
+            let m = format!("{}{}", lit, "?d".repeat(digits.len()));
+            if mask_keyspace(&m).map(|k| k <= 1_000_000).unwrap_or(false) {
+                out.push((m.clone(), format!("Patrón del SSID: {} (sufijo decimal variable)", m)));
+            }
+        }
+    }
+    // Sufijo hexadecimal (4..=8) con al menos una letra a-f, al final del nombre.
+    let hexs: String = s.chars().rev().take_while(|c| c.is_ascii_hexdigit()).collect::<String>()
+        .chars().rev().collect();
+    let has_hex_letter = hexs.chars().any(|c| c.is_ascii_alphabetic());
+    if has_hex_letter && (4..=8).contains(&hexs.len()) && hexs.len() < s.len() {
+        let prefix = &s[..s.len() - hexs.len()];
+        if let Some(lit) = sanitize_ssid_literal(prefix) {
+            let m = format!("{}{}", lit, "?h".repeat(hexs.len()));
+            if mask_keyspace(&m).map(|k| k <= 1_000_000).unwrap_or(false) && !out.iter().any(|(x, _)| *x == m) {
+                out.push((m.clone(), format!("Patrón del SSID: {} (sufijo hex variable)", m)));
+            }
+        }
+    }
+    out
+}
+
+/// E0-33/E0-34: identidad del material que prueba una etapa. El registro
+/// persistente solo salta una etapa si el material es EXACTAMENTE el mismo:
+/// wordlist ampliada, regla nueva o máscara distinta reactivan la etapa.
+/// `ssid`/`bssid` entran aquí porque los diccionarios generados del objetivo
+/// dependen de ellos (y del año, que cambia sus sufijos).
+pub(crate) fn stage_material(stage: &PlanStage, ssid: &str, bssid: &str, external_generator: Option<&str>) -> Option<String> {
+    match stage.kind.as_str() {
+        "mask" => {
+            let mask = stage.label.strip_prefix("Máscara: ").unwrap_or(&stage.label);
+            Some(format!("mask:{}", mask))
+        }
+        "wordlist" => find_wordlist("rockyou.txt").map(|p| crack_ledger::file_material(&p)),
+        "wordlist_rule" => {
+            let wl = find_wordlist("rockyou.txt")?;
+            let rule_name = if stage.id == "rockyou_dive" { "dive.rule" }
+                else if stage.id == "rockyou_best66" { "best66.rule" }
+                else { "best64.rule" };
+            let rule = find_rule(rule_name)?;
+            Some(format!("{}|{}", crack_ledger::file_material(&wl), crack_ledger::file_material(&rule)))
+        }
+        "wordlist_path" => {
+            let p = stage.path.clone().or_else(|| {
+                let name = stage.label.strip_prefix("Diccionario ").unwrap_or("");
+                find_wordlist(name)
+            })?;
+            Some(crack_ledger::file_material(&p))
+        }
+        // Diccionario del objetivo: generado en cada ejecución a partir de
+        // SSID/BSSID/pistas. El año entra en la identidad porque los sufijos
+        // de año cambian el contenido.
+        "dict_ssid" | "dict_ssid_hybrid" => Some(format!(
+            "{}:{}|{}|{}", stage.kind, ssid.trim().to_lowercase(), bssid.trim().to_lowercase(), current_year()
+        )),
+        "hybrid_wordlist" => {
+            let wl = find_wordlist("rockyou.txt")?;
+            Some(format!("{}|{}", crack_ledger::file_material(&wl), hybrid_mask(stage)?))
+        }
+        "pcfg" => Some(format!("pcfg:v{}:default-grammar", hashcat_major().unwrap_or(0))),
+        "keygen" => Some(format!("keygen:{}", stage.id)),
+        "external_wordlist" | "external_feed" | "external_slow" | "external" => {
+            external_generator.map(crack_ledger::file_material)
+        }
+        _ => None,
+    }
+}
+
+/// Máscara del sufijo de las etapas híbridas `-a 6` (wordlist + máscara).
+fn hybrid_mask(stage: &PlanStage) -> Option<&'static str> {
+    if stage.id.ends_with("_2d") { Some("?d?d") }
+    else if stage.id.ends_with("_1d") { Some("?d") }
+    else { None }
+}
+
+fn current_year() -> i32 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| 1970 + (d.as_secs() / 31_536_000) as i32)
+        .unwrap_or(2026)
+}
+
 pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: Option<&str>) -> CrackPlan {
     let cracked_already = read_cracked(hash_file).is_some();
     let hc_ok = hashcat_prog().is_ok();
@@ -322,6 +420,25 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         });
     }
 
+    // 2b) E0-34: máscaras del PATRÓN del SSID (sufijo numérico/hex del propio
+    // nombre). Baratas (≤10^6) y dirigidas a la parte que cambia entre routers
+    // del mismo modelo: `Livebox-1234` → `Livebox-?d?d?d?d`.
+    for (i, (m, why)) in ssid_pattern_masks(ssid).into_iter().enumerate() {
+        let ks = mask_keyspace(&m);
+        stages.push(PlanStage {
+            id: format!("mask_ssid_{}", i),
+            label: format!("Máscara: {}", m),
+            kind: "mask".into(),
+            keyspace: ks,
+            why,
+            enabled: hc_ok && ks.map(|k| k > 0 && k <= 1_000_000u64).unwrap_or(false),
+            path: None,
+            skip_reason: if !hc_ok { Some("hashcat.exe no disponible".into()) }
+                else if !ks.map(|k| k > 0 && k <= 1_000_000u64).unwrap_or(false) { Some("Patrón del SSID fuera de presupuesto (≤10^6)".into()) }
+                else { None },
+        });
+    }
+
     // 3) Diccionarios locales
     let mut primary_wl: Option<String> = None;
     if let Some(wl) = find_wordlist("rockyou.txt") {
@@ -380,6 +497,29 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
                     else { None },
             });
         }
+        // E0-34: híbrido -a 6 (rockyou + sufijo numérico). 1 dígito = 143 M
+        // (~5 min a 490 kH/s): cabe en el plan. 2 dígitos = 1,43 G (~48 min):
+        // se marca con el coste real y queda fuera del plan automático.
+        stages.push(PlanStage {
+            id: "hybrid_rockyou_1d".into(),
+            label: "rockyou.txt + 1 dígito (híbrido -a 6)".into(),
+            kind: "hybrid_wordlist".into(),
+            keyspace: Some(14_344_391u64 * 10),
+            why: format!("Wordlist {} con un dígito añadido (hashcat -a 6): cubre «clave7», «clave1»…", wl),
+            enabled: hc_ok,
+            path: None,
+            skip_reason: if !hc_ok { Some("hashcat.exe no disponible".into()) } else { None },
+        });
+        stages.push(PlanStage {
+            id: "hybrid_rockyou_2d".into(),
+            label: "rockyou.txt + 2 dígitos (híbrido -a 6)".into(),
+            kind: "hybrid_wordlist".into(),
+            keyspace: Some(14_344_391u64 * 100),
+            why: format!("Wordlist {} con dos dígitos añadidos (hashcat -a 6): «clave12», «clave99»…", wl),
+            enabled: false,
+            path: None,
+            skip_reason: Some("1,43·10^9 candidatas ≈ 48 min: fuera del plan automático (usar crack_custom -a 6)".into()),
+        });
     } else {
         stages.push(PlanStage {
             id: "rockyou".into(),
@@ -415,38 +555,68 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         });
     }
 
-    // 4) PCFG (hashcat v8+, -a 4) — probabilístico, muy útil
-    let major = hashcat_major();
-    let pcfg_ok = hc_ok && supports_pcfg(major);
-    let pcfg_reason = if !hc_ok {
+    // 3c) E0-34: diccionario derivado del PROPIO objetivo (SSID, partes del
+    // SSID, leet, cola/OUI del BSSID, años y sufijos). Se genera con
+    // `dictionary::generate_dictionary` (CPU) y se prueba con -a 0; la variante
+    // híbrida le añade 4 dígitos con -a 6. Sirve para CUALQUIER red: no
+    // depende de una wordlist externa.
+    let s = ssid.trim();
+    let dict_ok = hc_ok && !s.is_empty();
+    let dict_reason = if !hc_ok {
         Some("hashcat.exe no disponible".into())
-    } else if !supports_pcfg(major) {
-        Some(format!("Requiere hashcat v8+ con ataque -a 4 PCFG (detectado: {}).", major.map(|m| format!("v{}", m)).unwrap_or_else(|| "versión desconocida".into())))
+    } else if s.is_empty() {
+        Some("Sin SSID: el diccionario del objetivo necesita el nombre de la red".into())
     } else {
         None
+    };
+    stages.push(PlanStage {
+        id: "dict_ssid".into(),
+        label: "Diccionario del propio objetivo (SSID/BSSID)".into(),
+        kind: "dict_ssid".into(),
+        keyspace: None,
+        why: format!("Candidatas deterministas desde «{}» y su BSSID (variantes, leet, años, sufijos) — ataque -a 0.", s),
+        enabled: dict_ok,
+        path: None,
+        skip_reason: dict_reason.clone(),
+    });
+    stages.push(PlanStage {
+        id: "dict_ssid_hybrid".into(),
+        label: "Diccionario del objetivo + 4 dígitos (híbrido -a 6)".into(),
+        kind: "dict_ssid_hybrid".into(),
+        keyspace: None,
+        why: "Esas mismas candidatas con 4 dígitos añadidos (hashcat -a 6): «<ssid>2026» + «1234»…".into(),
+        enabled: dict_ok,
+        path: None,
+        skip_reason: dict_reason,
+    });
+
+    // 4) PCFG (hashcat v8+, -a 4). MEDIDO el 2026-12-05 con v8.1.0 sobre un
+    // .22000 real: la gramática por defecto son **26.386.266.585** candidatas
+    // (≈15 h a 490 kH/s) y las construye el motor host del plugin (más lento
+    // aún). Por eso la etapa se muestra con su coste REAL y queda fuera del
+    // plan automático; se lanza a mano con `crack_custom` (modo 4).
+    // Antes existía `pcfg_hints` pasando "hintwords=…": hashcat v8 NO tiene esa
+    // opción (el segundo posicional de -a 4 es un RULESET) → etapa muerta que
+    // siempre fallaba. Eliminada en vez de dejarla mintiendo.
+    let major = hashcat_major();
+    let pcfg_reason = if !hc_ok {
+        "hashcat.exe no disponible".to_string()
+    } else if !supports_pcfg(major) {
+        format!("Requiere hashcat v8+ con ataque -a 4 PCFG (detectado: {}).",
+            major.map(|m| format!("v{}", m)).unwrap_or_else(|| "versión desconocida".into()))
+    } else {
+        "26,4·10^9 candidatas (≈15 h a 490 kH/s): fuera del plan automático — lanzar a mano con crack_custom modo 4".into()
     };
     stages.push(PlanStage {
         id: "pcfg_default".into(),
         label: "PCFG (hashcat -a 4, gramática por defecto)".into(),
         kind: "pcfg".into(),
-        keyspace: None,
+        keyspace: Some(26_386_266_585),
         why: "Ataque probabilístico (hashcat v8+): genera candidatas por probabilidad desde gramática entrenada; bueno para contraseñas «humanas».".into(),
-        enabled: pcfg_ok,
+        enabled: false,
         path: None,
-        skip_reason: pcfg_reason.clone(),
+        skip_reason: Some(pcfg_reason),
     });
-    if let Some(hw) = sanitize_hintword(ssid) {
-        stages.push(PlanStage {
-            id: "pcfg_hints".into(),
-            label: format!("PCFG dirigido (hints: {})", hw),
-            kind: "pcfg_hints".into(),
-            keyspace: None,
-            why: format!("PCFG con pistas del objetivo (hintword='{}', derivado del SSID): prueba estructuras probables alrededor de esa palabra.", hw),
-            enabled: pcfg_ok,
-            path: None,
-            skip_reason: pcfg_reason,
-        });
-    }
 
     // 5) Generador externo opcional (wordlist / feed plugin / slow-candidates)
     if let Some(ext) = external_generator {
@@ -490,11 +660,30 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
     // wordlists → PCFG → máscaras → externos.
     stages.sort_by_key(|s| match s.kind.as_str() {
         "keygen" => 0,
-        "wordlist" | "wordlist_rule" | "wordlist_path" => 1,
-        "pcfg" | "pcfg_hints" => 2,
+        "wordlist" | "wordlist_rule" | "wordlist_path" | "dict_ssid" => 1,
+        // Híbridos después de los diccionarios puros (si la clave está en la
+        // wordlist, no hace falta mutarla) y antes de las máscaras.
+        "hybrid_wordlist" | "dict_ssid_hybrid" => 2,
         "mask" => 3,
-        _ => 4,
+        "pcfg" => 4,
+        _ => 5,
     });
+
+    // E0-33: no repetir lo que ya se agotó para ESTE AP con el MISMO material.
+    // Solo entran aquí etapas agotadas de verdad (nunca canceladas) y cuyo
+    // material no ha cambiado; si no, la etapa sigue habilitada.
+    for st in stages.iter_mut() {
+        if !st.enabled { continue; }
+        let mat = stage_material(st, ssid, bssid, external_generator);
+        if let Some(e) = crack_ledger::exhausted_entry(bssid, &st.id, mat.as_deref()) {
+            st.enabled = false;
+            st.skip_reason = Some(format!(
+                "ya agotada el {} ({} candidatas) para este AP — no se repite; window.crackLedgerClear() borra el registro para reintentar",
+                e.at,
+                e.keyspace.map(|k| k.to_string()).unwrap_or_else(|| "?".into())
+            ));
+        }
+    }
 
     CrackPlan {
         hash_file: hash_file.to_string(),
@@ -689,18 +878,41 @@ async fn run_stage(
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("PCFG agotado sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
-        "pcfg_hints" => {
-            let hint = sanitize_hintword(ssid).ok_or("SSID no utilizable como hint")?;
-            emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
-            let args = vec!["-m".into(), "22000".into(), "-a".into(), "4".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), "hints".into(), format!("hintwords={}", hint)];
+        "dict_ssid" | "dict_ssid_hybrid" => {
+            // Diccionario determinista del objetivo, escrito por dictionary.rs en
+            // tools/wordlists/<ssid>.txt y contado de disco (nunca del vector).
+            let r = crate::dictionary::generate_dictionary(ssid.to_string(), bssid.to_string(), None);
+            if !r.success {
+                return Err(format!("No se pudo generar el diccionario del objetivo: {}", r.message));
+            }
+            emit_progress(app, attack_id, &format!("[plan] {}: {} candidatas ({})…\n", stage.label, r.lines, r.path));
+            let mut args = vec!["-m".into(), "22000".into(), "-a".into()];
+            if stage.kind == "dict_ssid_hybrid" {
+                args.extend(["6".to_string(), "-o".to_string(), cracked_out.clone(), "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into()]);
+                args.push(hash_file.to_string());
+                args.push(r.path.clone());
+                args.push("?d?d?d?d".to_string());
+            } else {
+                args.extend(["0".to_string(), "-o".to_string(), cracked_out.clone(), "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into()]);
+                args.push(hash_file.to_string());
+                args.push(r.path.clone());
+            }
             let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
             check_hashcat_instance(&se)?;
-            if se.contains("Unknown option") || se.contains("Invalid attack mode") || se.contains("ruleset") && se.contains("No such file") {
-                return Err("hashcat no soporta PCFG+hints en esta instalación (etapa omitida).".into());
-            }
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con PCFG dirigido (hints).".into())); }
+            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con el diccionario del objetivo.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
-            Ok((false, format!("PCFG hints agotado sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
+            Ok((false, format!("Diccionario del objetivo agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
+        }
+        "hybrid_wordlist" => {
+            let wl = find_wordlist("rockyou.txt").ok_or("rockyou.txt no encontrado")?;
+            let mask = hybrid_mask(stage).ok_or("Máscara híbrida desconocida")?;
+            emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
+            let args = vec!["-m".into(), "22000".into(), "-a".into(), "6".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl, mask.to_string()];
+            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&se)?;
+            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con híbrido wordlist+dígitos.".into())); }
+            if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
+            Ok((false, format!("Híbrido wordlist+dígitos agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
         "external_wordlist" => {
             let ext = external_generator.ok_or("Sin wordlist externa")?;
@@ -768,9 +980,7 @@ pub async fn crack_plan_run_bg(
     // M-08a: pcap_to_22000 escribe el fichero aunque no encuentre PMKID/EAPOL.
     // No lanzar 8 etapas de hashcat contra un .22000 sin hashes (medido:
     // "No hashes loaded" en todas las etapas del plan del log 2026-11-23).
-    let valid = std::fs::read_to_string(&hash_file).map(|s| s.lines()
-        .filter(|l| l.trim_start().starts_with("WPA*01*") || l.trim_start().starts_with("WPA*02*"))
-        .count()).unwrap_or(0);
+    let valid = count_hashes(&hash_file);
     if valid == 0 {
         return Err("El .22000 no contiene líneas WPA*01/WPA*02 válidas: no hay material crackeable (no se lanza hashcat).".into());
     }
@@ -819,6 +1029,7 @@ pub async fn crack_plan_run_bg(
                         let line = format!("[plan] OK {} — {}", st.label, msg);
                         emit_progress(&app2, &attack_id, &format!("{}\n", line));
                         lines.push(line);
+                        crack_ledger::record_cracked(&bssid, &st.id, st.keyspace, stage_material(st, &ssid, &bssid, external_generator.as_deref()));
                         cracked = true;
                         won_stage = Some(st.id.clone());
                         break;
@@ -827,6 +1038,9 @@ pub async fn crack_plan_run_bg(
                         let line = format!("[plan] -- {} — {}", st.label, msg);
                         emit_progress(&app2, &attack_id, &format!("{}\n", line));
                         lines.push(line);
+                        // E0-33: agotada de verdad (no cancelada) => no se repite
+                        // para este AP mientras el material no cambie.
+                        crack_ledger::record_exhausted(&bssid, &st.id, st.keyspace, stage_material(st, &ssid, &bssid, external_generator.as_deref()));
                     }
                     Err(e) if e.contains("FALSO NEGATIVO EVITADO") => {
                         // No lanzar más etapas: todas caerían por el mismo lock
@@ -876,18 +1090,341 @@ pub async fn crack_plan_run_bg(
 
 #[command]
 pub async fn crack_plan_cancel() -> CmdResponse {
-    let g = PLAN_CANCEL.lock().unwrap();
-    if let Some(c) = g.as_ref() {
-        c.store(true, Ordering::Relaxed);
+    if request_plan_cancel() {
         CmdResponse { success: true, output: "Cancelación del plan solicitada.".into(), stderr: String::new(), exit_code: Some(-1) }
     } else {
         CmdResponse { success: false, output: "No hay plan en ejecución.".into(), stderr: String::new(), exit_code: None }
     }
 }
 
+/// Cancela el plan en curso (lo usa también `cancel_attack` con el «■ Detener»
+/// global, que si no solo mataba el proceso y el plan podía anotar como
+/// «agotada» una etapa que en realidad se interrumpió).
+pub fn request_plan_cancel() -> bool {
+    let g = PLAN_CANCEL.lock().unwrap();
+    if let Some(c) = g.as_ref() {
+        c.store(true, Ordering::Relaxed);
+        true
+    } else {
+        false
+    }
+}
+
+/// Igual para la fuerza bruta numérica (también durante el enfriado, cuando no
+/// hay proceso hashcat hijo que matar).
+pub fn request_bruteforce_cancel() -> bool {
+    let g = BF_CANCEL.lock().unwrap();
+    if let Some(c) = g.as_ref() {
+        c.store(true, Ordering::Relaxed);
+        true
+    } else {
+        false
+    }
+}
+
+/// E0-33: borra el registro persistente de etapas agotadas por AP.
+#[command]
+pub async fn crack_ledger_clear() -> CmdResponse {
+    match crack_ledger::clear() {
+        Ok(n) => CmdResponse {
+            success: true,
+            output: format!("Registro de etapas agotadas borrado ({n} entradas). Las etapas vuelven a estar disponibles."),
+            stderr: String::new(),
+            exit_code: Some(0),
+        },
+        Err(e) => CmdResponse {
+            success: false,
+            output: String::new(),
+            stderr: format!("No se pudo borrar el registro: {e}"),
+            exit_code: None,
+        },
+    }
+}
+
+// E0-34 (C1): fuerza bruta numérica POR TANDAS con control térmico.
+//
+// Medido en este equipo (2026-11-23/24): una corrida de `?d×9` sin control
+// acabó en un reinicio por `Kernel-Power 41` (estrés térmico). La solución que
+// funcionó fue trocear el espacio + `--hwmon-temp-abort` + esperar a que la GPU
+// enfríe entre tandas. Aquí queda como comando cableado (antes vivía en un
+// script suelto de %TEMP% que no estaba en el repo).
+//
+// Cada tanda fija el prefijo decimal y deja 8 dígitos libres (=10^8 ≈ 3-4 min
+// a ~490 kH/s). El progreso se guarda en `<hash>.bf<N>d.json`, así que cancelar
+// o apagar NO pierde el avance: al relanzar continúa por la tanda siguiente.
+static BF_CANCEL: once_cell::sync::Lazy<Mutex<Option<std::sync::Arc<AtomicBool>>>> =
+    once_cell::sync::Lazy::new(|| Mutex::new(None));
+
+/// Temperatura actual de la primera GPU NVIDIA, si `nvidia-smi` existe.
+fn gpu_temp_c() -> Option<u32> {
+    let exe = std::env::var("WINDIR")
+        .map(|w| format!("{w}\\System32\\nvidia-smi.exe"))
+        .unwrap_or_else(|_| r"C:\Windows\System32\nvidia-smi.exe".into());
+    if !Path::new(&exe).exists() { return None; }
+    let out = crate::process_util::hidden_command(&exe)
+        .args(["--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"])
+        .output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().next()?.trim().parse().ok()
+}
+
+fn bf_state_path(hash_file: &str, digits: u32) -> PathBuf {
+    PathBuf::from(format!("{}.bf{}d.json", hash_file, digits))
+}
+
+/// FNV-1a de 32 bits: sufijo estable por hash para nombrar las sesiones .restore.
+fn fnv1a(s: &str) -> u32 {
+    let mut h: u32 = 0x811c9dc5;
+    for b in s.as_bytes() {
+        h ^= *b as u32;
+        h = h.wrapping_mul(0x01000193);
+    }
+    h
+}
+
+/// 10^digits sin overflow (u64 soporta hasta 19 dígitos).
+fn digits_keyspace(digits: u32) -> Option<u64> {
+    if !(1..=12).contains(&digits) { return None; }
+    10u64.checked_pow(digits)
+}
+
+/// Espera (sin bloquear el runtime) a que la GPU baje a `target_c`.
+/// Devuelve false si se pidió cancelar.
+async fn wait_cooldown(app: &AppHandle, attack_id: &str, cancel: &std::sync::Arc<AtomicBool>, target_c: u32) -> bool {
+    for i in 0..180 { // techo: 30 min
+        if cancel.load(Ordering::Relaxed) { return false; }
+        match gpu_temp_c() {
+            Some(t) if t <= target_c => return true,
+            // Log cada 60 s (no cada 10 s): el enfriamiento puede durar minutos.
+            Some(t) if i % 6 == 0 => emit_progress(app, attack_id, &format!("[bruta] GPU a {} °C; enfriando hasta ≤{} °C antes de la siguiente tanda…\n", t, target_c)),
+            Some(_) => {}
+            None => return true, // sin nvidia-smi: decide --hwmon-temp-abort
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    }
+    true
+}
+
+/// Fuerza bruta numérica (`?d × digits`) por tandas, reanudable y con control
+/// térmico. Éxito SOLO con `.cracked` real. Al agotar todo el espacio se anota
+/// en el registro E0-33 para que el plan no lo repita en este AP.
+#[command]
+pub async fn crack_bruteforce_digits(
+    app: AppHandle,
+    hash_file: String,
+    digits: u32,
+    bssid: Option<String>,
+    ssid: Option<String>,
+    temp_abort: Option<u32>,
+) -> Result<serde_json::Value, String> {
+    if !Path::new(&hash_file).exists() {
+        return Err(format!("No existe el hash: {}", hash_file));
+    }
+    if count_hashes(&hash_file) == 0 {
+        return Err("El .22000 no contiene líneas WPA*01/WPA*02 válidas: no hay material crackeable.".into());
+    }
+    let keyspace = digits_keyspace(digits)
+        .ok_or_else(|| format!("Dígitos fuera de rango (1..=12): {}", digits))?;
+    // WPA-PSK exige ≥8 caracteres: una clave de 7 dígitos no puede existir y
+    // hashcat descarta la máscara ("smaller than the minimum password length").
+    if digits < 8 {
+        return Err(format!("Una clave WPA tiene al menos 8 caracteres: {} dígitos no es posible.", digits));
+    }
+    if read_cracked(&hash_file).is_some() {
+        return Ok(serde_json::json!({ "already_cracked": true, "cracked": read_cracked(&hash_file) }));
+    }
+    // E0-33 aplicado a la bruta: si este espacio ya se agotó para este AP con
+    // la MISMA máscara, no se vuelve a gastar GPU (hasta que se borre el
+    // registro). Es la misma regla que usa el plan dirigido.
+    let stage_id = format!("brute_{}d", digits);
+    let material = format!("mask:?d×{}", digits);
+    if let Some(e) = crack_ledger::exhausted_entry(bssid.as_deref().unwrap_or(""), &stage_id, Some(&material)) {
+        return Ok(serde_json::json!({
+            "already_exhausted": true,
+            "keyspace": keyspace,
+            "message": format!(
+                "?d×{} ya se agotó para este AP el {} ({} candidatas). No se relanza; window.crackLedgerClear() borra el registro si quieres repetirlo.",
+                digits, e.at, keyspace
+            )
+        }));
+    }
+
+    // Tanda = 10^8 candidatas (8 dígitos libres). Con 8 dígitos o menos: una
+    // sola tanda con el espacio completo.
+    let free = digits.min(8);
+    let prefix_len = digits - free;
+    let chunk_keyspace = 10u64.pow(free);
+    let chunks_total = 10u64.pow(prefix_len);
+    let abort_c = temp_abort.unwrap_or(78).clamp(60, 95);
+
+    let state_path = bf_state_path(&hash_file, digits);
+    let mut next = std::fs::read_to_string(&state_path).ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("next").and_then(|n| n.as_u64()))
+        .filter(|n| *n < chunks_total)
+        .unwrap_or(0);
+
+    let attack_id = "crack_bruteforce".to_string();
+    let cancel = std::sync::Arc::new(AtomicBool::new(false));
+    { *BF_CANCEL.lock().unwrap() = Some(cancel.clone()); }
+    let _ = app.emit("attack-started", serde_json::json!({
+        "id": attack_id, "bg": true,
+        "cmdline": format!("[bruta] ?d×{} por tandas ({} tandas de {})", digits, chunks_total, chunk_keyspace)
+    }));
+
+    let app2 = app.clone();
+    let attack_id2 = attack_id.clone();
+    let hash_file2 = hash_file.clone();
+    let tools_dir = hashcat_prog().ok()
+        .and_then(|p| Path::new(&p).parent().map(|q| q.to_path_buf()))
+        .unwrap_or_default();
+    tauri::async_runtime::spawn(async move {
+        let mut done = next;
+        let mut won = false;
+        let mut msg = String::new();
+        let started = std::time::Instant::now();
+        let mut tempaborts = 0u32;
+        while next < chunks_total {
+            if cancel.load(Ordering::Relaxed) { msg = "Cancelado (progreso guardado).".into(); break; }
+            // Enfriar antes de cada tanda si la GPU está caliente.
+            if !wait_cooldown(&app2, &attack_id2, &cancel, 70).await {
+                msg = "Cancelado (progreso guardado).".into(); break;
+            }
+            let prefix = if prefix_len == 0 {
+                String::new()
+            } else {
+                format!("{:0width$}", next, width = prefix_len as usize)
+            };
+            let mask = format!("{}{}", prefix, "?d".repeat(free as usize));
+            let pct = (next as f64 / chunks_total as f64) * 100.0;
+            let eta_min = if next > 0 {
+                let per_chunk = started.elapsed().as_secs_f64() / (next as f64);
+                Some(((chunks_total - next) as f64 * per_chunk / 60.0).round() as u64)
+            } else { None };
+            emit_progress(&app2, &attack_id2, &format!(
+                "[bruta] tanda {}/{} ({:.1}%) máscara={} {}…\n", next + 1, chunks_total, pct, mask,
+                eta_min.map(|m| format!("· ETA ≈ {} min", m)).unwrap_or_default()));
+            // Sesión por tanda Y POR HASH: el .restore de un hash no debe
+            // reanudarse como si fuera de otro (hashcat restauraría el comando
+            // original: otro fichero, otro .cracked). El sufijo FNV de la ruta
+            // del hash lo distingue.
+            let session = format!("uifipill_bf{}d_{:08x}_p{}", digits, fnv1a(&hash_file2), next);
+            let restore = tools_dir.join(format!("{}.restore", session));
+            let args: Vec<String> = if restore.exists() {
+                emit_progress(&app2, &attack_id2, &format!("[bruta] reanudando la tanda {} desde checkpoint…\n", next + 1));
+                vec!["-m".into(), "22000".into(), "--session".into(), session.clone(),
+                     "--restore".into(), "--force".into()]
+            } else {
+                vec![
+                    "-m".into(), "22000".into(), "-a".into(), "3".into(),
+                    "-o".into(), format!("{}.cracked", hash_file2),
+                    "--force".into(), "--potfile-disable".into(),
+                    "-w".into(), "1".into(),
+                    format!("--hwmon-temp-abort={}", abort_c),
+                    "--restore-timer=30".into(),
+                    "--session".into(), session.clone(),
+                    "--status".into(), "--status-timer=15".into(),
+                    hash_file2.clone(), mask.clone(),
+                ]
+            };
+            let (code, so, se) = run_hashcat(&app2, args, &attack_id2, &cancel).await;
+            if let Err(e) = check_hashcat_instance(&se) { msg = e; break; }
+            if read_cracked(&hash_file2).is_some() {
+                won = true;
+                msg = format!("✅ Clave encontrada (máscara {}).", mask);
+                break;
+            }
+            if cancel.load(Ordering::Relaxed) { msg = "Cancelado (progreso guardado).".into(); break; }
+            // Un exit code 1 NO basta para dar la tanda por probada: eso es lo
+            // que devuelve hashcat al agotar, pero también un proceso MATADO
+            // (p.ej. «Detener» global hace cancel_attack -> child.kill()).
+            // Marcar como agotada una tanda matada a medias sería un falso
+            // negativo permanente. Se exige la evidencia de hashcat.
+            let exhausted = so.contains("Status...........: Exhausted")
+                || so.contains("Approaching final keyspace") && code == 1;
+            let temp_abort = se.contains("Temperature limit")
+                || se.contains("Temperature abort")
+                || so.contains("Temperature limit");
+            if exhausted {
+                next += 1;
+                done = next;
+                let _ = std::fs::remove_file(&restore);
+                let st = serde_json::json!({ "digits": digits, "next": next, "updated": chrono::Local::now().to_rfc3339() });
+                let _ = std::fs::write(&state_path, st.to_string());
+            } else if temp_abort {
+                // Abortado por temperatura: NO se cuenta como probado. Se
+                // enfría y se repite la MISMA tanda (o se reanuda el .restore).
+                tempaborts += 1;
+                let t = gpu_temp_c().map(|t| format!("{} °C", t)).unwrap_or_else(|| "?".into());
+                emit_progress(&app2, &attack_id2, &format!(
+                    "[bruta] tanda {} abortada por temperatura (GPU {}) — se reintenta\n", next + 1, t));
+                if tempaborts >= 6 { msg = "Abortado 6 veces por temperatura. Progreso guardado; deja enfriar la GPU y relanza.".to_string(); break; }
+                if !wait_cooldown(&app2, &attack_id2, &cancel, 58).await { msg = "Cancelado (progreso guardado).".into(); break; }
+            } else {
+                // Parada externa (kill) o error de hashcat: no se afirma nada.
+                msg = format!(
+                    "Detenido en la tanda {}/{} (exit {}). NO se marca como agotada: el espacio no se ha probado entero. Progreso guardado. {}",
+                    next + 1, chunks_total, code,
+                    se.lines().next().unwrap_or("").trim());
+                break;
+            }
+        }
+        // Veredicto honesto
+        if won {
+            if let Some(b) = bssid.as_deref() {
+                crack_ledger::record_cracked(b, &format!("brute_{}d", digits), Some(keyspace), Some(format!("mask:?d×{}", digits)));
+            }
+            let _ = std::fs::remove_file(&state_path);
+        } else if done >= chunks_total && !cancel.load(Ordering::Relaxed) {
+            if let Some(b) = bssid.as_deref() {
+                crack_ledger::record_exhausted(b, &format!("brute_{}d", digits), Some(keyspace), Some(format!("mask:?d×{}", digits)));
+            }
+            let _ = std::fs::remove_file(&state_path);
+            msg = format!("Espacio completo ?d×{} agotado sin coincidencia ({:.0} min).", digits, started.elapsed().as_secs_f64() / 60.0);
+        } else if msg.is_empty() {
+            msg = format!("Interrumpido en la tanda {}/{} (progreso guardado).", done, chunks_total);
+        }
+        { *BF_CANCEL.lock().unwrap() = None; }
+        {
+            let st = app2.state::<AppState>();
+            let _ = st.running_attacks.lock().unwrap().remove(&attack_id2);
+        }
+        let _ = app2.emit("attack-completed", serde_json::json!({
+            "id": attack_id2,
+            "success": won,
+            "stdout": msg,
+            "stderr": "",
+            "exit_code": if won { 0 } else { 1 }
+        }));
+    });
+
+    Ok(serde_json::json!({
+        "attack_id": attack_id,
+        "digits": digits,
+        "keyspace": keyspace,
+        "chunk_keyspace": chunk_keyspace,
+        "chunks_total": chunks_total,
+        "start_chunk": next,
+        "ssid": ssid.unwrap_or_default(),
+    }))
+}
+
+#[command]
+pub async fn crack_bruteforce_cancel() -> CmdResponse {
+    let g = BF_CANCEL.lock().unwrap();
+    if let Some(c) = g.as_ref() {
+        c.store(true, Ordering::Relaxed);
+        CmdResponse { success: true, output: "Cancelación de la fuerza bruta solicitada (el progreso queda guardado).".into(), stderr: String::new(), exit_code: Some(-1) }
+    } else {
+        CmdResponse { success: false, output: "No hay fuerza bruta en ejecución.".into(), stderr: String::new(), exit_code: None }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Los tests que fijan UIFIPILL_LEDGER_PATH tocan una variable de proceso:
+    // deben turnarse o se pisan entre sí (los tests corren en paralelo).
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn mask_keyspace_basic() {
@@ -896,6 +1433,50 @@ mod tests {
         assert_eq!(mask_keyspace("A?d?d"), Some(100));
         assert!(mask_keyspace("?x").is_none());
         assert!(mask_keyspace("").is_none());
+    }
+
+    #[test]
+    fn preview_skips_stage_already_exhausted() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // E0-33: con un registro real (fichero temporal) y el MISMO material,
+        // build_plan deshabilita la etapa con motivo; otro AP no se ve afectado.
+        let dir = std::env::temp_dir().join(format!("uifipill_e033_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let ledger = dir.join("ledger.json");
+        std::env::set_var("UIFIPILL_LEDGER_PATH", &ledger);
+        let hash = dir.join("h.22000");
+        std::fs::write(&hash, "WPA*02*mic*112233445566*aabbccddeeff*4d69*nonce*eframe*00\n").unwrap();
+        let hash_s = hash.to_string_lossy().into_owned();
+        let had_rockyou = find_wordlist("rockyou.txt").is_some();
+
+        let before = build_plan(&hash_s, "MIWIFI_APUM", "88:0F:A2:49:39:A5", None);
+        let st = before.stages.iter().find(|s| s.id == "rockyou").expect("etapa rockyou");
+        assert_eq!(st.enabled, had_rockyou, "sin registro la etapa depende de que exista rockyou");
+
+        if had_rockyou {
+            let mat = stage_material(st, "MIWIFI_APUM", "88:0F:A2:49:39:A5", None);
+            crack_ledger::record_exhausted("88:0F:A2:49:39:A5", "rockyou", st.keyspace, mat);
+            let after = build_plan(&hash_s, "MIWIFI_APUM", "88:0F:A2:49:39:A5", None);
+            let st2 = after.stages.iter().find(|s| s.id == "rockyou").unwrap();
+            assert!(!st2.enabled, "etapa agotada => deshabilitada");
+            assert!(st2.skip_reason.as_deref().unwrap_or("").contains("ya agotada"));
+            // Mismo material en OTRO AP: no se salta (la clave no es la misma).
+            let other = build_plan(&hash_s, "MIWIFI_APUM", "AA:BB:CC:DD:EE:FF", None);
+            assert!(other.stages.iter().find(|s| s.id == "rockyou").unwrap().enabled);
+        }
+        std::env::remove_var("UIFIPILL_LEDGER_PATH");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stage_material_mask_identity() {
+        let st = PlanStage {
+            id: "mask_0".into(), label: "Máscara: ?d?d?d?d".into(), kind: "mask".into(),
+            keyspace: Some(10_000), why: String::new(), enabled: true, skip_reason: None, path: None,
+        };
+        // La identidad depende de la máscara, no del índice: cambiar de máscara
+        // reactiva la etapa aunque el id coincida.
+        assert_eq!(stage_material(&st, "", "", None).as_deref(), Some("mask:?d?d?d?d"));
     }
 
     #[test]
@@ -913,11 +1494,79 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_hintword_basic() {
-        assert_eq!(sanitize_hintword("MiRed_2.4"), Some("MiRed_2.4".into()));
-        assert_eq!(sanitize_hintword("Mi Red"), None);
-        assert_eq!(sanitize_hintword("a,b"), None);
-        assert_eq!(sanitize_hintword(""), None);
+    fn plan_covers_five_network_shapes() {
+        // E0-34: formas reales de SSID de routers domésticos. Antes solo se
+        // probaba la red del usuario a mano; ninguna de estas debe quedarse sin
+        // vías de ataque cableadas.
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("uifipill_5nets_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::env::set_var("UIFIPILL_LEDGER_PATH", dir.join("ledger.json"));
+        let hash = dir.join("h.22000");
+        std::fs::write(&hash, "WPA*02*mic*112233445566*aabbccddeeff*4d69*nonce*eframe*00\n").unwrap();
+        let hs = hash.to_string_lossy().into_owned();
+        let cases = [
+            ("MIWIFI_APUM", "88:0F:A2:49:39:A5"),
+            ("Livebox-1234", "34:8A:AE:11:22:33"),
+            ("Jazztel_1A2B", "00:1A:2B:11:22:33"),
+            ("WIFI_4F2A", "AA:BB:CC:11:22:33"),
+            ("ThomsonA1B2C3", "00:14:7F:11:22:33"),
+        ];
+        for (ssid, bssid) in cases {
+            let p = build_plan(&hs, ssid, bssid, None);
+            let dict = p.stages.iter().find(|s| s.id == "dict_ssid").expect("dict_ssid");
+            assert!(dict.enabled, "{}: dict_ssid debe estar habilitado", ssid);
+            assert!(p.stages.iter().any(|s| s.kind == "mask" && s.enabled), "{}: sin máscaras", ssid);
+            // Toda etapa omitida debe decir POR QUÉ (nada de huecos sin motivo).
+            for s in &p.stages {
+                if !s.enabled {
+                    assert!(s.skip_reason.as_deref().map(|r| !r.trim().is_empty()).unwrap_or(false),
+                        "{}: etapa {} omitida sin motivo", ssid, s.id);
+                }
+            }
+            // El keygen solo aparece si el SSID es de un modelo con algoritmo público.
+            if ssid.starts_with("Jazztel") {
+                assert!(p.stages.iter().any(|s| s.id == "keygen_comtrend" && s.enabled), "{}: falta keygen", ssid);
+            }
+            if ssid.starts_with("Thomson") {
+                assert!(p.stages.iter().any(|s| s.id == "keygen_thomson" && s.enabled), "{}: falta keygen", ssid);
+            }
+        }
+        // Patrón del propio SSID (sufijo variable) presente donde toca.
+        let p = build_plan(&hs, "Livebox-1234", "34:8A:AE:11:22:33", None);
+        assert!(p.stages.iter().any(|s| s.label.contains("Livebox-?d?d?d?d")));
+        // PCFG: visible con su coste REAL y fuera del plan automático (15 h).
+        let pcfg = p.stages.iter().find(|s| s.kind == "pcfg").expect("pcfg");
+        assert_eq!(pcfg.keyspace, Some(26_386_266_585));
+        assert!(!pcfg.enabled);
+        std::env::remove_var("UIFIPILL_LEDGER_PATH");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ssid_pattern_masks_targets_variable_suffix() {
+        // Sufijo decimal: se sustituye por ?d (10^4), no se concatena SSID+?d×8.
+        let m = ssid_pattern_masks("Livebox-1234");
+        assert!(m.iter().any(|(x, _)| x == "Livebox-?d?d?d?d"), "got {:?}", m);
+        // Sufijo hexadecimal con letras a-f → ?h (16^4).
+        let h = ssid_pattern_masks("WIFI_4F2A");
+        assert!(h.iter().any(|(x, _)| x == "WIFI_?h?h?h?h"), "got {:?}", h);
+        // Sin sufijo numérico/hex no se inventa nada.
+        assert!(ssid_pattern_masks("MIWIFI_APUM").is_empty());
+        // Prefijo demasiado corto o SSID sin patrón: nada.
+        assert!(ssid_pattern_masks("abc1").is_empty() || ssid_pattern_masks("abc1").iter().all(|(x, _)| x.contains("?d")));
+    }
+
+    #[test]
+    fn count_hashes_ignores_empty_and_comments() {
+        let dir = std::env::temp_dir().join(format!("uifipill_hashcount_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let f = dir.join("x.22000");
+        std::fs::write(&f, "WPA*01*aa*11*22*ssid\n#comentario\nWPA*02*bb*33*44*ssid\n").unwrap();
+        assert_eq!(count_hashes(&f.to_string_lossy()), 2);
+        std::fs::write(&f, "").unwrap();
+        assert_eq!(count_hashes(&f.to_string_lossy()), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

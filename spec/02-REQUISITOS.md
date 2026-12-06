@@ -200,3 +200,84 @@ Criterios de aceptacion (verificados lint + vite + cargo 0 warnings + 61 tests):
    `failed`); restauración a managed no se afirma sin verificar; eliminados
    hardcodes `~21.8M` y `6/8 frames`.
 
+
+### E0-33 APROBADA 2026-12-05 - La captura AIC no se queda en el rockyou suelto
+
+Historia: como usuario, cuando `aic_handshake` captura EAPOL y genera un
+`.22000` valido, el crack debe ejecutarse con el pipeline dirigido
+(`crack_plan`: keygens -> wordlists/reglas -> PCFG -> mascaras) y NO con un
+`rockyou` aislado; ademas la app no debe volver a gastar GPU en etapas que ya
+se agotaron para ESE AP con el MISMO material.
+
+Evidencia del problema (log 2026-12-05 07:55-07:58): `.22000` real de
+`MIWIFI_APUM` (1 hash, `Parsed 1/1`), `hashcat -a 0 rockyou` suelto ->
+`Exhausted 0/1` y mensaje "no crackeado con la wordlist". El plan bueno nunca
+vio ese hash. `best66` sobre el mismo AP ya constaba agotado desde
+2026-11-23 (memory cont. 37) y `_autoCrackTried` vive solo en memoria.
+
+Criterios de aceptacion:
+1. `aic_handshake` NO lanza hashcat; devuelve `hash22000`, `hash_count` real y
+   `crack_delegated=true`. `success=true` solo si hay >=1 linea WPA*01/WPA*02
+   (o `.cracked` previo); nunca se declara clave sin `.cracked`.
+2. La UI (`runAicHandshake` y `usbRawHandshake`) encadena
+   `autoCrackHandshake` (techo 5 min, `_autoCrackTried` por BSSID) cuando hay
+   material real.
+3. Registro persistente `%LOCALAPPDATA%\UIFIPILL\crack_ledger.json`:
+   `{BSSID:{stage_id:{outcome,keyspace,at,material}}}`. Solo `outcome=exhausted`
+   (nunca cancelado/falso negativo) permite omitir una etapa, y solo si el
+   `material` coincide (ruta+tamano+mtime / mascara / version PCFG).
+4. `crack_plan_preview` muestra esas etapas con `enabled=false` y
+   `skip_reason` "ya agotada el <fecha> (N candidatas)". Comando
+   `crack_ledger_clear` + `window.crackLedgerClear()` para reintentar.
+5. Mensaje honesto en el auto-crack: etapas probadas vs omitidas.
+
+Estado: **APROBADA / IMPLEMENTADA 2026-12-05** (verificacion en memory.md,
+sesion 2026-12-05).
+
+### E0-34 APROBADA 2026-12-05 - Crack para CUALQUIER red: municion real, varias vias y bruta cableada
+
+Historia: como usuario, el crack de una red NO debe depender de una unica forma
+(rockyou suelto) ni de material que el instalador no lleva. Cada red debe tener
+varias vias cableadas y verificables, y el panel de assets debe decir la verdad.
+
+Problemas medidos el 2026-12-05 (auditoria del PAQUETE instalado, no del repo):
+1. `%LOCALAPPDATA%\UIFIPILL\_up_\tools` tenia 28 reglas y **0 wordlists**
+   (`rockyou.txt` no existia): en el instalador las etapas `rockyou` y
+   `rockyou+best66` se omitian SIEMPRE. El crack real quedaba en keygens+macaras.
+2. `best64.rule` no existia en ninguna parte -> la etapa `rockyou_best64` era una
+   referencia muerta (hashcat v7 y v8 no la distribuyen).
+3. `list_crack_assets` contaba `env!("CARGO_MANIFEST_DIR")` grabado en
+   compilacion: en el PC de desarrollo "veia 15 wordlists" que el paquete NO
+   lleva; en otro PC veia 0.
+4. La fuerza bruta numerica por tandas con control termico vivia en un script
+   suelto de `%TEMP%` (fuera del repo, sin comando ni boton).
+5. `pcfg_hints` pasaba `hintwords=...` a hashcat: hashcat v8 NO tiene esa opcion
+   (el segundo posicional de `-a 4` es un RULESET) -> etapa muerta que fallaba.
+
+Criterios de aceptacion:
+1. El instalador lleva `tools/rockyou.txt` (14.344.391 lineas), `tools/wordlists/*`,
+   `tools/rules/*` (incluida `best64.rule`) y TODO lo que hashcat v8 necesita en
+   runtime: `hashcat-8.1.dll`, `liblzma/zstd/zlib1`, `bridges/`, `tunings/`,
+   `tables/`, `tokensets/`, `pcfg/`, `feeds/`, `OpenCL/`, `modules/`.
+2. `list_crack_assets` solo informa de rutas de RUNTIME (carpeta del hashcat que
+   se ejecuta, `_up_/tools`, `_up_/tools/wordlists`, dirs de instalacion). Nunca
+   rutas de compilacion.
+3. Plan dirigido (`crack_plan`) con vias para cualquier red:
+   - `dict_ssid`: diccionario generado del SSID/BSSID/pistas (`dictionary.rs`).
+   - `dict_ssid_hybrid`: esas candidatas + 4 digitos (`-a 6`).
+   - `mask_ssid_*`: patron del propio SSID (sufijo decimal -> `?d`, hex -> `?h`),
+     keyspace <=10^6. Ej.: `Livebox-1234` -> `Livebox-?d?d?d?d`.
+   - `hybrid_rockyou_1d`: `rockyou + ?d` (143 M, ~5 min), habilitada;
+     `hybrid_rockyou_2d` (1,43 G, ~48 min) visible y fuera del plan automatico.
+   - `pcfg_default`: visible con su coste REAL medido (26.386.266.585 candidatas
+     = ~15 h en esta GPU) y deshabilitada; se lanza a mano con `crack_custom`
+     modo 4 (nuevo en la UI). `pcfg_hints` eliminada (no existe en hashcat v8).
+4. `crack_bruteforce_digits` (nuevo comando) + panel «Fuerza bruta numerica (por
+   tandas)»: `?d x N` (8..12), tandas de 10^8, `--hwmon-temp-abort` configurable,
+   `-w 1`, enfriado a <=70 C antes de cada tanda, checkpoint `.restore` por tanda
+   si hashcat llego a escribirlo, estado `<hash>.bf<N>d.json` (reanudable), y al
+   agotar el espacio se anota `exhausted` en el registro E0-33.
+5. Nada de esta historia declara exito sin `.cracked` real (exit 0 de hashcat).
+
+Estado: **APROBADA / IMPLEMENTADA 2026-12-05** (v1.0.81; verificacion detallada
+en `memory.md`, sesion 2026-12-05 cont. 31). Deuda: E2E en la app instalada (D-15).

@@ -158,6 +158,7 @@
               <button id="simple-attack-btn" class="atk-btn atk-btn--green" onclick="simpleAttack()" style="padding:12px 22px;font-size:14px;font-weight:700">&#9889; Atacar</button>
               <button id="simple-stop-btn" class="atk-btn atk-stop" onclick="simpleStop()" style="padding:12px 22px;font-size:14px;font-weight:700;background:var(--red)">&#9632; Detener</button>
               <button id="simple-pwnagotchi-btn" class="atk-btn" onclick="simplePwnagotchiKit()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Guía para capturar con Pwnagotchi (RPi, externo) y crackear aquí">Kit Pwnagotchi</button>
+              <button id="attack-rescan-btn" class="atk-btn" onclick="window.rescanNow()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Volver a escanear redes a la carta (NO recarga la app ni borra los logs)">&#x21BB; Rescanear</button>
               <label id="ia-mode-label" title="Si está activo, Atacar usa solo tool-calling de Ollama; los pasos se ejecutan automáticamente sin confirmación (se registran en consola)" style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)">
                 <input type="checkbox" id="ia-mode-toggle" onchange="setIaMode(this.checked)" />
                 <span>Modo IA</span>
@@ -695,6 +696,7 @@
                           <option value="3">3 — máscara</option>
                           <option value="1">1 — combinator</option>
                           <option value="7">7 — máscara + dicc</option>
+                          <option value="4">4 — PCFG (hashcat v8, lento)</option>
                         </select>
                       </div>
                       <div class="field-row">
@@ -734,7 +736,38 @@
               </div>
             </details>
 
-            <!-- ══════════════════ WPA3 ══════════════════ -->
+            <!-- Bruta numérica por tandas (control térmico) -->
+            <details class="atk-section" id="sec-bruta">
+              <summary class="section-title">Números &#183; &#x1F522; Fuerza bruta numérica (por tandas)</summary>
+              <div class="wizard">
+                <div class="wiz-step">
+                  <div class="wiz-head">
+                    <span class="wiz-n">&#x1F522;</span>
+                    <div>
+                      <h3 class="wiz-title">?d &#215; N con control térmico</h3>
+                      <p class="wiz-desc">Solo dígitos, troceado en tandas: guarda el avance y enfría la GPU entre tandas. Reanudable tras cancelar o apagar.</p>
+                    </div>
+                  </div>
+                  <div class="atk-fields">
+                    <div class="field-row">
+                      <label>Hash:</label>
+                      <input id="bruta-hash" type="text" placeholder="capture_xxx.22000">
+                    </div>
+                    <div class="field-row">
+                      <label>Dígitos:</label>
+                      <input id="bruta-digits" type="number" min="8" max="12" value="10">
+                    </div>
+                  </div>
+                  <div class="wiz-btns">
+                    <button class="atk-btn" style="background:var(--gray)" onclick="useCrackHashForBruta()">Usar hash del crackeador</button>
+                    <button class="atk-btn" onclick="runBruteforceDigits()">Empezar / continuar</button>
+                    <button class="atk-btn" style="background:var(--gray)" onclick="cancelBruteforceDigits()">Detener</button>
+                  </div>
+                  <p id="bruta-hint" style="margin-top:8px;font-size:11px;color:var(--muted)"></p>
+                </div>
+              </div>
+            </details>
+
             <details class="atk-section" id="sec-wpa3">
               <summary class="section-title">Avanzado &#183; &#x1F409; WPA3 <span style="font-size:10px;font-weight:600;color:var(--orange);border:1px solid var(--orange);border-radius:99px;padding:2px 10px;vertical-align:middle">&#9888; requiere Linux</span></summary>
               <div class="wizard">

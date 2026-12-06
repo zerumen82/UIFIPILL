@@ -165,14 +165,24 @@ pub async fn crack_backend_check() -> CrackBackend {
         };
         // Ojo: `./OpenCL/: No such file or directory` CONTIENE "OpenCL" pero
         // significa exactamente lo contrario. Solo cuenta un Platform/Device real.
-        let broken = text.contains("./OpenCL/: No such file") || text.contains("No devices found") || text.contains("No platforms");
-        let listed = text.contains("Platform #") || text.contains("Device #");
+        let broken = text.contains("./OpenCL/: No such file")
+            || text.contains("No devices found")
+            || text.contains("No platforms")
+            || text.contains("No backend devices");
+        // hashcat v8 imprime `OpenCL Platform ID #1` / `Backend Device ID #02`
+        // (antes v7 usaba `Platform #1` / `Device #1`), y puede funcionar por
+        // CUDA aunque no haya runtime OpenCL. No se buscaban esos tokens y el
+        // preflight decia «sin backend OpenCL» con el backend funcionando.
+        let listed = text.contains("Platform #")
+            || text.contains("Platform ID #")
+            || text.contains("Device #")
+            || text.contains("Device ID #");
         let opencl = listed && !broken;
         let ready = ok && opencl;
         let message = if ready {
-            "Backend OpenCL disponible: el crack puede ejecutarse.".into()
+            format!("Backend de hashcat disponible: el crack puede ejecutarse. {text}")
         } else {
-            format!("Sin backend OpenCL (hashcat v7.x sin runtime). Las etapas fallarán con './OpenCL/: No such file or directory'. Instala hashcat v8+ con OpenCL; hasta entonces el éxito del pipeline es un .22000 válido guardado. {text}")
+            format!("Sin backend de hashcat. Las etapas fallarán. Comprueba hashcat.exe, sus DLLs (hashcat-8.1.dll, liblzma/libzstd/zlib1) y un runtime CUDA/OpenCL; hasta entonces el éxito del pipeline es un .22000 válido guardado. {text}")
         };
         CrackBackend { ready, hashcat: hc, opencl, message }
     }).await.unwrap_or_else(|_| CrackBackend {
@@ -200,36 +210,32 @@ pub async fn list_crack_assets() -> CrackAssets {
     rules.sort();
     let mut masks = ls(&base.join("masks"), "hcmask");
     masks.sort();
-    // Wordlists: carpeta tools de UIFIPILL + example.dict de hashcat.
+    // Wordlists: SOLO rutas de runtime (carpeta del hashcat que se va a
+    // ejecutar, su subcarpeta wordlists y los directorios de instalación).
+    // E0-34: antes se colaba `env!("CARGO_MANIFEST_DIR")`, grabado en
+    // compilación: en el PC del desarrollador el panel "veía" wordlists del
+    // repo que el paquete instalado NO contiene. En otro PC veía 0 y parecía
+    // que el material estaba roto. Qué se enseña = qué se puede usar.
+    let mut dirs_to_scan: Vec<std::path::PathBuf> = Vec::new();
+    let push_dir = |d: std::path::PathBuf, v: &mut Vec<std::path::PathBuf>| {
+        if !d.as_os_str().is_empty() && d.exists() && !v.contains(&d) { v.push(d); }
+    };
+    push_dir(base.clone(), &mut dirs_to_scan);
+    push_dir(base.join("wordlists"), &mut dirs_to_scan);
+    if let Some(parent) = base.parent() {
+        push_dir(parent.to_path_buf(), &mut dirs_to_scan);
+        push_dir(parent.join("_up_").join("tools"), &mut dirs_to_scan);
+        push_dir(parent.join("_up_").join("tools").join("wordlists"), &mut dirs_to_scan);
+    }
+    for d in crate::tools_detect::install_dirs_pub() {
+        push_dir(d.join("wordlists"), &mut dirs_to_scan);
+    }
     let mut wordlists: Vec<String> = vec![];
-    for dir in [&base, &base.parent().unwrap_or(&base).to_path_buf()] {
+    for dir in &dirs_to_scan {
         for name in ls(dir, "txt").into_iter().chain(ls(dir, "dict")) {
             let full = dir.join(&name).display().to_string();
             if !wordlists.contains(&full) {
                 wordlists.push(full);
-            }
-        }
-    }
-    for extra in [
-        dirs::data_local_dir().map(|p| p.join("UIFIPILL").join("tools")),
-        std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join("tools"))),
-        // Workspace tools/ (modo dev: hashcat.exe, rockyou.txt, reglas)
-        Some(
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .map(|p| p.join("tools"))
-                .unwrap_or_default(),
-        ),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        for d in [extra.clone(), extra.join("wordlists")] {
-            for name in ls(&d, "txt").into_iter().chain(ls(&d, "dict")) {
-                let full = d.join(&name).display().to_string();
-                if !wordlists.contains(&full) {
-                    wordlists.push(full);
-                }
             }
         }
     }
@@ -295,11 +301,11 @@ pub async fn crack_custom(
     rule: Option<String>,
     session: Option<String>,
 ) -> CmdResponse {
-    if !matches!(attack, 0 | 1 | 3 | 6 | 7) {
+    if !matches!(attack, 0 | 1 | 3 | 4 | 6 | 7) {
         return CmdResponse {
             success: false,
             output: String::new(),
-            stderr: "attack debe ser 0, 1, 3, 6 o 7".into(),
+            stderr: "attack debe ser 0, 1, 3, 4 (PCFG), 6 o 7".into(),
             exit_code: None,
         };
     }
@@ -361,7 +367,7 @@ pub async fn crack_custom(
         "--session".into(), session.unwrap_or_else(|| "uifipill".into()),
     ];
     if attack == 0 {
-        if let Some(r) = rule {
+        if let Some(r) = rule.clone() {
             // El desplegable de la UI devuelve SOLO el nombre ("dive.rule");
             // crack_plan_run_bg resuelve con find_rule, pero crack_custom
             // antes exigía una ruta ya existente y fallaba con "No existe
@@ -391,6 +397,25 @@ pub async fn crack_custom(
             args.push(wl);
         }
         3 => args.push(mask.unwrap()),
+        // PCFG (-a 4): sin argumento extra usa la gramática por defecto de
+        // hashcat v8 (`tools/pcfg/`). Admite un ruleset como segundo posicional.
+        4 => {
+            if let Some(r) = rule {
+                let rule_path = if std::path::Path::new(&r).exists() {
+                    r.clone()
+                } else {
+                    match crate::crack_plan::find_rule(&r) {
+                        Some(p) => p,
+                        None => return CmdResponse {
+                            success: false, output: String::new(),
+                            stderr: format!("No existe la regla '{}' en tools/rules/. Pulsa «Assets» para recargar.", r),
+                            exit_code: None,
+                        },
+                    }
+                };
+                args.push(rule_path);
+            }
+        }
         6 => {
             args.push(wl);
             args.push(mask.unwrap());

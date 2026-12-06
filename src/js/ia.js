@@ -316,7 +316,7 @@ window.iaConsoleAsk = async function (q) {
     'RESPONDE SOLO con bloques <tool_call>{"name":"nombre","arguments":{...}}</tool_call>, uno por herramienta, sin texto ni numeración.',
     'Herramientas: scan_networks, detect_adapters, profile_target, activate_monitor, capture_packets, convert_pcap, inspect_hash, crack_hash, restore_managed, verify_channel_rf, detect_clients, deauth_burst, aic_handshake, aic_scan_clients, aic_deauth.',
     'Plan sugerido: scan_networks y detect_adapters; si el usuario pide atacar, añade profile_target, verify_channel_rf, detect_clients, deauth_burst (solo con clientes reales), capture_packets (60s), convert_pcap, inspect_hash, crack_hash y restore_managed.',
-    'Con un AIC8800D80 (sin monitor) usa aic_handshake: deauth + captura EAPOL + .22000 + crack en un solo paso por WinUSB. NO uses trigger_handshake (retirado).',
+    'Con un AIC8800D80 (sin monitor) usa aic_handshake: deauth + captura EAPOL + .22000 en un solo paso por WinUSB; el crack lo hace luego el plan dirigido. NO uses trigger_handshake (retirado).',
     'Petición del usuario: ' + text
   ].join('\n') + await window.iaMemoryContext();
   var reply = '';
@@ -414,7 +414,7 @@ window.iaConsoleAskCommand = async function (q) {
   }
   if (/^(gatillo|trigger|auto.?gatillo)/.test(cmd)) {
     return 'El «gatillo» de cliente falso está RETIRADO: fabricaba un M2 con clave inventada (no crackeable). ' +
-      'Usa «handshake aic» (AIC8800D80: deauth + EAPOL + crack en 1 paso) o «atacar» con un cliente real detectado.';
+      'Usa «handshake aic» (AIC8800D80: deauth + EAPOL + .22000 en 1 paso y crack con el plan) o «atacar» con un cliente real detectado.';
   }
   if (/^(diccionario.?ia|wordlist.?ia|diccionario con ia|genera diccionario.?ia)/.test(cmd)) {
     var bssid = (window.getSelectedBssid && window.getSelectedBssid()) || (document.getElementById('attack-bssid') || {}).value || '';

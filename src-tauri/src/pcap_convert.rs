@@ -216,9 +216,15 @@ pub async fn convert_pcap_to_22000_with_ssid(pcap_path: String, output_path: Str
         });
         out_lines.push(line);
     }
-    for (_key, hs) in &handshakes {
-        if let Some(line) = build_hash_line(hs, &essid_de(&hs.apmac)) {
-            out_lines.push(line);
+    // Un estado M1 con M2 incompleto NO es un handshake crackeable: solo se
+    // cuenta como handshake el que produce hash line (M1+M2+ANonce). Antes se
+    // contaba cualquier M1 y el mensaje decia "1 handshakes" sin hash real.
+    let mut complete_hs = 0usize;
+    let mut incomplete_hs = 0usize;
+    for hs in handshakes.values() {
+        match build_hash_line(hs, &essid_de(&hs.apmac)) {
+            Some(line) => { out_lines.push(line); complete_hs += 1; }
+            None => { incomplete_hs += 1; }
         }
     }
     if ssid.is_none() && out_lines.iter().any(|l| l.split('*').nth(5).map(|f| f.is_empty()).unwrap_or(false)) {
@@ -227,7 +233,7 @@ pub async fn convert_pcap_to_22000_with_ssid(pcap_path: String, output_path: Str
 
     let hash_count = out_lines.len();
     let pmkid_count = pmkid_lines.len();
-    let handshake_count = handshakes.len();
+    let handshake_count = complete_hs;
 
     if let Err(e) = std::fs::write(&output_path, out_lines.join("\n")) {
         return ConvertResult {
@@ -238,7 +244,10 @@ pub async fn convert_pcap_to_22000_with_ssid(pcap_path: String, output_path: Str
     }
 
     messages.push(format!("Procesados {} paquetes", pkt_num));
-    messages.push(format!("Encontrados {} PMKIDs, {} handshakes", pmkid_count, handshake_count));
+    messages.push(format!("Encontrados {} PMKIDs, {} handshakes completos", pmkid_count, handshake_count));
+    if incomplete_hs > 0 {
+        messages.push(format!("{} M1/EAPOL sin M2: no crackeable (falta la respuesta del cliente)", incomplete_hs));
+    }
     messages.push(format!("Escrito: {}", output_path));
 
     ConvertResult {

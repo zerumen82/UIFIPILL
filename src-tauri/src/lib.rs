@@ -3,6 +3,7 @@ pub mod capture;
 mod connect;
 mod crack;
 mod crack_plan;
+mod crack_ledger;
 mod eviltwin;
 mod keygen;
 mod pwnagotchi_kit;
@@ -119,6 +120,9 @@ pub fn run() {
             crack_plan::crack_plan_preview,
             crack_plan::crack_plan_run_bg,
             crack_plan::crack_plan_cancel,
+            crack_plan::crack_ledger_clear,
+            crack_plan::crack_bruteforce_digits,
+            crack_plan::crack_bruteforce_cancel,
             pwnagotchi_kit::gen_pwnagotchi_kit,
             // WPA3: auditoría + rogue conf (sin ejecución en Windows)
             wpa3::wpa3_audit,
