@@ -5100,6 +5100,16 @@ window.applyHardwareGates = async function () {
 // scan que "ve" la antena cuando está en WinUSB) y se refresca la tabla de
 // Escanear + el selector de objetivo — clicables igual que el scan netsh.
 window.usbRawScan = async function () {
+  // No hardcodear la RT3070: el escaneo USB crudo SOLO procede si esa antena
+  // está realmente presente y viva por WinUSB. Si no está (p. ej. ahora toca la
+  // AIC8800D80), se omite sin gastar ~20 s ni pintar "exit Some(1)" enganoso.
+  try {
+    const st = await window.__invoke('usb_raw_status');
+    if (!st || !st.success) {
+      log('[usb-scan] RT3070 no disponible por USB crudo — se omite el escaneo USB (usa Escanear/AIC8800D80). ' + ((st && st.message) || ''), 'warn');
+      return false;
+    }
+  } catch (e) { /* si el chequeo falla, se intenta el scan igualmente (fallará honesto) */ }
   log('[usb-scan] Escaneando redes por USB crudo (channel hopping 1-13, ~20s)…', 'info');
   try {
     const r = await window.__invoke('usb_raw_scan', { durationSecs: 20 });

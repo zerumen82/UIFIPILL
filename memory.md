@@ -5776,3 +5776,14 @@ ia_memory tras operacion real). 4 fixes aplicados:
   sustituido por `fn as_str`.
 - Verificado: lint 91/79, `cargo build --release` 0 warnings, `cargo test --lib`
   **72 passed / 0 failed / 9 ignored**, `vite build` OK. Sin bump de version.
+
+## 2026-12-06 (cont. 36) - No asumir la RT3070: gate del scan USB crudo
+- Recordatorio del usuario: "no hardcodear nada; ahora mismo no está la 3070".
+- `usbRawScan()` (app.js) lanzaba `usb_raw_scan` (rt3070_scan.exe, ~20 s) SIEMPRE
+  que netsh veia 0 redes -> con la AIC8800D80 activa y SIN la RT3070, gastaba 20 s
+  y pintaba `[usb-scan] exit Some(1)` (ruido enganoso).
+- Fix: `usbRawScan` primero invoca `usb_raw_status`; si la RT3070 NO está
+  presente/viva por WinUSB, loguea honesto y retorna false SIN correr el scan. El
+  camino AIC (aic_*) es independiente y sigue funcionando sin la 3070.
+- Verificado: lint 91/79, `vite build` OK. Sin bump. (No hay MAC/antena
+  hardcodeada en produccion; las refs RT3070 son su modulo driver dedicado.)
