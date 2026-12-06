@@ -1,6 +1,21 @@
 # AGENTS.md — UIFIPILL Project
 
-> **NOTA 2026-12-06 (lee también `memory.md` cont. 11-34):** versión **1.0.82**.
+> **NOTA 2026-12-06 (lee también `memory.md` cont. 11-36 + `memory.md §1 cont. revisión 1.0.84`):** versión **1.0.84**.
+> **1.0.84:** revisión integral código+documentación (`memory.md` §1, 2026-12-06
+> cont. revisión): verde `npm run lint` 91/79 + `npx vite build` +
+> `cargo build --release` 0 warnings + `cargo test --lib` **72 passed / 9 ignored**
+> + `cargo test --bin aic_fw` **18** + `test-ia` 24; **130 comandos** registrados;
+> `package-lock.json` stale 1.0.80→1.0.84; docs sincronizados (`AGENTS`,
+> `README`, `spec/00..04`, `memory.md`); `spec/02 E0-18` refleja `iaConfirm`
+> AUTO (decisión 2026-11-27); `E0-24`/`wifi_probe_trigger`/`trigger_handshake`/
+> `wpa2_trigger` retirados; `E0-32 aic_deauth`; `hashcat v8.1.0` + rockyou
+> 14.344.391; `src/app.js` incluye `_scheduleFlush` anti-atasco + `[rescan]`.
+> **Nota de test roto conocido (no gate):** `cargo test` completo (no `--lib`)
+> falla `tests/pcap_convert_headless.rs` (`use pcap_convert`; `classify_line`/
+> `HashKind::{EapolAuthor,EapolM3,EapolM4}`/`hex_to_ascii` no coinciden con
+> `uifipill_lib::crack`; ESSID no hex); la verificación obligatoria es
+> `cargo test --lib`, que pasa. `cargo clippy` 33 warnings no bloqueantes.
+> **1.0.82** histórico:
 > **1.0.82 (cont. 30-34, commit `483376d`):** E0-33 registro de etapas agotadas
 > (`crack_ledger.rs`, override `UIFIPILL_LEDGER_PATH`) + crack delegado al plan
 > dirigido (el `.22000` no se pisa con uno vacío; `count_wpa_lines`); E0-34 hashcat
@@ -95,7 +110,7 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
 ## Reglas del proyecto
 1. **Verificación obligatoria tras tocar código**: `npm run lint` + `npx vite build`
    + `cd src-tauri && cargo build --release` (**0 warnings**) + `cargo test --lib`
-   (30 passed / 8 ignored rev. 2026-10-06 — los `lab_*` exigen HW). Entorno: el runner corta a
+   (72 passed / 9 ignored rev. 2026-12-06 — los `lab_*` exigen HW; verificación obligatoria `cargo test --lib`, no `cargo test` completo: `tests/pcap_convert_headless.rs` roto conocido). Entorno: el runner corta a
    ~30 s y mata el árbol de procesos → builds largos con `schtasks /create + /run`
    y sondeo del log.
 2. **Sin fakes/stubs**: ningún comando devuelve éxito simulado. Éxito = evidencia
@@ -298,7 +313,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 ## Key commands (Rust, `src-tauri/src/`)
 | file | purpose |
 |---|---|
-| `lib.rs` | registers all invoke handlers (**95 comandos** registrados) |
+| `lib.rs` | registers all invoke handlers (**130 comandos** registrados; `npm run lint`/audit-wiring reporta **91 invokes** UI) |
 | `commands.rs` | scan_wifi, scan_airodump (airodump-ng), pmkid_capture/convert/crack, capture_handshake/crack_handshake, wps_pin_bruteforce, wps_pbc_attack (reaver-wps -S), wps_pixiedust (reaver-wps -K 1), deauth/disassoc/fakeauth/arp_replay/chopchop/cafe-latte/interactive/fragment_inject (aireplay-ng), beacon_flood (mdk3), rogue_ap (airbase-ng), injection_test (aireplay-ng), list/kill/cancel_attack, pmkid_capture_bg/capture_handshake_bg/scan_airodump_bg/wps_pin_bruteforce_bg |
 | `monitor_mode.rs` | activate_monitor, restore_managed, set_monitor_channel, monitor_status (NPcap FFI) |
 | `wifi_adapter.rs` | detect_adapters, set_monitor_mode, set_managed_mode |
@@ -353,7 +368,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 - `README.md` — overview, requisitos y mapa «qué corre dónde» para el usuario.
 - `spec/` — especificación SDD creada 2026-10-06: `00-PRINCIPIOS` (constitución
   + Definición de Listo), `01-ARQUITECTURA`, `02-REQUISITOS` (épica E0
-  «Windows nativo», E0-01…E0-15), `03-PENDIENTES` (deudas declaradas),
+  «Windows nativo», E0-01…E0-34 + E0-32x/y + E-26/E-27 + M-*; `memory` histórico cita E0-01…E0-15 inicial), `03-PENDIENTES` (deudas declaradas),
   `04-EJERCITO` (flujo de agentes). Toda historia nueva pasa por `spec/02`
   antes de implementarse.
 

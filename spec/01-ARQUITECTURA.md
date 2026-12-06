@@ -1,7 +1,7 @@
 # spec/01 — ARQUITECTURA (procesos, contratos, módulos)
 
 > Invariante: cada `invoke` del frontend tiene handler Tauri registrado en
-> `lib.rs` (~95 comandos) y viceversa; args en **camelCase** (Tauri v2 los
+> `lib.rs` (**130 comandos** registrados; `npm run lint`/audit-wiring reporta **91 invokes** UI) y viceversa; args en **camelCase** (Tauri v2 los
 > convierte), respuestas en snake_case.
 
 ## Procesos

@@ -56,6 +56,18 @@ function queueScroll(elm) {
   else setTimeout(flush, 100);
 }
 
+// Programador a PRUEBA DE ATASCOS: ejecuta `fn` en el próximo frame Y como
+// respaldo por setTimeout(200ms). Si requestAnimationFrame no dispara (webview
+// sin composición, ventana ocluida, hilo saturado), el timeout garantiza el
+// volcado. Evita la "cola pegada": una bandera `queued` que nunca se resetea
+// hacía que dejara de salir stdout y la UI pareciera muerta (incl. rescan).
+function _scheduleFlush(fn) {
+  let done = false;
+  const run = () => { if (done) return; done = true; fn(); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  setTimeout(run, 200);
+}
+
 // Reconstruye #cv completo desde el historial (una sola pasada de DOM).
 function _renderConsoleTail() {
   const cv = $('cv');
@@ -116,8 +128,7 @@ function _flushLog() {
 function _queueLogFlush() {
   if (_logFlushQueued) return;
   _logFlushQueued = true;
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(_flushLog);
-  else setTimeout(_flushLog, 100);
+  _scheduleFlush(_flushLog);
 }
 
 function log(msg, level = 'info') {
@@ -1796,6 +1807,7 @@ window.doScan = async function () {
 
 // Botón "Rescan/refrescar": reescanear SIN recargar la app ni borrar logs.
 window.rescanNow = async function () {
+  log('[rescan] Reescaneando redes…', 'info');
   try { await window.doScan(); } catch (e) { log('[rescan] ' + e, 'warn'); }
   // re-sincronizar objetivo con lo que haya quedado en pantalla (sin borrar logs)
   try { if (window.renderTargetBar) window.renderTargetBar(); } catch (e) {}
@@ -4766,8 +4778,7 @@ function liveAppend(txt, level) {
   if (_liveBuf.length > 32768) { _flushLive(); return; }
   if (_liveFlushQueued) return;
   _liveFlushQueued = true;
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(_flushLive);
-  else setTimeout(_flushLive, 120);
+  _scheduleFlush(_flushLive);
 }
 
 // Listen for attack progress events (streaming en tiempo real).
@@ -4848,8 +4859,7 @@ listen('attack-progress', (event) => {
   }
   if (!_evtFlushQueued) {
     _evtFlushQueued = true;
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(_flushEvents);
-    else setTimeout(_flushEvents, 60);
+    _scheduleFlush(_flushEvents);
   }
 });
 

@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)](#requisitos)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2-orange?logo=tauri)](#arquitectura)
 [![Frontend](https://img.shields.io/badge/frontend-Vanilla%20JS-F7DF1E?logo=javascript)](#arquitectura)
-[![Version](https://img.shields.io/badge/version-1.0.48-0a7)](#instalación)
+[![Version](https://img.shields.io/badge/version-1.0.84-0a7)](#instalación)
 [![License](https://img.shields.io/badge/license-unspecified-lightgrey)](#licencia-y-política)
 [![Scope](https://img.shields.io/badge/scope-authorized)](#política-de-uso)
 
@@ -37,7 +37,7 @@ Principios del proyecto (ver `AGENTS.md`, `spec/00-PRINCIPIOS.md`):
 - **Honestidad de reporte.** Si no se observó efecto, se dice. El bit ACK del
   firmware **no** se usa como prueba.
 - **Reversibilidad.** Cambios de driver (WinUSB) siempre restauran el vendor.
-  **No** se hace kick `FIRMWARE(8)`. **No** `aicloadfw`.
+  **No** se hace kick `FIRMWARE(8)` en RT3070/AIC; excepción medida y documentada: `rt73_init` carga firmware RT73 con kick `FIRMWARE(8)` y restaura vendor; **no** es el kick prohibido de RT3070. **No** `aicloadfw` (excepto vendor medido `aicloadfw` para restaurar AIC antes de rebind, `aic_restore_vendor`; no como solución principal).
 - **Acceso mínimo.** No se toca alimentación; no se borran paquetes de driver;
   logs a `C:\Users\Public`, nunca secretos en el repo.
 
@@ -171,11 +171,11 @@ sequenceDiagram
 **Sistema:** Windows 10/11 · PowerShell 5.1+ · derechos para UAC (rebind driver; la app
 funciona no-admin; la elevación es solo por script con log absoluto).
 
-**Drivers:** **Npcap 1.10+** (WinPcap-compatible + Dot11, monitor) · antenas con driver
+**Drivers:** **Npcap 1.10+** (WinPcap-compatible + Dot11, monitor; medido 1.10.5/1.82, `Dot11Support=1`; `\Device\NPF_WIFI_{GUID}` DLT127 / `NPF_` DLT1, `-F`, GUID mayúsculas) · antenas con driver
 Dot11 o USB crudo compatible · **AIC8800D80** vendor `aicusbwifi/oem410.inf` (+ testsigning
 testsigning para rebind WinUSB) · **netr28ux parcheado** para canal en monitor en RT3070 (rollback incluido).
 
-**Herramientas:** **hashcat 7.x** + wordlist (`tools/`, `rockyou.txt`) · reaver/wash port Windows ·
+**Herramientas:** **hashcat v8.1.0** + wordlist (`tools/`, `rockyou.txt`; **139,9 MB / 133,4 MiB · 14.344.391 líneas**) · reaver/wash port Windows ·
 airodump/aireplay/mdk3/airbase/aircrack (Windows nativo) · hcx* / bully / mdk3 / pixiewps
 (sin port Windows) · **WSL2 opcional**, no obligatorio · USBPcap (investigación).
 
@@ -210,7 +210,7 @@ no fake · local-first · **bitácora `memory.md`** · verificación tras tocar 
 Instalador **NSIS** generado en `src-tauri/target/release/bundle/nsis/`:
 
 ```
-UIFIPILL_1.0.48_x64-setup.exe
+UIFIPILL_1.0.84_x64-setup.exe
 ```
 
 Instala `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,
@@ -255,7 +255,7 @@ sin `onclick`/id huérfano; `audit-wiring.cjs` lo verifica.
 | `memory.md` | bitácora de sesiones (evidencia medida) + roadmap + RE driver + RX WinUSB |
 | `spec/00-PRINCIPIOS.md` | constitución + Definición de Listo |
 | `spec/01-ARQUITECTURA.md` | procesos, contratos, módulos |
-| `spec/02-REQUISITOS.md` | historias + criterios verificables (E0-01…E0-32) |
+| `spec/02-REQUISITOS.md` | historias + criterios verificables (E0-01…E0-34 + E0-32x/y + E-26/E-27 + M-*) |
 | `spec/03-PENDIENTES.md` | deudas declaradas + riesgos |
 | `spec/04-EJERCITO.md` | agentes + flujo |
 | `driver_re/usb_tx/AIC_TX.md` | AIC8800D80 TX/deauth técnico + E2E medido |
