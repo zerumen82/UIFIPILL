@@ -1,10 +1,31 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-07 (versión 1.0.85 — E0-35 + E0-36 + revisión de bugs/fakes):** verde `npm run lint`
+> (audit-wiring **94 invokes / 83 onclicks**) + `npx vite build` +
+> `cargo build --release` 0 warnings + `cargo test --lib` **77 passed / 9
+> ignored** + `test-ia` **25**; **134 comandos** registrados. Nueva columna
+> «Clientes» por red (recuento pasivo automático tras cada escaneo; ruta monitor
+> si existe, si no AIC por WinUSB; `–` = sin medir; es una cota inferior).
+> **E0-36 (honestidad del recuento):** un canal que la radio NO sintonizó ya no
+> se marca medido (se valida el canal del radiotap por trama; `off_channel`); las
+> redes sin medir van a `skipped[]` con motivo real (tooltip de `–`); progreso por
+> canal (`clients-progress`) + cancelación (`clients_scan_cancel`, «⏹ Detener»);
+> el recuento automático ya NO se dispara en el auto-scan de arranque y hay
+> checkbox «medir clientes» persistido (`localStorage`). El fallback AIC solo
+> entra si no se midió ningún canal.
+> Arreglados del review: `result=2` (vendor NO restaurado) ya no se reporta como
+> éxito en `aic_handshake`/`aic_mon_capture`; pcap en `%TEMP%` sin hardcode;
+> `.code` viejo borrado antes de cada ejecución; `aic_lock` también en
+> `aic_deauth`/`aic_scan_clients`; `_aicBusy` en todos los botones AIC; la
+> frecuencia cae al canal del objetivo (no 5180 fijo); dedupe real de MACs;
+> `#sab-meta` ya no acumula «N cliente(s)». Historia E0-35/E0-36 en `spec/02` y
+> deuda D-18 en `spec/03`.
+
 > **NOTA 2026-12-06 (lee también `memory.md` cont. 11-36 + `memory.md §1 cont. revisión 1.0.84`):** versión **1.0.84**.
 > **1.0.84:** revisión integral código+documentación (`memory.md` §1, 2026-12-06
 > cont. revisión): verde `npm run lint` 91/79 + `npx vite build` +
 > `cargo build --release` 0 warnings + `cargo test --lib` **72 passed / 9 ignored**
-> + `cargo test --bin aic_fw` **18** + `test-ia` 24; **130 comandos** registrados;
+> + `cargo test --bin aic_fw` **18** + `test-ia` 24 (hoy **25**); **130 comandos** registrados (hoy **133**, ver nota 2026-12-07);
 > `package-lock.json` stale 1.0.80→1.0.84; docs sincronizados (`AGENTS`,
 > `README`, `spec/00..04`, `memory.md`); `spec/02 E0-18` refleja `iaConfirm`
 > AUTO (decisión 2026-11-27); `E0-24`/`wifi_probe_trigger`/`trigger_handshake`/
@@ -313,7 +334,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 ## Key commands (Rust, `src-tauri/src/`)
 | file | purpose |
 |---|---|
-| `lib.rs` | registers all invoke handlers (**130 comandos** registrados; `npm run lint`/audit-wiring reporta **91 invokes** UI) |
+| `lib.rs` | registers all invoke handlers (**134 comandos** registrados; `npm run lint`/audit-wiring reporta **94 invokes** UI) |
 | `commands.rs` | scan_wifi, scan_airodump (airodump-ng), pmkid_capture/convert/crack, capture_handshake/crack_handshake, wps_pin_bruteforce, wps_pbc_attack (reaver-wps -S), wps_pixiedust (reaver-wps -K 1), deauth/disassoc/fakeauth/arp_replay/chopchop/cafe-latte/interactive/fragment_inject (aireplay-ng), beacon_flood (mdk3), rogue_ap (airbase-ng), injection_test (aireplay-ng), list/kill/cancel_attack, pmkid_capture_bg/capture_handshake_bg/scan_airodump_bg/wps_pin_bruteforce_bg |
 | `monitor_mode.rs` | activate_monitor, restore_managed, set_monitor_channel, monitor_status (NPcap FFI) |
 | `wifi_adapter.rs` | detect_adapters, set_monitor_mode, set_managed_mode |

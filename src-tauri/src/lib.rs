@@ -109,6 +109,8 @@ pub fn run() {
             eapol_convert::convert_ethernet_eapol,
             assoc_pmkid::convert_assoc_pmkid,
             client_scan::detect_clients,
+            client_scan::scan_clients_all,
+            client_scan::clients_scan_cancel,
             // perfilador de objetivo (solo lectura)
             profiler::profile_target,
             // estrategia de crack (hashcat -m 22000, corre en Windows)
@@ -195,6 +197,7 @@ pub fn run() {
             usb_raw::aic_deauth,
             usb_raw::aic_handshake,
             usb_raw::aic_scan_clients,
+            usb_raw::aic_mon_capture,
             usb_raw_rx::usb_raw_rx,
         ])
         .run(tauri::generate_context!())

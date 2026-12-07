@@ -14,6 +14,7 @@ param(
     [string]$AltBssid = '',
     [int]$AltFreq = 0,
     [string]$AltPcap = '',
+    [string]$Freqs = '',
     [string]$Mode = 'kick',
     [string]$InstanceId = 'USB\VID_A69C&PID_8D83\20220103',
     [string]$VendorService = 'aicusbwifi',
@@ -115,6 +116,14 @@ try {
         # read-only: escanea clientes, NO transmite (count=0)
         $scanSecs = [Math]::Max(1,$FloodSecs); $obs = [Math]::Max(1,$TailSecs)
         $args = @('aic_deauth_client', $Bssid, "$Freq", "$scanSecs", "0", "$obs")
+    } elseif ($Mode -eq 'monitor') {
+        # RX monitor por USB crudo WinUSB (medido): crea la monitor vif una vez
+        # y reconfigura el canal por ME_CONFIG_MONITOR_REQ. Escribe .pcap
+        # (DLT 105, 802.11 crudo). No transmite.
+        $secs = [Math]::Max(1, [Math]::Min(120, $TailSecs))
+        $freqArg = if ($Freqs) { $Freqs } else { "$Freq" }
+        $pcapArg = if ($Pcap) { $Pcap } else { 'C:\Users\Public\aic_mon.pcap' }
+        $args = @('monmulti', $freqArg, "$secs", $pcapArg)
     } elseif ($Mode -eq 'capture') {
         # D-13: deauth (count>0) + captura EAPOL a .pcap (arg 11).
         # Sin -Client: descubre el cliente del AP en el scan (universal).

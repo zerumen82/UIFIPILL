@@ -291,6 +291,35 @@ if (!/aic_handshake/.test(toolsBlock) || !/aic_scan_clients/.test(toolsBlock) ||
   console.error('REGRESSION: ollama_tools no ofrece las herramientas AIC (la IA no puede usar la vía medida).'); bad++;
 }
 
+// ── E0-35/E0-36: clientes conectados por red en la tabla de escaneo ─────────
+// Recuento pasivo (sin TX) tras cada escaneo; la celda muestra «–» cuando no
+// hay medición (nunca un 0 inventado) y el motivo en el tooltip. El detalle
+// (MACs) se abre con clic en el número. E0-36 añade progreso y cancelación.
+if (!/scan_clients_all/.test(lib) || !/scan_clients_all/.test(appSrc)) {
+  console.error('REGRESSION: falta el comando scan_clients_all (E0-35).'); bad++;
+}
+if (!/clients_scan_cancel/.test(lib) || !/clients_scan_cancel/.test(appSrc) || !/stopClientsScan/.test(appSrc)) {
+  console.error('REGRESSION: falta la cancelación del recuento de clientes (E0-36).'); bad++;
+}
+if (!/id="clients-detail"/.test(html) || !/clientCountCell/.test(appSrc) || !/showClientsDetail/.test(appSrc)) {
+  console.error('REGRESSION: falta la columna/detalle de clientes por red (E0-35).'); bad++;
+}
+if (!/id="autoClientsChk"/.test(html) || !/_autoClientsEnabled/.test(appSrc)) {
+  console.error('REGRESSION: falta el checkbox «medir clientes» (E0-36).'); bad++;
+}
+if (!/listen\('clients-progress'/.test(appSrc)) {
+  console.error('REGRESSION: falta el progreso por canal del recuento (E0-36).'); bad++;
+}
+// La cabecera de la tabla debe tener 7 columnas (la 5ª es «Clientes»).
+const thead = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
+const thCount = (thead.match(/<th[\s>]/g) || []).length;
+if (thCount !== 7) {
+  console.error(`REGRESSION: la cabecera de #net-tbody tiene ${thCount} columnas, se esperaban 7 (E0-35).`); bad++;
+}
+if (/<td colspan="6">[\s\S]{0,200}empty-state/.test(html) || /<td colspan="6">[\s\S]{0,200}empty-row/.test(appSrc)) {
+  console.error('REGRESSION: la tabla de escaneo volvió a 6 columnas sin la de clientes (E0-35).'); bad++;
+}
+
 // ── E0-19: Consola con tool-calling real ────────────────────────────────────
 if (!/t\.tool_calls/.test(iaSrc) || !/window\.iaConsoleAsk\s*=\s*async function/.test(iaSrc)) {
   console.error('REGRESSION: la Consola vuelve a ignorar tool_calls (caerá en chat y el modelo se negará).'); bad++;

@@ -281,3 +281,80 @@ Criterios de aceptacion:
 
 Estado: **APROBADA / IMPLEMENTADA 2026-12-05** (v1.0.81; verificacion detallada
 en `memory.md`, sesion 2026-12-05 cont. 31). Deuda: E2E en la app instalada (D-15).
+
+### E0-35 APROBADA 2026-12-07 - Clientes conectados por red en la UI (recuento pasivo)
+
+Historia: como usuario, quiero ver en la tabla de escaneo cuantos clientes se
+ven en CADA red (no solo en el objetivo), para elegir donde merece la pena
+capturar un handshake sin atacar a ciegas.
+
+Decisiones del usuario (2026-12-07): **1b** medir automaticamente tras cada
+escaneo; **2a** ruta automatica (monitor Npcap si existe; si no AIC8800D80 por
+WinUSB); **3b** numero + lista de MACs al hacer clic; **4a** aplicar tambien los
+arreglos del review.
+
+Criterios de aceptacion:
+1. Columna «Clientes» en `#net-tbody` (7 columnas) con `–` cuando la red no se
+   midio: NUNCA un 0 inventado. `0` significa «ningun STA transmitio en la
+   ventana», no «sin clientes» absoluto (se indica en tooltip y detalle).
+2. Tras cada escaneo netsh se lanza un recuento pasivo en segundo plano
+   (`scan_clients_all`) sin bloquear el pintado; se omite si hay ataque/captura
+   en curso. Boton «Contar clientes» para repetirlo a mano.
+3. Una sola captura por ejecucion: `aic_lock` serializa AIC y `_aicBusy` cubre
+   tambien monitor/deauth/scan de clientes; dos rebinds WinUSB nunca a la vez.
+4. Ruta monitor: `activate_monitor` + `set_monitor_channel` por canal +
+   `native_capture`, y `restore_managed` al terminar. Si no entrega ni una trama
+   se reintenta por AIC (reutiliza `aic_mon_capture`, `aic_fw monmulti`, un UAC)
+   y se dice en el mensaje.
+5. El parser acepta DLT 127 (radiotap/Npcap), **105** (802.11 crudo del AIC) y 1.
+   Atribuye cada STA a su BSSID con las reglas medidas (ToDS/FromDS, sin
+   multicast, sin otra BSS del mismo router, umbral `minFrames`).
+6. Sin TX y sin fakes: `success=false` si no hay tramas o si el vendor no se
+   restauro (`result=2`); el pcap real se devuelve como evidencia.
+7. Config unica en `config/lab.json` (`clientsScan.secondsPerFreq=4`,
+   `minFrames=3`, `maxFreqs=8`); sin constantes dispersas.
+8. Clic en el numero -> `#clients-detail` con las MACs y la ventana; `#sab-meta`
+   muestra «👥 N» sin acumular texto al repetir la medicion.
+
+Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion: lint 93/82, vite,
+cargo release 0 warnings, `cargo test --lib` 74 passed (2 tests nuevos: DLT 105
+y umbral/multicast), test-ia 25. E2E al aire pendiente de aceptar UAC (D-18).
+
+### E0-36 APROBADA 2026-12-07 - Honestidad del recuento (canal real) + progreso y cancelacion
+
+Historia: como usuario, no quiero que una red que la antena NO pudo escuchar
+aparezca con «0 clientes» (falso 0); quiero ver «no medido» con el motivo, poder
+seguir el avance del recuento y poder detenerlo sin dejar la radio en monitor.
+
+Contexto: review 2026-12-07 de E0-35. `native_capture` devuelve `success=true`
+aunque capture 0 tramas y `set_monitor_channel` devuelve un `ChannelResult` que
+E0-35 ignoraba; con un monitor 2,4 GHz, una red de 5 GHz quedaba marcada como
+medida con 0 clientes.
+
+Criterios de aceptacion:
+1. Un canal solo cuenta como MEDIDO si el cambio de canal fue aceptado
+   (`ChannelResult.success`) y se oyeron tramas de ESE canal (campo CHANNEL del
+   radiotap). Si no, la red queda `–` con motivo; nunca «0».
+2. Cada trama se atribuye al canal pedido leyendo el radiotap (DLT 127); las
+   tramas de otro canal se cuentan aparte (`off_channel`) y se informan.
+   DLT 105 (AIC) y DLT 1 no llevan radiotap: se aceptan tal cual (no se puede
+   verificar el canal, se dice en el mensaje).
+3. El resultado incluye `skipped[]` (BSSID + motivo: canal no sintonizable,
+   0 tramas, pcap ilegible, fuera de `maxFreqs`) y la UI lo pinta en el tooltip
+   de `–` y en `#clients-detail`.
+4. El fallback AIC entra si NO se pudo muestrear ningun canal (antes solo si
+   `packets == 0`), no si ya hay canales medidos.
+5. Progreso por canal por evento `clients-progress` (fase, canal, hechos/total)
+   y cancelacion con `clients_scan_cancel` + campo `cancelled`. Cancelar restaura
+   managed antes de salir y no lanza el fallback AIC.
+6. El recuento automatico NO se dispara en el auto-scan de arranque; hay un
+   checkbox «medir clientes tras escanear» persistido en `localStorage`.
+7. Sin TX ni fakes: `success` sigue exigiendo tramas reales + vendor restaurado
+   (`result=0`). Configuracion en `config/lab.json > clientsScan`.
+8. Tests: parseo del canal radiotap, filtro por canal (tramas de otro canal no
+   atribuyen clientes), DLT 105 sin radiotap sigue aceptandose y round-trip
+   canal<->frecuencia.
+
+Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
+(cont. 41). E2E al aire sigue pendiente de aceptar UAC (D-18).
+

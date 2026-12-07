@@ -291,7 +291,12 @@ window.iaConsoleLog = function (text, who) {
 window.iaConsoleClear = function () {
   window.__iaConsoleLines = [];
   var el = document.getElementById("console-lines");
-  if (el) el.textContent = "";
+  if (!el) return;
+  // Borra SOLO las líneas de IA. Antes hacía `el.textContent = ""`, que
+  // eliminaba también #live-cv y #cv: tras «Limpiar» el log dejaba de pintarse
+  // para siempre (bug medido).
+  var lines = el.querySelectorAll(".ia-line");
+  for (var i = 0; i < lines.length; i++) lines[i].remove();
 };
 window.clearIaConsole = function () { window.iaConsoleClear(); };
 

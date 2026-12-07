@@ -30,6 +30,12 @@
     "autoPrepareTx": true,
     "prepareTimeoutSecs": 30
   },
+  "clientsScan": {
+    "note": "Recuento pasivo de clientes por red (E0-35). Es una COTA INFERIOR: solo se ven STAs que transmiten durante la ventana. secondsPerFreq x canales muestreados = duracion total.",
+    "secondsPerFreq": 4,
+    "minFrames": 3,
+    "maxFreqs": 8
+  },
   "driver": {
     "usbDmaCfgSano": 14685208,
     "rfcsr1Vivo": 241,

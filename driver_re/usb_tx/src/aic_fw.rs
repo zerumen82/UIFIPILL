@@ -592,7 +592,7 @@ fn pcap_pkt_header(len: usize) -> [u8; 16] {
     h
 }
 
-fn monitor_listen(h: &DeviceHandle<Context>, v: u8, freq: u16, secs: u64) -> usize {
+fn monitor_listen(h: &DeviceHandle<Context>, v: u8, freq: u16, secs: u64, pcap: &mut Option<std::fs::File>) -> usize {
     let band: u8 = if freq > 3000 { 1 } else { 0 };
     println!("monitor vif={v} freq={freq} band={band}: listening {secs}s...");
     let mut db = vec![0u8; 16384];
@@ -611,6 +611,11 @@ fn monitor_listen(h: &DeviceHandle<Context>, v: u8, freq: u16, secs: u64) -> usi
         let en = (RX_HRL + pl).min(n);
         let f = &db[RX_HRL..en];
         if f.len() < 24 { continue; }
+        if let Some(pf) = pcap.as_mut() {
+            use std::io::Write as _;
+            let _ = pf.write_all(&pcap_pkt_header(f.len()));
+            let _ = pf.write_all(f);
+        }
         let fc = u16::from_le_bytes([f[0], f[1]]);
         let ft = (fc >> 2) & 3;
         let st = (fc >> 4) & 0xf;
@@ -673,24 +678,40 @@ fn is_group(addr: [u8; 6]) -> bool {
     addr[0] & 0x01 != 0
 }
 
-fn monitor_p(h: &DeviceHandle<Context>, buf: &mut [u8], freq: u16, secs: u64) -> usize {
+fn open_mon_pcap(path: Option<&str>) -> Option<std::fs::File> {
+    let path = path?;
+    use std::io::Write as _;
+    match std::fs::File::create(path) {
+        Ok(mut f) => {
+            if f.write_all(&pcap_global_header()).is_ok() {
+                println!("monitor pcap={path} (DLT 105, 802.11 crudo)");
+                Some(f)
+            } else { println!("ERROR: no se pudo escribir la cabecera del pcap {path}"); None }
+        }
+        Err(e) => { println!("ERROR: no se pudo crear el pcap {path}: {e}"); None }
+    }
+}
+
+fn monitor_p(h: &DeviceHandle<Context>, buf: &mut [u8], freq: u16, secs: u64, pcap_path: Option<&str>) -> usize {
     let Some(v) = start_monitor_vif(h, buf) else { return 0 };
     if !set_monitor_channel(h, buf, freq) {
         println!("monitor channel {freq} MHz: configuration failed");
         return 0;
     }
-    monitor_listen(h, v, freq, secs)
+    let mut pcap = open_mon_pcap(pcap_path);
+    monitor_listen(h, v, freq, secs, &mut pcap)
 }
 
-fn monitor_multi_p(h: &DeviceHandle<Context>, buf: &mut [u8], freqs: &[u16], secs: u64) -> usize {
+fn monitor_multi_p(h: &DeviceHandle<Context>, buf: &mut [u8], freqs: &[u16], secs: u64, pcap_path: Option<&str>) -> usize {
     let Some(v) = start_monitor_vif(h, buf) else { return 0 };
     let mut total = 0;
+    let mut pcap = open_mon_pcap(pcap_path);
     for &freq in freqs {
         if !set_monitor_channel(h, buf, freq) {
             println!("monitor channel {freq} MHz: configuration failed; stopping");
             break;
         }
-        total += monitor_listen(h, v, freq, secs);
+        total += monitor_listen(h, v, freq, secs, &mut pcap);
     }
     println!("monitor multi: total frames={total}");
     total
@@ -2159,14 +2180,16 @@ fn main() {
             return;
         }
         let sec = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(12u64);
-        let n = monitor_multi_p(&h, &mut buf, &freqs, sec);
+        let pcap = std::env::args().nth(4);
+        let n = monitor_multi_p(&h, &mut buf, &freqs, sec, pcap.as_deref());
         println!("monitor multi: {} frames across {} channels", n, freqs.len());
         return;
     }
     if md == "mon" {
         let freq = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(2412u16);
         let sec = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(12u64);
-        let n = monitor_p(&h, &mut buf, freq, sec);
+        let pcap = std::env::args().nth(4);
+        let n = monitor_p(&h, &mut buf, freq, sec, pcap.as_deref());
         println!("monitor: {} frames", n);
         return;
     }

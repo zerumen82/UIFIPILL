@@ -14,6 +14,125 @@ fn mac_str(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(":")
 }
 
+/// DLT 105 = 802.11 crudo sin radiotap (lo escribe `aic_fw monmulti`).
+const DLT_IEEE802_11: u32 = 105;
+
+/// Recorre los registros de un pcap y entrega cada trama 802.11 (ya sin
+/// radiotap cuando el DLT es 127) + el canal del radiotap si existe.
+/// Devuelve (tramas válidas, DLT).
+/// Soporta 127 (radiotap, Npcap), 105 (802.11 crudo, AIC) y 1 (Ethernet).
+fn walk_pcap<F: FnMut(&[u8], Option<u16>)>(bytes: &[u8], mut on_frame: F) -> (usize, u32) {
+    if bytes.len() < 24 { return (0, 0); }
+    let le = bytes[0] == 0xd4;
+    let rd32 = |o: usize| -> Option<u32> {
+        let x = [*bytes.get(o)?, *bytes.get(o+1)?, *bytes.get(o+2)?, *bytes.get(o+3)?];
+        Some(if le { u32::from_le_bytes(x) } else { u32::from_be_bytes(x) })
+    };
+    let dlt = rd32(20).unwrap_or(127);
+    if dlt != 127 && dlt != DLT_IEEE802_11 && dlt != 1 { return (0, dlt); }
+    let mut packets = 0usize;
+    let mut off = 24usize;
+    while off + 16 <= bytes.len() {
+        let incl = rd32(off + 8).unwrap_or(0) as usize;
+        let start = off + 16;
+        let end = match start.checked_add(incl) { Some(e) if e <= bytes.len() => e, _ => break };
+        off = end;
+        let p = &bytes[start..end];
+        let (w, chan) = if dlt == 127 {
+            if p.len() < 10 { continue; }
+            let rt = u16::from_le_bytes([p[2], p[3]]) as usize;
+            if rt < 8 || rt > p.len() { continue; }
+            (&p[rt..], radiotap_channel(p))
+        } else { (p, None) };
+        if w.len() < 24 { continue; }
+        packets += 1;
+        on_frame(w, chan);
+    }
+    (packets, dlt)
+}
+
+/// Frecuencia (MHz) declarada por el radiotap, si el header la trae.
+/// E0-36: sin esto, un canal que la radio NO pudo sintonizar se marcaba como
+/// «medido 0» (falso 0). El campo CHANNEL es el bit 3 del present bitmap.
+fn radiotap_channel(p: &[u8]) -> Option<u16> {
+    if p.len() < 8 { return None; }
+    let it_len = u16::from_le_bytes([p[2], p[3]]) as usize;
+    if it_len < 8 || it_len > p.len() { return None; }
+    // Present bitmap (puede extenderse con el bit 31).
+    let mut off = 4usize;
+    let mut present0: u32 = 0;
+    loop {
+        if off + 4 > it_len { return None; }
+        let word = u32::from_le_bytes([p[off], p[off + 1], p[off + 2], p[off + 3]]);
+        if off == 4 { present0 = word; }
+        off += 4;
+        if word & 0x8000_0000 == 0 { break; }
+    }
+    let mut pos = off;
+    // TSFT (bit 0): 8 bytes alineados a 8.
+    if present0 & 0x01 != 0 {
+        pos = (pos + 7) & !7;
+        pos += 8;
+    }
+    // Flags (bit 1): 1 byte. Rate (bit 2): 1 byte.
+    if present0 & 0x02 != 0 { pos += 1; }
+    if present0 & 0x04 != 0 { pos += 1; }
+    // CHANNEL (bit 3): u16 freq + u16 flags, alineado a 2.
+    if present0 & 0x08 != 0 {
+        pos = (pos + 1) & !1;
+        if pos + 2 > it_len { return None; }
+        let f = u16::from_le_bytes([p[pos], p[pos + 1]]);
+        if f > 0 { return Some(f); }
+    }
+    None
+}
+
+/// Clasifica una trama 802.11 respecto a un AP concreto.
+/// Devuelve `(es_data, MAC del STA)` o `None` si la trama no prueba un cliente
+/// de ese AP. Mismas reglas medidas en 2026-11-26 (ver comentarios de abajo).
+fn sta_of_frame<'a>(w: &'a [u8], ap: &[u8; 6]) -> Option<(bool, &'a [u8])> {
+    let fc = u16::from_le_bytes([w[0], w[1]]);
+    let ftype = (fc >> 2) & 3;
+    let fsub = (fc >> 4) & 15;
+    let a1 = &w[4..10];
+    let a2 = &w[10..16];
+    let a3 = &w[16..22];
+    // (Re)Association Request del STA al AP también prueba cliente real,
+    // aunque aún no haya enviado datos (aca de asociarse).
+    if ftype == 0 && (fsub == 0 || fsub == 2) && a1 == ap && a2 != ap {
+        return Some((false, a2));
+    }
+    // FIX 2026-11-26: un móvil CONECTADO pero en idle envía frames
+    // Null (subtype 4) / QoS Null (subtype 12) para power-save (PS-Poll),
+    // no Data (0/8). Antes se descartaban → "0 STAs candidatos" aunque
+    // hubiera un cliente real asociado. Ahora también cuentan.
+    if ftype != 2 || (fsub != 0 && fsub != 4 && fsub != 8 && fsub != 12) { return None; }
+    let to_ds = (fc >> 8) & 1 == 1;
+    let from_ds = (fc >> 9) & 1 == 1;
+    // Solo tramas verdaderamente asociadas (STA↔AP): exactamente uno de
+    // ToDS/FromDS. Descarta WDS/mesh y frames de otros APs con addr3 igual.
+    if to_ds == from_ds { return None; }
+    if a1 != ap && a2 != ap && a3 != ap { return None; }
+    // Dirección del STA, MEDIDA 2026-11-26 contra pcaps reales:
+    //   ToDS=1:   a1=BSSID(AP), a2=STA, a3=DA (destino cableado/multicast)
+    //   FromDS=1: a1=DA(STA), a2=BSSID(AP), a3=SA (origen cableado)
+    // Antes se contaban a1/a2/a3 y salían como "clientes" hosts cableados
+    // (p. ej. 48:22:54:88:29:D6: era el SA de downlink, no un STA) mientras
+    // el deauth iba dirigido a ese MAC inútil.
+    let sta: &[u8] = if to_ds {
+        if a1 == ap && a2 != ap { a2 } else { return None; }
+    } else {
+        if a2 == ap && a1 != ap { a1 } else { return None; }
+    };
+    if sta.iter().all(|x| *x == 0) || sta.iter().all(|x| *x == 0xff) { return None; }
+    // Multicast/broadcast NO son clientes (p. ej. 33:33:xx = IPv6).
+    if (sta[0] & 0x01) != 0 { return None; }
+    // Otra BSS del MISMO router (mismo OUI+prefijo, solo cambia el
+    // último byte) no es un cliente: p. ej. sagemcomDEF0 vs _Plus.
+    if sta[..5] == ap[..5] { return None; }
+    Some((true, sta))
+}
+
 /// Extrae MACs de tramas Data/QoS cuyo BSSID aparece en addr1/addr2/addr3.
 /// Devuelve (clientes que pasan el umbral, número de STAs candidatos totales
 /// y número de tramas Data con el BSSID). Sin inventar nada si no hay tramas.
@@ -24,81 +143,14 @@ pub fn clients_from_pcap(bytes: &[u8], bssid: &[u8; 6]) -> Vec<String> {
 }
 
 pub fn clients_from_pcap_full(bytes: &[u8], bssid: &[u8; 6]) -> (Vec<String>, usize, usize) {
-    let ap: &[u8] = bssid; // slice para comparas de prefijo seguras
-    if bytes.len() < 24 { return (Vec::new(), 0, 0); }
-    let le = bytes[0] == 0xd4;
-    let rd32 = |o: usize| -> Option<u32> {
-        let x = [*bytes.get(o)?, *bytes.get(o+1)?, *bytes.get(o+2)?, *bytes.get(o+3)?];
-        Some(if le { u32::from_le_bytes(x) } else { u32::from_be_bytes(x) })
-    };
-    let dlt = rd32(20).unwrap_or(127);
-    if dlt != 127 && dlt != 1 { return (Vec::new(), 0, 0); }
     let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut data_frames = 0usize;
-    let mut off = 24usize;
-    while off + 16 <= bytes.len() {
-        let incl = rd32(off + 8).unwrap_or(0) as usize;
-        let start = off + 16;
-        let end = match start.checked_add(incl) { Some(e) if e <= bytes.len() => e, _ => break };
-        let p = &bytes[start..end];
-        let w = if dlt == 127 {
-            if p.len() < 10 { off = end; continue; }
-            let rt = u16::from_le_bytes([p[2], p[3]]) as usize;
-            if rt < 8 || rt > p.len() { off = end; continue; }
-            &p[rt..]
-        } else { p };
-        if w.len() < 24 { off = end; continue; }
-        let fc = u16::from_le_bytes([w[0], w[1]]);
-        let ftype = (fc >> 2) & 3;
-        let fsub = (fc >> 4) & 15;
-        let a1 = &w[4..10];
-        let a2 = &w[10..16];
-        let a3 = &w[16..22];
-        // (Re)Association Request del STA al AP también prueba cliente real,
-        // aunque aún no haya enviado datos (aca de asociarse).
-        if ftype == 0 && (fsub == 0 || fsub == 2) && a1 == bssid && a2 != bssid {
-            let s = mac_str(a2);
-            *counts.entry(s).or_insert(0) += 1;
-            off = end;
-            continue;
+    walk_pcap(bytes, |w, _| {
+        if let Some((is_data, sta)) = sta_of_frame(w, bssid) {
+            if is_data { data_frames += 1; }
+            *counts.entry(mac_str(sta)).or_insert(0) += 1;
         }
-        // FIX 2026-11-26: un móvil CONECTADO pero en idle envía frames
-        // Null (subtype 4) / QoS Null (subtype 12) para power-save (PS-Poll),
-        // no Data (0/8). Antes se descartaban → "0 STAs candidatos" aunque
-        // hubiera un cliente real asociado. Ahora también cuentan.
-        if ftype != 2 || (fsub != 0 && fsub != 4 && fsub != 8 && fsub != 12) { off = end; continue; }
-        let to_ds = (fc >> 8) & 1 == 1;
-        let from_ds = (fc >> 9) & 1 == 1;
-        // Solo tramas verdaderamente asociadas (STA↔AP): exactamente uno de
-        // ToDS/FromDS. Descarta WDS/mesh y frames de otros APs con addr3 igual.
-        if to_ds == from_ds { off = end; continue; }
-        if a1 != bssid && a2 != bssid && a3 != bssid { off = end; continue; }
-        data_frames += 1;
-        // Dirección del STA, MEDIDA 2026-11-26 contra pcaps reales:
-        //   ToDS=1:   a1=BSSID(AP), a2=STA, a3=DA (destino cableado/multicast)
-        //   FromDS=1: a1=DA(STA), a2=BSSID(AP), a3=SA (origen cableado)
-        // Antes se contaban a1/a2/a3 y salían como "clientes" hosts cableados
-        // (p. ej. 48:22:54:88:29:D6: era el SA de downlink, no un STA) mientras
-        // el deauth iba dirigido a ese MAC inútil.
-        let sta: Option<&[u8]> = if to_ds {
-            if a1 == bssid && a2 != bssid { Some(a2) } else { None }
-        } else {
-            if a2 == bssid && a1 != bssid { Some(a1) } else { None }
-        };
-        if let Some(m) = sta {
-            if m.iter().all(|x| *x == 0) || m.iter().all(|x| *x == 0xff) { off = end; continue; }
-            // Multicast/broadcast NO son clientes (p. ej. 33:33:xx = IPv6).
-            if (m[0] & 0x01) != 0 { off = end; continue; }
-            // Otra BSS del MISMO router (mismo OUI+prefijo, solo cambia el
-            // último byte) no es un cliente: p. ej. sagemcomDEF0 vs _Plus.
-            if m.len() >= 5 && m[..5] == ap[..5] { off = end; continue; }
-            let s = mac_str(m);
-            if s.split(':').count() == 6 {
-                *counts.entry(s).or_insert(0) += 1;
-            }
-        }
-        off = end;
-    }
+    });
     let candidate_stas = counts.len();
     // Un solo frame suelto no prueba asociación: exigir varias tramas del
     // mismo STA hacia el AP para no cazar dispositivos transitorios.
@@ -110,34 +162,116 @@ pub fn clients_from_pcap_full(bytes: &[u8], bssid: &[u8; 6]) -> (Vec<String>, us
     (out, candidate_stas, data_frames)
 }
 
+/// Resultado de una pasada del pcap para un canal (E0-36).
+#[derive(Debug, Clone, Default)]
+pub struct ChannelScanStats {
+    /// BSSID -> MACs que superan `min_frames`.
+    pub per_bssid: std::collections::HashMap<String, Vec<String>>,
+    /// Tramas del canal pedido (o todas si el pcap no trae radiotap).
+    pub frames_on_freq: usize,
+    /// Tramas de OTRO canal segun el radiotap: la radio no estaba donde se pidio.
+    pub off_channel: usize,
+}
+
+/// Recuento de clientes para VARIOS BSSID en una sola pasada del pcap
+/// (E0-35: columna «Clientes» de la tabla de escaneo). El canal de cada AP ya
+/// lo elige el llamador; aqui solo se atribuye cada trama a su BSSID.
+/// `freq` = canal pedido (MHz). Si el pcap trae radiotap y una trama es de
+/// otro canal, NO se cuenta como medida de este (E0-36: evita el falso «0»).
+pub fn clients_by_bssid_from_pcap(
+    bytes: &[u8],
+    aps: &[[u8; 6]],
+    min_frames: usize,
+    freq: Option<u16>,
+) -> ChannelScanStats {
+    let mut counts: std::collections::HashMap<[u8; 6], std::collections::HashMap<String, usize>> =
+        std::collections::HashMap::new();
+    for ap in aps { counts.entry(*ap).or_default(); }
+    let mut on_freq = 0usize;
+    let mut off_channel = 0usize;
+    let _ = walk_pcap(bytes, |w, chan| {
+        if let (Some(want), Some(got)) = (freq, chan) {
+            if got != want {
+                off_channel += 1;
+                return;
+            }
+        }
+        on_freq += 1;
+        let fc = u16::from_le_bytes([w[0], w[1]]);
+        let ftype = (fc >> 2) & 3;
+        let fsub = (fc >> 4) & 15;
+        let a1 = &w[4..10];
+        let a2 = &w[10..16];
+        // BSSID candidato sin probar contra todos los APs uno por uno.
+        let bssid_bytes: &[u8] = if ftype == 0 && (fsub == 0 || fsub == 2) {
+            a1
+        } else if ftype == 2 {
+            let to_ds = (fc >> 8) & 1 == 1;
+            let from_ds = (fc >> 9) & 1 == 1;
+            if to_ds == from_ds { return; }
+            if to_ds { a1 } else { a2 }
+        } else { return; };
+        let Some(ap) = aps.iter().find(|a| a.as_slice() == bssid_bytes) else { return; };
+        if let Some((_, sta)) = sta_of_frame(w, ap) {
+            *counts.entry(*ap).or_default().entry(mac_str(sta)).or_insert(0) += 1;
+        }
+    });
+    let min_frames = min_frames.max(1);
+    let mut out = std::collections::HashMap::new();
+    for ap in aps {
+        let mut list: Vec<String> = counts.get(ap)
+            .map(|m| m.iter().filter(|(_, n)| **n >= min_frames).map(|(s, _)| s.clone()).collect())
+            .unwrap_or_default();
+        list.sort();
+        out.insert(mac_str(ap), list);
+    }
+    ChannelScanStats {
+        per_bssid: out,
+        frames_on_freq: on_freq,
+        off_channel,
+    }
+}
+
+fn parse_mac(s: &str) -> Option<[u8; 6]> {
+    let parts: Vec<&str> = s.trim().split(':').collect();
+    if parts.len() != 6 { return None; }
+    let mut out = [0u8; 6];
+    for (i, p) in parts.iter().enumerate() {
+        out[i] = u8::from_str_radix(p, 16).ok()?;
+    }
+    Some(out)
+}
+
+/// Canal Wi-Fi -> frecuencia (MHz). Sin tablas hardcodeadas de canales.
+fn channel_to_freq_mhz(ch: u16) -> Option<u16> {
+    match ch {
+        1..=13 => Some(2407 + ch * 5),
+        14 => Some(2484),
+        32..=177 => Some(5000 + ch * 5),
+        _ => None,
+    }
+}
+
+fn freq_to_channel(f: u16) -> Option<u8> {
+    if (2412..=2472).contains(&f) && (f - 2407) % 5 == 0 {
+        Some(((f - 2407) / 5) as u8)
+    } else if f == 2484 {
+        Some(14)
+    } else if (5000..=5895).contains(&f) && (f - 5000) % 5 == 0 {
+        Some(((f - 5000) / 5) as u8)
+    } else {
+        None
+    }
+}
+
 /// Cuenta PROBE-REQ (subtype 4 de management) emitidos por STAs que buscan este BSSID.
 /// Un PROBE-REQ NO prueba asociación: es un dispositivo SONDEANDO. Se usa solo para
 /// diagnosticar el caso "0 clientes pero el móvil aparece en el pcap" (típico cuando
 /// el móvil está en la BSS de 5 GHz del mismo router y el adaptador es solo 2.4 GHz).
 #[allow(dead_code)]
 pub fn probe_count_from_pcap(bytes: &[u8], bssid: &[u8; 6]) -> usize {
-    if bytes.len() < 24 { return 0; }
-    let le = bytes[0] == 0xd4;
-    let rd32 = |o: usize| -> Option<u32> {
-        let x = [*bytes.get(o)?, *bytes.get(o+1)?, *bytes.get(o+2)?, *bytes.get(o+3)?];
-        Some(if le { u32::from_le_bytes(x) } else { u32::from_be_bytes(x) })
-    };
-    let dlt = rd32(20).unwrap_or(127);
-    if dlt != 127 && dlt != 1 { return 0; }
     let mut n = 0usize;
-    let mut off = 24usize;
-    while off + 16 <= bytes.len() {
-        let incl = rd32(off + 8).unwrap_or(0) as usize;
-        let start = off + 16;
-        let end = match start.checked_add(incl) { Some(e) if e <= bytes.len() => e, _ => break };
-        let p = &bytes[start..end];
-        let w = if dlt == 127 {
-            if p.len() < 10 { off = end; continue; }
-            let rt = u16::from_le_bytes([p[2], p[3]]) as usize;
-            if rt < 8 || rt > p.len() { off = end; continue; }
-            &p[rt..]
-        } else { p };
-        if w.len() < 24 { off = end; continue; }
+    walk_pcap(bytes, |w, _| {
         let fc = u16::from_le_bytes([w[0], w[1]]);
         let ftype = (fc >> 2) & 3;
         let fsub = (fc >> 4) & 15;
@@ -147,8 +281,7 @@ pub fn probe_count_from_pcap(bytes: &[u8], bssid: &[u8; 6]) -> usize {
         if ftype == 0 && fsub == 4 && a3 == bssid && a1.iter().all(|x| *x == 0xff) {
             n += 1;
         }
-        off = end;
-    }
+    });
     n
 }
 
@@ -197,9 +330,363 @@ pub async fn detect_clients(
     ClientScanResult { success: true, clients, packets: cap.packets, message: msg }
 }
 
+// ── E0-35: recuento pasivo de clientes para TODAS las redes del escaneo ──────
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BssidClientList {
+    pub bssid: String,
+    pub clients: Vec<String>,
+}
+
+/// Red que NO se pudo medir, con el motivo (E0-36). La UI la deja en «–».
+#[derive(Debug, Clone, Serialize)]
+pub struct SkippedBssid {
+    pub bssid: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ScanClientsAllResult {
+    pub success: bool,
+    pub message: String,
+    /// "monitor" (Npcap, sin UAC), "aic" (WinUSB, un UAC) o "none".
+    pub route: String,
+    pub seconds_per_freq: u64,
+    /// Frecuencias realmente muestreadas (no las pedidas que fallaron).
+    pub freqs: Vec<u16>,
+    pub packets: u64,
+    pub pcap: String,
+    /// Evidencia de cada canal medido (E0-36; `pcap` = el ultimo).
+    pub pcaps: Vec<String>,
+    pub per_network: Vec<BssidClientList>,
+    /// Redes sin medir y por que (canal no sintonizable, 0 tramas, limite...).
+    pub skipped: Vec<SkippedBssid>,
+    pub restored_vendor: bool,
+    /// true = el usuario pidio detener; el resultado es parcial pero real.
+    pub cancelled: bool,
+}
+
+fn merge_counts(
+    acc: &mut std::collections::HashMap<String, std::collections::HashSet<String>>,
+    part: std::collections::HashMap<String, Vec<String>>,
+) {
+    for (k, v) in part {
+        acc.entry(k).or_default().extend(v);
+    }
+}
+
+// ── E0-36: progreso y cancelacion del recuento ──────────────────────────────
+
+static CLIENTS_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn clients_cancel_requested() -> bool {
+    CLIENTS_CANCEL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Pide detener el recuento en curso al terminar el canal actual.
+#[tauri::command]
+pub fn clients_scan_cancel() -> bool {
+    CLIENTS_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+    true
+}
+
+#[derive(Clone, Serialize)]
+struct ClientsProgress {
+    phase: String,
+    route: String,
+    channel: Option<u8>,
+    freq: Option<u16>,
+    done: usize,
+    total: usize,
+    message: String,
+}
+
+fn emit_progress(
+    app: &tauri::AppHandle,
+    phase: &str,
+    route: &str,
+    ch: Option<u8>,
+    freq: Option<u16>,
+    done: usize,
+    total: usize,
+    message: String,
+) {
+    let p = ClientsProgress {
+        phase: phase.into(), route: route.into(), channel: ch, freq,
+        done, total, message,
+    };
+    let _ = tauri::Emitter::emit(app, "clients-progress", p);
+}
+
+/// Redes no medidas con su motivo (E0-36). Sin esto la UI solo podia decir «–».
+fn build_skipped(
+    pairs: &[([u8; 6], u16, String)],
+    sampled: &[u16],
+    reason: &std::collections::HashMap<u16, String>,
+    max_freqs: usize,
+) -> Vec<SkippedBssid> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (_, f, key) in pairs {
+        if sampled.contains(f) { continue; }
+        let k = key.to_uppercase();
+        if !seen.insert(k.clone()) { continue; }
+        let r = reason.get(f).cloned()
+            .unwrap_or_else(|| format!("canal {f} MHz no muestreado (limite de {max_freqs} canales)"));
+        out.push(SkippedBssid { bssid: k, reason: r });
+    }
+    out
+}
+
+/// Cuenta clientes vistos (cota inferior) para varias redes en UNA pasada
+/// pasiva. Ruta monitor Npcap si la UI pasa `iface_guid`; si no (o si NO se
+/// pudo medir ningun canal) ruta AIC8800D80 por WinUSB (`aic_fw monmulti`, un
+/// solo UAC). NUNCA transmite ni inventa: un canal que la radio no sintonizo o
+/// que no entrego tramas queda en `skipped[]` (la UI lo pinta «–» con motivo),
+/// nunca como «0 clientes» (E0-36).
+#[tauri::command]
+pub async fn scan_clients_all(
+    app: tauri::AppHandle,
+    bssids: Vec<String>,
+    channels: Vec<u16>,
+    iface_guid: Option<String>,
+    seconds_per_freq: Option<u64>,
+    min_frames: Option<u32>,
+) -> ScanClientsAllResult {
+    CLIENTS_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
+    let secs = seconds_per_freq
+        .unwrap_or_else(|| crate::lab_config::num("clientsScan.secondsPerFreq", 4))
+        .clamp(1, 30);
+    let min_frames = min_frames
+        .unwrap_or_else(|| crate::lab_config::num("clientsScan.minFrames", 3) as u32)
+        .max(1) as usize;
+    let max_freqs = crate::lab_config::num("clientsScan.maxFreqs", 8).clamp(1, 32) as usize;
+
+    let empty_result = |m: String| ScanClientsAllResult {
+        success: false, message: m, route: "none".into(), seconds_per_freq: secs,
+        freqs: vec![], packets: 0, pcap: String::new(), pcaps: vec![],
+        per_network: vec![], skipped: vec![], restored_vendor: true, cancelled: false,
+    };
+
+    // BSSID + canal válidos (los canales vienen en paralelo a los BSSID).
+    let mut pairs: Vec<([u8; 6], u16, String)> = Vec::new();
+    for (i, b) in bssids.iter().enumerate() {
+        let Some(ap) = parse_mac(b) else { continue };
+        let ch = channels.get(i).copied().unwrap_or(0);
+        let Some(freq) = channel_to_freq_mhz(ch) else { continue };
+        pairs.push((ap, freq, mac_str(&ap)));
+    }
+    if pairs.is_empty() { return empty_result("❌ sin BSSID/canal válidos para medir clientes".into()); }
+
+    // Frecuencias únicas en el orden recibido (la UI las ordena por señal).
+    let mut freqs: Vec<u16> = Vec::new();
+    for (_, f, _) in &pairs {
+        if !freqs.contains(f) { freqs.push(*f); }
+        if freqs.len() >= max_freqs { break; }
+    }
+
+    let mut acc: std::collections::HashMap<String, std::collections::HashSet<String>> =
+        std::collections::HashMap::new();
+    let mut freq_reason: std::collections::HashMap<u16, String> = std::collections::HashMap::new();
+    let mut sampled: Vec<u16> = Vec::new();
+    let mut packets = 0u64;
+    let mut route = String::new();
+    let mut aic_ok = true;
+    let mut pcap_path = String::new();
+    let mut pcaps: Vec<String> = Vec::new();
+    let mut restored_vendor = true;
+    let mut cancelled = false;
+    let mut notes: Vec<String> = Vec::new();
+
+    // Ruta 1: adaptador monitor Npcap (sin UAC).
+    if let Some(guid) = iface_guid.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+        let first_ch = freq_to_channel(freqs[0]).unwrap_or(1);
+        let act = crate::monitor_mode::activate_monitor(guid.to_string(), Some(first_ch)).await;
+        if act.success {
+            route = "monitor".into();
+            let dir = std::env::temp_dir().join("uifipill");
+            let _ = std::fs::create_dir_all(&dir);
+            let total = freqs.len();
+            let mut done = 0usize;
+            for f in &freqs {
+                if clients_cancel_requested() { cancelled = true; break; }
+                let Some(ch) = freq_to_channel(*f) else { continue; };
+                emit_progress(&app, "capturing", "monitor", Some(ch), Some(*f), done, total,
+                    format!("CH{ch} ({f} MHz): capturando {secs} s… ({}/{total})", done + 1));
+                // E0-36: si el driver NO acepta el canal, la captura seria de
+                // otro canal. Antes se marcaba como medida (falso «0»).
+                let ch_res = crate::monitor_mode::set_monitor_channel(guid.to_string(), ch).await;
+                if !ch_res.success {
+                    let why = format!("CH{ch}: no se pudo fijar el canal ({})", ch_res.message);
+                    notes.push(why.clone());
+                    freq_reason.insert(*f, why);
+                    done += 1;
+                    emit_progress(&app, "channel-failed", "monitor", Some(ch), Some(*f), done, total,
+                        format!("CH{ch}: canal no sintonizable"));
+                    continue;
+                }
+                let path = dir.join(format!("clients_ch{ch}.pcap"));
+                let cap = crate::capture::native_capture(
+                    guid.to_string(), Some(secs), Some(path.to_string_lossy().into_owned())).await;
+                done += 1;
+                if !cap.success {
+                    let why = format!("CH{ch}: {}", cap.message);
+                    notes.push(why.clone());
+                    freq_reason.insert(*f, why);
+                    emit_progress(&app, "channel-failed", "monitor", Some(ch), Some(*f), done, total,
+                        format!("CH{ch}: captura fallida"));
+                    continue;
+                }
+                let aps: Vec<[u8; 6]> = pairs.iter().filter(|(_, pf, _)| pf == f).map(|(a, _, _)| *a).collect();
+                match std::fs::read(&cap.output_file) {
+                    Ok(bytes) => {
+                        let st = clients_by_bssid_from_pcap(&bytes, &aps, min_frames, Some(*f));
+                        if st.frames_on_freq > 0 {
+                            packets += st.frames_on_freq as u64;
+                            merge_counts(&mut acc, st.per_bssid);
+                            sampled.push(*f);
+                            pcaps.push(cap.output_file.clone());
+                            pcap_path = cap.output_file;
+                            emit_progress(&app, "channel-done", "monitor", Some(ch), Some(*f), done, total,
+                                format!("CH{ch}: {} tramas", st.frames_on_freq));
+                        } else {
+                            let why = if st.off_channel > 0 {
+                                format!("CH{ch}: la radio quedo en otro canal ({} tramas ajenas, 0 en {f} MHz)", st.off_channel)
+                            } else {
+                                format!("CH{ch}: 0 tramas en {secs} s (sin trafico o canal no sintonizable)")
+                            };
+                            notes.push(why.clone());
+                            freq_reason.insert(*f, why);
+                            emit_progress(&app, "channel-empty", "monitor", Some(ch), Some(*f), done, total,
+                                format!("CH{ch}: 0 tramas"));
+                        }
+                    }
+                    Err(e) => {
+                        let why = format!("CH{ch}: no se pudo leer el pcap: {e}");
+                        notes.push(why.clone());
+                        freq_reason.insert(*f, why);
+                    }
+                }
+            }
+            // Deja la radio como estaba para que el siguiente scan netsh funcione.
+            let _ = crate::monitor_mode::restore_managed(guid.to_string()).await;
+        } else {
+            notes.push(format!("monitor no disponible: {}", act.message));
+        }
+    }
+
+    // Ruta 2: AIC8800D80 por WinUSB. Solo si NO se pudo medir ningun canal
+    // (E0-36: antes bastaba con que `packets == 0` aunque hubiera canales).
+    if sampled.is_empty() && !cancelled {
+        emit_progress(&app, "aic", "aic", None, None, 0, 1,
+            "Captura AIC por WinUSB (un UAC)…".into());
+        let freq_arg = freqs.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(",");
+        let r = crate::usb_raw::aic_mon_capture(freq_arg, Some(secs), None).await;
+        if r.success || !r.pcap.is_empty() {
+            route = "aic".into();
+            restored_vendor = r.restored_vendor;
+            aic_ok = r.success;
+            let aps: Vec<[u8; 6]> = pairs.iter().map(|(a, _, _)| *a).collect();
+            match std::fs::read(&r.pcap) {
+                Ok(bytes) => {
+                    let st = clients_by_bssid_from_pcap(&bytes, &aps, min_frames, None);
+                    packets += st.frames_on_freq as u64;
+                    if st.frames_on_freq > 0 {
+                        merge_counts(&mut acc, st.per_bssid);
+                        sampled = freqs.clone();
+                        pcaps.push(r.pcap.clone());
+                        pcap_path = r.pcap;
+                    } else {
+                        for f in &freqs {
+                            freq_reason.entry(*f).or_insert_with(|| "AIC: 0 tramas en la ventana".into());
+                        }
+                        notes.push("AIC: pcap sin tramas (0 en la ventana)".into());
+                    }
+                }
+                Err(e) => {
+                    for f in &freqs { freq_reason.insert(*f, format!("AIC: pcap ilegible: {e}")); }
+                    notes.push(format!("AIC: no se pudo leer {}: {e}", r.pcap));
+                }
+            }
+            if !r.success { notes.push(r.message); }
+        } else {
+            for f in &freqs { freq_reason.insert(*f, r.message.clone()); }
+            notes.push(r.message);
+        }
+        if clients_cancel_requested() { cancelled = true; }
+    }
+
+    if sampled.is_empty() && route.is_empty() {
+        let skipped = build_skipped(&pairs, &sampled, &freq_reason, max_freqs);
+        let msg = format!("❌ no se pudo medir clientes (ninguna vía). {}", notes.join(" | "));
+        return ScanClientsAllResult {
+            success: false, message: msg, route: "none".into(), seconds_per_freq: secs,
+            freqs: vec![], packets, pcap: pcap_path, pcaps, per_network: vec![],
+            skipped, restored_vendor, cancelled,
+        };
+    }
+
+    // Orden determinista y solo redes cuyo canal SÍ se muestreo.
+    sampled.sort_unstable();
+    let mut per_network: Vec<BssidClientList> = Vec::new();
+    for (_, f, key) in &pairs {
+        if !sampled.contains(f) { continue; }
+        if per_network.iter().any(|x| x.bssid.eq_ignore_ascii_case(key)) { continue; }
+        let mut clients: Vec<String> = acc.get(key).map(|s| s.iter().cloned().collect()).unwrap_or_default();
+        clients.sort();
+        per_network.push(BssidClientList { bssid: key.to_uppercase(), clients });
+    }
+    let skipped = build_skipped(&pairs, &sampled, &freq_reason, max_freqs);
+
+    let with_clients = per_network.iter().filter(|x| !x.clients.is_empty()).count();
+    let mut msg = if cancelled {
+        format!("⏹️ Recuento detenido: parcial {}/{} canal(es) medidos · {} red(es), {} con clientes · ruta {route}.",
+            sampled.len(), freqs.len(), per_network.len(), with_clients)
+    } else if sampled.is_empty() {
+        format!("⚠️ Captura pasiva sin tramas ({route}, {} canal(es), {secs} s/canal); no se puede afirmar 0 clientes.", freqs.len())
+    } else {
+        format!("✅ Clientes vistos (cota inferior) en {} red(es) medidas · {} con clientes · {} tramas · {}/{} canal(es) × {secs} s · ruta {route}.",
+            per_network.len(), with_clients, packets, sampled.len(), freqs.len())
+    };
+    if !skipped.is_empty() && !cancelled {
+        msg.push_str(&format!(" {} red(es) sin medir (ver motivo en la tabla).", skipped.len()));
+    }
+    if !notes.is_empty() { msg.push_str(&format!(" Avisos: {}.", notes.join(" | "))); }
+    if !restored_vendor {
+        msg.push_str(" ⚠️ CRITICAL: el driver vendor de la antena NO se restauró (sigue en WinUSB); usa «Restaurar antena».");
+    }
+    let success = !sampled.is_empty() && restored_vendor && aic_ok && !cancelled;
+    emit_progress(&app, "done", &route, None, None, sampled.len(), freqs.len(),
+        msg.clone());
+    ScanClientsAllResult {
+        success, message: msg, route, seconds_per_freq: secs, freqs: sampled,
+        packets, pcap: pcap_path, pcaps, per_network, skipped, restored_vendor, cancelled,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cabecera pcap correcta: el DLT va en el offset 20 (network), NO en el
+    /// snaplen. Antes los fixtures ponian el DLT en 16 y un `1` en 20, asi que
+    /// "probaban" DLT 1 sin querer (y el test de DLT 105 no probaba nada).
+    fn pcap_header(dlt: u32) -> Vec<u8> {
+        let mut v = vec![0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         0xff, 0xff, 0, 0];
+        v.extend_from_slice(&dlt.to_le_bytes());
+        v
+    }
+
+    /// Radiotap minimo: presente = CHANNEL (bit 3) con la frecuencia dada.
+    fn radiotap_with_channel(freq: u16) -> Vec<u8> {
+        let mut v = vec![0, 0, 12, 0, 0x08, 0, 0, 0];
+        v.extend_from_slice(&freq.to_le_bytes());
+        v.extend_from_slice(&0u16.to_le_bytes());
+        v
+    }
+
     #[test]
     fn extracts_sta_not_ap() {
         let ap = [0x44, 0xd4, 0x54, 0xbc, 0xde, 0xf6];
@@ -210,7 +697,7 @@ mod tests {
         frame[4..10].copy_from_slice(&ap);   // addr1 = AP
         frame[10..16].copy_from_slice(&sta); // addr2 = STA
         frame[16..22].copy_from_slice(&ap);  // addr3 = AP
-        let mut pcap = vec![0xd4,0xc3,0xb2,0xa1,2,0,4,0,0,0,0,0,0,0,0,0,127,0,0,0,1,0,0,0];
+        let mut pcap = pcap_header(105);
         pcap.extend_from_slice(&[0,0,0,0,0,0,0,0]);
         pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
         pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
@@ -233,7 +720,7 @@ mod tests {
         let wired_sa = [0x48, 0x22, 0x54, 0x88, 0x29, 0xd6];
         let sta = [0x50, 0x8b, 0xb9, 0x61, 0x38, 0xb3];
         let build = |a1: &[u8; 6], a2: &[u8; 6], a3: &[u8; 6]| -> Vec<u8> {
-            let mut pcap = vec![0xd4,0xc3,0xb2,0xa1,2,0,4,0,0,0,0,0,0,0,0,0,127,0,0,0,1,0,0,0];
+            let mut pcap = pcap_header(105);
             for _ in 0..5 {
                 let mut frame = vec![0u8; 24];
                 frame[0] = 0x08;
@@ -266,7 +753,7 @@ mod tests {
     fn probe_req_counted_but_not_as_client() {
         let ap = [0xd8, 0xa7, 0x56, 0x31, 0xbf, 0x13];
         let phone = [0x42, 0x81, 0x41, 0x55, 0x4f, 0x69];
-        let mut pcap = vec![0xd4,0xc3,0xb2,0xa1,2,0,4,0,0,0,0,0,0,0,0,0,127,0,0,0,1,0,0,0];
+        let mut pcap = pcap_header(105);
         for _ in 0..4 {
             let mut frame = vec![0u8; 24];
             frame[0] = 0x40; // subtype 4 (PROBE-REQ), type 0 (management)
@@ -288,7 +775,7 @@ mod tests {
     fn idle_phone_sends_null_frames_is_detected() {
         let ap = [0x44, 0xd4, 0x54, 0xbc, 0xde, 0xf6];
         let sta = [0xbe, 0xfd, 0x76, 0x27, 0x52, 0x16];
-        let mut pcap = vec![0xd4,0xc3,0xb2,0xa1,2,0,4,0,0,0,0,0,0,0,0,0,127,0,0,0,1,0,0,0];
+        let mut pcap = pcap_header(105);
         for _ in 0..26 {
             let mut frame = vec![0u8; 24];
             // subtype 4 (Null) = 0100 << 4 = 0x40; type Data = 0x08
@@ -314,11 +801,138 @@ mod tests {
         frame[4..10].copy_from_slice(&ap);
         frame[10..16].copy_from_slice(&[0x33, 0x33, 0, 0, 0, 0xfb]);
         frame[16..22].copy_from_slice(&ap);
-        let mut pcap = vec![0xd4,0xc3,0xb2,0xa1,2,0,4,0,0,0,0,0,0,0,0,0,127,0,0,0,1,0,0,0];
+        let mut pcap = pcap_header(105);
         pcap.extend_from_slice(&[0,0,0,0,0,0,0,0]);
         pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
         pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
         pcap.extend_from_slice(&frame);
         assert!(clients_from_pcap(&pcap, &ap).is_empty());
+    }
+
+    // E0-35: el pcap del AIC (`aic_fw monmulti`) es DLT 105 (802.11 crudo sin
+    // radiotap). Antes se descartaba por completo (solo se aceptaban 127 y 1).
+    #[test]
+    fn dlt105_raw_80211_is_parsed_per_bssid() {
+        let ap1 = [0x44, 0xd4, 0x54, 0xbc, 0xde, 0xf6];
+        let ap2 = [0xd8, 0xa7, 0x56, 0x31, 0xbf, 0x13];
+        let sta1 = [0x00, 0xc0, 0xca, 0x59, 0xa7, 0xd8];
+        let sta2 = [0xbe, 0xfd, 0x76, 0x27, 0x52, 0x16];
+        // Cabecera pcap con DLT 105.
+        let mut pcap = pcap_header(105);
+        let mut push = |ap: &[u8; 6], sta: &[u8; 6], n: usize| {
+            for _ in 0..n {
+                let mut frame = vec![0u8; 24];
+                frame[0] = 0x08;
+                frame[1] = 0x01; // ToDS: STA -> AP
+                frame[4..10].copy_from_slice(ap);
+                frame[10..16].copy_from_slice(sta);
+                frame[16..22].copy_from_slice(ap);
+                pcap.extend_from_slice(&[0,0,0,0,0,0,0,0]);
+                pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                pcap.extend_from_slice(&frame);
+            }
+        };
+        push(&ap1, &sta1, 5);
+        push(&ap2, &sta2, 4);
+        let st = clients_by_bssid_from_pcap(&pcap, &[ap1, ap2], 3, None);
+        assert_eq!(st.frames_on_freq, 9); // DLT 105 no trae radiotap: se acepta
+        assert_eq!(st.off_channel, 0);
+        assert_eq!(st.per_bssid.get("44:D4:54:BC:DE:F6"), Some(&vec!["00:C0:CA:59:A7:D8".to_string()]));
+        assert_eq!(st.per_bssid.get("D8:A7:56:31:BF:13"), Some(&vec!["BE:FD:76:27:52:16".to_string()]));
+    }
+
+    #[test]
+    fn clients_by_bssid_respects_min_frames_and_unknown_bssid() {
+        let ap = [0x44, 0xd4, 0x54, 0xbc, 0xde, 0xf6];
+        let other = [0xd8, 0xa7, 0x56, 0x31, 0xbf, 0x13];
+        let sta = [0x00, 0xc0, 0xca, 0x59, 0xa7, 0xd8];
+        let mut pcap = pcap_header(127);
+        let mut push = |apx: &[u8; 6], n: usize| {
+            for _ in 0..n {
+                let mut frame = vec![0u8; 24];
+                frame[0] = 0x08;
+                frame[1] = 0x01;
+                frame[4..10].copy_from_slice(apx);
+                frame[10..16].copy_from_slice(&sta);
+                frame[16..22].copy_from_slice(apx);
+                // radiotap mínimo de 8 bytes (sin CHANNEL: no se puede validar).
+                pcap.extend_from_slice(&[0,0,0,0,0,0,0,0]); // ts_sec + ts_usec
+                let incl = (frame.len() + 8) as u32;
+                pcap.extend_from_slice(&incl.to_le_bytes());
+                pcap.extend_from_slice(&incl.to_le_bytes());
+                pcap.extend_from_slice(&[0,0,8,0,0,0,0,0]); // radiotap (it_len=8)
+                pcap.extend_from_slice(&frame);
+            }
+        };
+        push(&ap, 2);      // por debajo de min_frames=3
+        push(&other, 5);   // AP no pedido: se ignora
+        let st = clients_by_bssid_from_pcap(&pcap, &[ap], 3, None);
+        assert_eq!(st.frames_on_freq, 7); // sin CHANNEL en radiotap: se aceptan
+        assert_eq!(st.per_bssid.get("44:D4:54:BC:DE:F6"), Some(&vec![]));
+    }
+
+    // E0-36: el canal del radiotap es lo que evita el falso «0» cuando la
+    // radio no pudo cambiar de canal.
+    #[test]
+    fn radiotap_channel_is_parsed() {
+        // present = CHANNEL (bit 3); campo en offset 8 (ya alineado a 2).
+        let mut hdr = vec![0, 0, 12, 0, 0x08, 0, 0, 0];
+        hdr.extend_from_slice(&2412u16.to_le_bytes());
+        hdr.extend_from_slice(&0u16.to_le_bytes());
+        assert_eq!(radiotap_channel(&hdr), Some(2412));
+        // Sin CHANNEL en el present bitmap -> None.
+        let hdr2 = vec![0, 0, 8, 0, 0x00, 0, 0, 0];
+        assert_eq!(radiotap_channel(&hdr2), None);
+        // it_len mentiroso -> None (no se inventa un canal).
+        assert_eq!(radiotap_channel(&[0, 0, 40, 0, 0x08, 0, 0, 0]), None);
+    }
+
+    #[test]
+    fn frames_from_other_channel_do_not_count() {
+        let ap = [0x44, 0xd4, 0x54, 0xbc, 0xde, 0xf6];
+        let sta = [0x00, 0xc0, 0xca, 0x59, 0xa7, 0xd8];
+        // pcap DLT 127 con radiotap que declara CH36 (5180 MHz).
+        let mut pcap = pcap_header(127);
+        for _ in 0..5 {
+            let mut frame = vec![0u8; 24];
+            frame[0] = 0x08;
+            frame[1] = 0x01; // ToDS: STA -> AP
+            frame[4..10].copy_from_slice(&ap);
+            frame[10..16].copy_from_slice(&sta);
+            frame[16..22].copy_from_slice(&ap);
+            let rt = radiotap_with_channel(5180);
+            let incl = (frame.len() + rt.len()) as u32;
+            pcap.extend_from_slice(&[0,0,0,0,0,0,0,0]);
+            pcap.extend_from_slice(&incl.to_le_bytes());
+            pcap.extend_from_slice(&incl.to_le_bytes());
+            pcap.extend_from_slice(&rt);
+            pcap.extend_from_slice(&frame);
+        }
+        // Pedimos 2,4 GHz: las tramas son de 5 GHz -> NO son medida de ese canal.
+        let st24 = clients_by_bssid_from_pcap(&pcap, &[ap], 3, Some(2412));
+        assert_eq!(st24.frames_on_freq, 0);
+        assert_eq!(st24.off_channel, 5);
+        assert_eq!(st24.per_bssid.get("44:D4:54:BC:DE:F6"), Some(&vec![]));
+        // Pedimos el canal real: ahora sí cuenta.
+        let st5 = clients_by_bssid_from_pcap(&pcap, &[ap], 3, Some(5180));
+        assert_eq!(st5.frames_on_freq, 5);
+        assert_eq!(st5.off_channel, 0);
+        assert_eq!(st5.per_bssid.get("44:D4:54:BC:DE:F6"), Some(&vec!["00:C0:CA:59:A7:D8".to_string()]));
+    }
+
+    #[test]
+    fn channel_freq_roundtrip() {
+        for ch in 1u16..=14 {
+            let f = channel_to_freq_mhz(ch).unwrap();
+            assert_eq!(freq_to_channel(f), Some(ch as u8), "CH{ch} -> {f} MHz");
+        }
+        for ch in 36u16..=177 {
+            if let Some(f) = channel_to_freq_mhz(ch) {
+                assert_eq!(freq_to_channel(f), Some(ch as u8), "CH{ch} -> {f} MHz");
+            }
+        }
+        assert_eq!(channel_to_freq_mhz(0), None);
+        assert_eq!(freq_to_channel(0), None);
     }
 }

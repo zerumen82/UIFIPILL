@@ -98,6 +98,23 @@ async function main() {
   const r4 = await W.runToolLoop([{ name: 'pmkid_probe', arguments: { ssid: 'x', bssid: 'd8:a7:56:31:bf:13', channel: 1 } }]);
   ok(r4.executed === 0 && r4.skipped === 1 && !invoked.some(([c]) => c === 'usb_raw_assoc'), 'experimental no se ejecuta en modo automático');
 
+  // ── 2026-12-06: «Limpiar» borraba #cv/#live-cv y el log dejaba de salir ─────
+  // iaConsoleClear debe borrar SOLO las líneas .ia-line de #console-lines.
+  const removedLines = [];
+  let wipedAll = false;
+  const fakeConsoleEl = {
+    querySelectorAll: (sel) => (sel === '.ia-line'
+      ? [{ remove: () => removedLines.push('ia1') }, { remove: () => removedLines.push('ia2') }]
+      : []),
+    set textContent(_v) { wipedAll = true; },
+  };
+  const prevDoc = global.document;
+  global.document = { getElementById: (id) => (id === 'console-lines' ? fakeConsoleEl : null) };
+  W.iaConsoleClear();
+  global.document = prevDoc;
+  ok(removedLines.length === 2 && !wipedAll,
+    'iaConsoleClear solo borra .ia-line (no #cv/#live-cv)');
+
   console.log(`\nIA offline: ${pass} PASS, ${fail} FAIL`);
   process.exitCode = fail ? 1 : 0;
 }

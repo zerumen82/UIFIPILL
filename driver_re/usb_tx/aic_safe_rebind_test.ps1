@@ -137,8 +137,9 @@ try {
         $frequencies = @(2412, 2437, 5180)
         $frequencyArg = $frequencies -join ','
         $durationSeconds = 12
-        Log "CFM received; starting one passive monitor session on $frequencyArg MHz for ${durationSeconds}s/channel."
-        $monitor = & $exe monmulti $frequencyArg $durationSeconds 2>&1
+        $pcapPath = 'C:\Users\Public\aic_mon_test.pcap'
+        Log "CFM received; starting one passive monitor session on $frequencyArg MHz for ${durationSeconds}s/channel (pcap=$pcapPath)."
+        $monitor = & $exe monmulti $frequencyArg $durationSeconds $pcapPath 2>&1
         $monitorText = $monitor -join "`n"
         $monitor | ForEach-Object {
             if ("$_" -match '^(MM_|ME_|monitor: total=|monitor: channel |monitor: multi:|BSSIDs seen|cannot create monitor vif)') {

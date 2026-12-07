@@ -794,6 +794,7 @@ pub async fn aic_deauth(
     let result_file = "C:\\Users\\Public\\aic_deauth_app.result";
     let _ = std::fs::remove_file(result_file);
     let _ = std::fs::remove_file(format!("{result_file}.out"));
+    let _ = std::fs::remove_file(format!("{result_file}.code"));
 
     // PowerShell no-elevado que re-eleva el script (un solo UAC) y espera.
     let q = |s: &str| s.replace('\'', "''");
@@ -804,6 +805,9 @@ pub async fn aic_deauth(
         q(&exe), q(&usb_inf), q(log), q(result_file),
     );
 
+    // Un solo rebind WinUSB a la vez (B4 revisión 2026-12-07): deauth y captura
+    // comparten el mismo device; sin este candado dos sesiones se pisan.
+    let _guard = aic_lock().lock().await;
     let spawn = tauri::async_runtime::spawn_blocking(move || {
         crate::process_util::hidden_command("powershell.exe")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &inner])
@@ -811,7 +815,6 @@ pub async fn aic_deauth(
     }).await;
 
     let _output = match spawn { Ok(Ok(o)) => o, Ok(Err(e)) => return fail(format!("❌ No se pudo lanzar elevación (UAC): {e}")), Err(_) => return fail("join error".into()) };
-
     // Leer resultado honesto del log/resultado escrito por el script elevado.
     let result_code = std::fs::read_to_string(result_file)
         .ok().and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string()))
@@ -901,11 +904,15 @@ pub async fn aic_handshake(
     let usb_inf = [root.join("aic_winusb_pkg").join("aic8800_winusb.inf"), root.join("aic8800_winusb.inf")]
         .iter().find(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
 
-    let pcap = r"C:\Users\INdaHouse\AppData\Local\Temp\kilo\aic_handshake.pcap".to_string();
+    // Sin hardcode (B2 revisión 2026-12-07): %TEMP% del usuario real, no una
+    // ruta de otro perfil de Windows.
+    let dir = std::env::temp_dir().join("uifipill");
+    let _ = std::fs::create_dir_all(&dir);
+    let pcap = dir.join("aic_handshake.pcap").to_string_lossy().into_owned();
     let hash22000 = format!("{pcap}.22000");
     // Banda alternativa del mismo SSID (cliente dual-band). Mismo UAC: el
     // script solo la intenta si la banda elegida no capturo EAPOL.
-    let alt_pcap = r"C:\Users\INdaHouse\AppData\Local\Temp\kilo\aic_handshake_alt.pcap".to_string();
+    let alt_pcap = dir.join("aic_handshake_alt.pcap").to_string_lossy().into_owned();
     let alt_hash = format!("{alt_pcap}.22000");
     let alt = alt_bssid.map(|s| s.trim().to_lowercase())
         .filter(|s| is_mac(s) && s != &bssid)
@@ -929,6 +936,7 @@ pub async fn aic_handshake(
     let _ = std::fs::remove_file(result_file);
     let _ = std::fs::remove_file(format!("{result_file}.out"));
     let _ = std::fs::remove_file(format!("{result_file}.alt.out"));
+    let _ = std::fs::remove_file(format!("{result_file}.code"));
     let _ = std::fs::remove_file(&meta_file);
 
     let _ = std::fs::remove_file(&pcap);
@@ -967,7 +975,18 @@ pub async fn aic_handshake(
         return fail(format!("❌ pcap vacío ({pcap_len} B, sin paquetes) (result='{}' code='{}'). Últimas líneas:\n{}\nLog: {log}\n{log_text}{keep}",
             res.trim(), code.trim(), tail.into_iter().rev().collect::<Vec<_>>().join("\n")));
     }
-    finish(&pcap, &hash22000, ssid.as_str(), log_text, alt_pcap, alt_hash, prev_valid).await
+    let result_code = std::fs::read_to_string(result_file).ok()
+        .and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string()))
+        .and_then(|v| v.parse::<i32>().ok());
+    let mut out = finish(&pcap, &hash22000, ssid.as_str(), log_text, alt_pcap, alt_hash, prev_valid).await;
+    if result_code == Some(2) {
+        out.success = false;
+        out.message = format!("⚠️ La captura terminó pero el driver vendor NO se restauró (result=2, CRITICAL): la antena sigue en WinUSB. Usa «Restaurar antena». {}", out.message);
+    } else if result_code != Some(0) {
+        out.success = false;
+        out.message = format!("⚠️ Captura con avisos (result={result_code:?}). {}", out.message);
+    }
+    out
 }
 
 fn aic_capture_fresh(pcap: &str) -> bool {
@@ -1124,6 +1143,138 @@ async fn finish(
     }
 }
 
+// ── Monitor RX AIC8800D80 por USB crudo (WinUSB) -> .pcap -> .22000 ──────────
+// Medido 2026-12-06: `aic_fw monmulti` entrega tramas reales (CH1 1022, CH6
+// 874, CH36 995) y ahora escribe .pcap (DLT 105). La vía Npcap de monitor NO
+// funciona en AIC (monitor_capable=false); esta sí. Rebind reversible con
+// restauración del vendor en `finally` (aic_deauth.ps1 -Mode monitor).
+#[derive(Serialize)]
+pub struct AicMonResult {
+    pub success: bool,
+    pub message: String,
+    pub pcap: String,
+    pub hash22000: String,
+    pub hash_count: usize,
+    /// false = el script no consiguió devolver el AIC al driver vendor.
+    pub restored_vendor: bool,
+}
+
+#[command]
+pub async fn aic_mon_capture(
+    freqs: String,
+    seconds: Option<u64>,
+    ssid: Option<String>,
+) -> AicMonResult {
+    let fail = |m: String| AicMonResult {
+        success: false, message: m, pcap: String::new(), hash22000: String::new(), hash_count: 0,
+        restored_vendor: false,
+    };
+    // Sin hardcode: la lista de frecuencias la pasa el usuario/UI (MHz).
+    let mut list: Vec<u16> = Vec::new();
+    for v in freqs.split(',') {
+        let v = v.trim();
+        if v.is_empty() { continue; }
+        match v.parse::<u16>() {
+            Ok(f) if (2400..=6000).contains(&f) => list.push(f),
+            _ => return fail(format!("❌ frecuencia inválida: '{v}' (MHz entre 2400 y 6000)")),
+        }
+    }
+    if list.is_empty() { return fail("❌ indica al menos una frecuencia (MHz), p.ej. 2412,2437,5180".into()); }
+    let secs = seconds.unwrap_or(10).clamp(1, 120);
+    let freq_arg = list.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(",");
+    let ssid = ssid.unwrap_or_default().trim().to_string();
+
+    let root = match usb_tx_root() { Some(d) => d, None => return fail("❌ Binarios usb_tx no encontrados.".into()) };
+    let exe = match usb_tx_exe("aic_fw.exe") { Ok(e) => e, Err(e) => return fail(e) };
+    let script = [root.join("aic_deauth.ps1"), root.join("..").join("driver_re").join("usb_tx").join("aic_deauth.ps1")]
+        .into_iter().find(|p| p.exists())
+        .or_else(|| std::env::var("CARGO_MANIFEST_DIR").ok().and_then(|m|
+            std::path::Path::new(&m).parent().map(|w| w.join("driver_re").join("usb_tx").join("aic_deauth.ps1")))
+            .filter(|p| p.exists()))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| root.join("aic_deauth.ps1").to_string_lossy().into_owned());
+    if !std::path::Path::new(&script).exists() { return fail("❌ aic_deauth.ps1 no encontrado.".into()); }
+    let usb_inf = [root.join("aic_winusb_pkg").join("aic8800_winusb.inf"), root.join("aic8800_winusb.inf")]
+        .iter().find(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+
+    let dir = std::env::temp_dir().join("uifipill");
+    let _ = std::fs::create_dir_all(&dir);
+    let pcap = dir.join("aic_mon.pcap").to_string_lossy().into_owned();
+    let hash22000 = format!("{pcap}.22000");
+    let public = std::env::var("PUBLIC").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned());
+    let log = format!("{public}\\aic_mon.log");
+    let result_file = format!("{public}\\aic_mon.result");
+    let (pcap_m, hash_m) = (pcap.clone(), hash22000.clone());
+
+    let _guard = aic_lock().lock().await;
+    let _ = std::fs::remove_file(&pcap);
+    let _ = std::fs::remove_file(&hash22000);
+    let _ = std::fs::remove_file(&result_file);
+    let _ = std::fs::remove_file(format!("{result_file}.out"));
+    let _ = std::fs::remove_file(format!("{result_file}.code"));
+
+    // Un solo UAC; el script rebindea a WinUSB y SIEMPRE restaura el vendor.
+    let q = |s: &str| s.replace('\'', "''");
+    let inner = format!(
+        "& '{}' -Mode monitor -Bssid 'none' -Freq {} -Freqs '{}' -TailSecs {} -Pcap '{}' \
+         -Exe '{}' -UsbInf '{}' -LogPath '{}' -ResultPath '{}'",
+        q(&script), list[0], q(&freq_arg), secs, q(&pcap), q(&exe), q(&usb_inf), q(&log), q(&result_file),
+    );
+    let spawn = tauri::async_runtime::spawn_blocking(move || {
+        crate::process_util::hidden_command("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &inner]).output()
+    }).await;
+    let _ = match spawn {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => return fail(format!("❌ No se pudo lanzar elevación (UAC): {e}")),
+        Err(_) => return fail("❌ join error".into()),
+    };
+    let log_text = std::fs::read_to_string(&log).unwrap_or_default();
+    // `result=2` lo escribe el script SOLO si no consiguió devolver el AIC al
+    // driver vendor: la captura puede ser buena, pero la antena se queda en
+    // WinUSB. Eso NO puede reportarse como éxito (B1 de la revisión 2026-12-07).
+    let result_code = std::fs::read_to_string(&result_file).ok()
+        .and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string()))
+        .and_then(|v| v.parse::<i32>().ok());
+    let restored_vendor = result_code == Some(0)
+        || (result_code != Some(2) && log_text.contains("Vendor restored:"));
+    let pcap_len = std::fs::metadata(&pcap).map(|m| m.len()).unwrap_or(0);
+    if pcap_len <= 24 {
+        let res = std::fs::read_to_string(&result_file).unwrap_or_default();
+        let code = std::fs::read_to_string(format!("{result_file}.code")).unwrap_or_default();
+        return fail(format!(
+            "❌ pcap vacío ({pcap_len} B) (result='{}' code='{}'). Log: {log}\n{log_text}",
+            res.trim(), code.trim()));
+    }
+    let conv = crate::pcap_convert::convert_pcap_to_22000_with_ssid(
+        pcap_m.clone(), hash_m.clone(), if ssid.is_empty() { None } else { Some(ssid.as_str()) }).await;
+    let hash_count = count_wpa_lines(&std::fs::read_to_string(&hash22000).unwrap_or_default());
+    let success = result_code == Some(0) && restored_vendor;
+    let mut message = if hash_count > 0 {
+        format!("✅ Monitor AIC capturado y convertido: {hash_count} hash(es) en {hash22000}. Crack con el plan dirigido.")
+    } else {
+        format!("✅ Monitor AIC capturó tramas reales en un pcap, pero no había EAPOL/PMKID utilizable (0 hashes). {} \
+                 Prueba con más segundos o un canal con clientes activos.", conv.messages.join("; "))
+    };
+    if !restored_vendor {
+        if result_code == Some(2) {
+            message = format!("⚠️ Captura OK pero el driver vendor NO se restauró (result=2, CRITICAL): la antena sigue en WinUSB. Usa «Restaurar antena». {message}");
+        } else {
+            message = format!("⚠️ Captura OK pero sin confirmación de restauración del vendor (result={result_code:?}). Verifica con usb_raw_restore. {message}");
+        }
+    } else if result_code != Some(0) {
+        message = format!("⚠️ Captura con avisos (result={result_code:?}). {message}");
+    }
+    AicMonResult {
+        success,
+        message,
+        pcap,
+        hash22000,
+        hash_count,
+        restored_vendor,
+    }
+}
+
 // ── E0-32b: escaneo read-only de clientes AIC8800D80 (sin TX) ────────────────
 
 #[derive(Serialize)]
@@ -1142,7 +1293,7 @@ pub struct AicScanClientsResult {
 }
 
 fn parse_aic_clients(out: &str) -> Vec<AicClient> {
-    let mut v: Vec<AicClient> = Vec::new();
+    let mut agg: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     for line in out.lines() {
         let t = line.trim();
         // "  client 42:81:41:55:4f:69 frames=10"
@@ -1151,13 +1302,19 @@ fn parse_aic_clients(out: &str) -> Vec<AicClient> {
             if let (Some(mac), Some(fr)) = (it.next(), it.next()) {
                 if is_mac(mac) {
                     let frames = fr.strip_prefix("frames=").and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
-                    v.push(AicClient { mac: mac.to_lowercase(), frames });
+                    // B8 revisión 2026-12-07: dedupe REAL por MAC (el antiguo
+                    // sort+dedup_by solo quitaba duplicados contiguos). `max`
+                    // evita inflar si el cliente aparece en dos pasadas.
+                    let e = agg.entry(mac.to_lowercase()).or_insert(frames);
+                    if frames > *e { *e = frames; }
                 }
             }
         }
     }
-    v.sort_by(|a, b| b.frames.cmp(&a.frames));
-    v.dedup_by(|a, b| a.mac == b.mac);
+    let mut v: Vec<AicClient> = agg.into_iter()
+        .map(|(mac, frames)| AicClient { mac, frames })
+        .collect();
+    v.sort_by(|a, b| b.frames.cmp(&a.frames).then(a.mac.cmp(&b.mac)));
     v
 }
 
@@ -1187,6 +1344,7 @@ pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, 
     let result_file = "C:\\Users\\Public\\aic_scan_app.result";
     let _ = std::fs::remove_file(result_file);
     let _ = std::fs::remove_file(format!("{result_file}.out"));
+    let _ = std::fs::remove_file(format!("{result_file}.code"));
 
     let q = |s: &str| s.replace('\'', "''");
     let inner = format!(
@@ -1194,23 +1352,27 @@ pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, 
         q(&script), q(&bssid), freq, scan_secs, observe_secs, q(&exe), q(&usb_inf), q(log), q(result_file),
     );
 
+    // Un solo rebind WinUSB a la vez (B4 revisión 2026-12-07).
+    let _guard = aic_lock().lock().await;
     let spawn = tauri::async_runtime::spawn_blocking(move || {
         crate::process_util::hidden_command("powershell.exe").args(["-NoProfile","-ExecutionPolicy","Bypass","-Command",&inner]).output()
     }).await;
     match spawn { Ok(Ok(_)) => {}, Ok(Err(e)) => return fail(format!("❌ elevación UAC: {e}")), Err(_) => return fail("join error".into()) }
-
     let result_code = std::fs::read_to_string(result_file).ok().and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string())).and_then(|v| v.parse::<i32>().ok());
     let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
     let log_text = std::fs::read_to_string(log).unwrap_or_default();
     let combined = if output.is_empty() { log_text.clone() } else { output.clone() };
-    let restored_vendor = log_text.contains("Vendor restored:");
+    let restored_vendor = result_code == Some(0) || (result_code != Some(2) && log_text.contains("Vendor restored:"));
     let result_code = match result_code { Some(c) => c, None => return fail(format!("❌ sin resultado (¿UAC cancelado?). {combined}")) };
     let clients = parse_aic_clients(&combined);
-    let message = if !clients.is_empty() {
+    let mut message = if !clients.is_empty() {
         format!("✅ {} cliente(s) visto(s); el más activo `{}`.", clients.len(), clients[0].mac)
     } else { "⚠️ Ningún cliente visto (¿tráfico/ventana/2,4 vs 5 GHz?). No se transmitió.".into() };
+    if result_code == 2 {
+        message = format!("⚠️ CRITICAL: el driver vendor NO se restauró (result=2); la antena sigue en WinUSB. Usa «Restaurar antena». {message}");
+    }
 
-    AicScanClientsResult { success: result_code == 0, message, clients, restored_vendor, output: combined }
+    AicScanClientsResult { success: result_code == 0 && restored_vendor, message, clients, restored_vendor, output: combined }
 }
 
 #[cfg(test)]

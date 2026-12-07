@@ -62,6 +62,19 @@
                       title="Escaneo directo con la antena (canales 1-13) — funciona aunque Windows no la vea como WiFi">
                 &#x1F4E1; Escanear (directo)
               </button>
+              <button class="scan-btn" id="scanClientsBtn" onclick="scanClientsNow()" style="background:#3a3a52"
+                      title="Recuento pasivo de clientes por red (sin TX). Se lanza tras cada escaneo; este botón lo repite.">
+                &#x1F465; Contar clientes
+              </button>
+              <button class="scan-btn" id="scanClientsStopBtn" onclick="stopClientsScan()" style="background:#7a2b2b;display:none"
+                      title="Detiene el recuento al terminar el canal actual; la antena vuelve a managed">
+                &#x23F9; Detener
+              </button>
+              <label id="autoClientsWrap" title="Si lo desactivas, los escaneos no lanzan el recuento pasivo (puedes medirlo con «Contar clientes»)"
+                     style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)">
+                <input type="checkbox" id="autoClientsChk" checked style="accent-color:var(--green)"> medir clientes
+              </label>
+              <span id="clients-scan-status" style="font-size:11px;color:var(--muted);max-width:230px"></span>
               <input id="monChan" type="number" min="1" max="165" placeholder="CH" title="Canal a fijar al activar (verificado por lectura; algunos drivers lo ignoran sin admin)"
                      style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit;width:60px;outline:none">
               <button class="scan-btn sm" id="monitorBtn" onclick="doMonitor()" style="background:var(--orange)">
@@ -98,13 +111,14 @@
                   <th class="th-ssid">SSID</th>
                   <th class="th-num" style="text-align:right">% Señal</th>
                   <th class="th-num" style="text-align:right">Canal</th>
+                  <th class="th-num" style="text-align:right" title="Clientes vistos en una captura pasiva (cota inferior; un cliente dormido puede no verse)">Clientes</th>
                   <th>Seguridad</th>
                   <th class="th-bssid">BSSID</th>
                 </tr>
               </thead>
               <tbody id="net-tbody">
                 <tr class="empty-row">
-                  <td colspan="6">
+                  <td colspan="7">
                     <div class="empty-state">
                       <span class="ei">&#128245;</span>
                       <p>Haz clic en <strong>Escanear</strong> para listar las redes</p>
@@ -114,6 +128,9 @@
               </tbody>
             </table>
           </div>
+
+          <!-- E0-35: detalle de clientes vistos de una red (clic en la columna) -->
+          <div id="clients-detail" style="display:none;margin:0 12px 12px;padding:9px 12px;background:var(--surface);border:1px solid var(--border);border-radius:9px;font-size:12px;line-height:1.5"></div>
 
           <!-- quick attack bar (hidden until a network is selected) -->
           <div id="scan-attack-bar" class="scan-attack-bar" style="display:none;margin:0 12px 12px">
@@ -127,6 +144,7 @@
               <button class="atk-btn" id="autoAttackBtn" onclick="autoAttack()" title="Ataque completo: deauth → PMKID → deauth → handshake → convertir → crack">&#x26A1; Auto</button>
               <button class="atk-btn atk-btn--red" onclick="quickAttack('pmkid')" title="Solo capturar PMKID">&#x1F4F6;</button>
               <button class="atk-btn atk-btn--orange" onclick="quickAttack('deauth')" title="Solo deauth rápido">&#x26A1;</button>
+              <button class="atk-btn" onclick="detectTargetClients()" title="Lee los clientes asociados al objetivo (read-only)">Clientes</button>
               <button class="atk-btn" style="background:var(--gray);padding:5px 10px;font-size:13px" onclick="clearSelection()" title="Deseleccionar">&#x2716;</button>
             </div>
           </div>
@@ -409,12 +427,15 @@
                       <div class="field-row"><label>Cliente (MAC propia; deauth lo exige, handshake vacío = autodescubre):</label><input id="aic-client" type="text" placeholder="42:81:41:55:4f:69"></div>
                       <div class="field-row"><label>Clientes detectados (elige el tuyo):</label><select id="aic-clients" onchange="aicPickClient(this.value)"><option value="">— detectar —</option></select> <button class="atk-btn atk-btn--blue" onclick="aicDetectClients()">&#x1F50D; Detectar clientes</button></div>
                       <div class="field-row"><label>Flood segundos:</label><input id="aic-flood" type="number" min="1" max="60" value="10"></div>
+                      <div class="field-row"><label>Monitor RX — frecuencias MHz (coma):</label><input id="aic-mon-freqs" type="text" value="2412,2437,5180"></div>
+                      <div class="field-row"><label>Monitor RX — segundos por canal:</label><input id="aic-mon-secs" type="number" min="1" max="120" value="10"></div>
                       <div class="field-row"><label>Reason code:</label><input id="aic-reason" type="number" min="0" max="255" value="1"></div>
                       <div class="field-row"><label><input id="aic-confirm" type="checkbox"> Confirmo la acción</label></div>
                     </div>
                     <div class="wiz-btns">
                       <button class="atk-btn atk-btn--red" onclick="aicDeauth()">&#x26A1; Deauth AIC8800D80</button>
                       <button class="atk-btn atk-btn--blue" onclick="aicHandshake()">&#x1F9E9; Handshake + crack (1 paso)</button>
+                      <button class="atk-btn atk-btn--blue" onclick="aicMon()">&#x1F4E1; Monitor RX (captura)</button>
                     </div>
                     <p class="wiz-desc" style="margin:6px 0">El botón azul encadena deauth + captura EAPOL + <code>.22000</code> + hashcat (medido E2E 2026-12-03). No necesita Npcap ni monitor: es la vía real cuando el AIC8800 es la única antena. Requiere aceptar UAC y confirmación.</p>
                     <div id="aic-result" class="wiz-status" style="margin-top:8px"></div>

@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-06, orden cronológico; última entrada: **2026-12-06 cont. revisión 1.0.84 + docs + commit/push + version**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 41 E0-36 + versión 1.0.85 + commit/push + instalable**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -5838,3 +5838,97 @@ Peticion del usuario (tras revision previa): «DOCUMENTALO TODO Y COMIT PUSH Y S
 ### Pendiente honesto
 - No hardware/RF/UAC/install/CDP en esta revision. D-15/D-17 abiertas. No se prueba M1+M2/PMKID E2E 1.0.84. No se repara `pcap_convert_headless.rs`. No se limpia junk sin permiso adicional. No se cambia `iaConfirm` codigo; spec sincronizada a realidad. No se restaura confirmacion real sin peticion.
 - **NSIS 1.0.84 recompilado tras el commit docs:** `npx tauri build --bundles nsis` verde (vite + `cargo build --release` 0 warnings + makensis) -> `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.84_x64-setup.exe` + `uifipill.exe 1.0.84`. **No se ha instalado** (`/S` no ejecutado); `target/` no commitea. Esta nota se commitea tras `5e83c0e`.
+
+## 2026-12-06 - FIX (no commit) `fix C` honesto: _aicBusy + unificar `window.aicHandshake`, SIN hardware, SIN monitor AIC fake
+Peticion: usuario `FIX` tras `SI HAZLO`/`NO ENTIENDO FIRMWARE...`. No confirma `A` ni `B`; no toca antena. **No commit.** No se arregla `pcap_convert_headless.rs`. No se cambia `monitor_capable=false` para AIC8800D80. No se afirma monitor/firmware/`FIRMWARE(8)`/hardware arreglado.
+- `src/app.js` `window.stopAicHunter`: `_aicCancelRequested=true`, `_aicHuntStopRequested=true`, `_aicHuntActive=false`, `_aicHuntPausedAic=false`. **No** `cancel_attack('aic_handshake')`, no matar `aic_fw.exe` elevado, no limpiar `_aicBusy` a mano, no liberar `aic_lock`; el `aic_deauth.ps1` `finally` restaura vendor; `aic_lock` backend. Detener impide nuevos ciclos; `aic_fw` ya lanzado no se cancela sin protocolo backend. 
+- `window.startAicHunter`: reset `_aicCancelRequested=false`; `_aicHuntStopRequested=false`; no nuevo si `_aicBusy`; `maybeStartAutoHunt` sigue; `_aicCancelRequested`/`_aicHuntStopRequested` break. 
+- `window.runAicHandshake`: no lanzar plan `autoCrackHandshake` si `_aicCancelRequested`; `_aicBusy` `finally`, `_aicLastCaptureEnd`; `_aicBusy=false` antes de plan CPU/GPU; `aic_lock`. 
+- `window.aicHandshake` (boton UI) **unificado** a `window.runAicHandshake`; no `__invoke('aic_handshake')` duplicado; no `autoCrackHandshake` duplicado; `_aicBusy` guard; `confirm`; `aic-freq` **MHz**, `freq` `o.freq`, `channelToFreqMhz(selectedChannel())` fallback, no `5180` hardcode; `scanSecs=10`, `observeSecs=15`, `count=8`. `window.runAicHandshake` `scanSecs||8`, `observeSecs||12`. 
+- `window.simpleAttack`: si `window._aicBusy`, no pipeline manual ni `profile_target`/`PMF`/`activate_monitor`; no `_aicBusy` limpiar; `pauseHunterForAttack` no empieza. 
+- `profile_target` no cambia; `monitor_capable=false` AIC no cambia; `scan_wifi` no `monitor`; Npcap `NPF_WIFI` no AIC monitor. **`FIRMWARE(8)` no se ejecuta; no se añade; no se quita sin medicion. `rt73_init` kick RT73 no se toca. `monitor_capable` no se fuerza. `iaConfirm` no se toca. `pcap_convert` no se toca. `spec/02` no se toca. `memory` esta nota.**
+- Verificado offline tras editar: `npm run lint` OK 91/79; `npx vite build` OK `index-DqIkfpUv.js`; `node scripts/test-ia.js` 24 PASS; `cargo test --lib` 72/9; `cargo build --release` 0 warnings. **No hardware/RF/UAC.** `cargo test` completo sigue roto `pcap_convert_headless`. **No se declara `fix C` hardware PASS; no se declara monitor/arreglado.**
+## 2026-12-06 - MONITOR AIC: pcap real desde `aic_fw mon/monmulti` (medido con HW; sin commit)
+Peticion del usuario: `quiero que funcione monitor y todo` (acepta UAC). Se ejecuto el test de laboratorio reversible existente `driver_re/usb_tx/aic_safe_rebind_test.ps1` (rebind AIC->WinUSB, monitor, restauracion vendor en finally).
+- **MEDIDO 19:25 (antes del cambio)**: CH1 925 tramas (mgmt 694/data 211/ctrl 20, **eapol=1**), CH6 798, CH36 2993; vendor restaurado `aicusbwifi/oem410.inf`, `result=0`. **MEDIDO 19:35-19:36 (con pcap)**: CH1 1022, CH6 874, CH36 995; `C:\Users\Public\aic_mon_test.pcap` **626.173 B**; vendor restaurado, `result=0`.
+- **Cambio**: `driver_re/usb_tx/src/aic_fw.rs` `monitor_listen` escribe cada trama al pcap opcional (DLT 105, 802.11 crudo, reusa `pcap_global_header`/`pcap_pkt_header`); `mon`/`monmulti` aceptan 4o arg ruta pcap (`aic_fw.exe monmulti 2412,2437,5180 12 file.pcap`). `aic_safe_rebind_test.ps1` pasa `C:\Users\Public\aic_mon_test.pcap`. `cargo build --release` usb_tx 0 warnings.
+- **Conversion real**: `cargo run --release --example pcap_to_22000 -- aic_mon_test.pcap aic_mon_test.22000` -> `Procesados 2891 paquetes`, `0 PMKIDs, 0 handshakes completos`, `.22000` 0 lineas. Honesto: el pcap es valido y el pipeline monitor->pcap->conversor funciona; **no habia material EAPOL en esa ventana** (eapol=0). El EAPOL=1 de las 19:25 no esta probado como pareja M1+M2.
+- **NO hecho**: integracion en UI/comando Tauri (`aic_mon_capture`), `monitor_capable` de AIC sigue `false` (la via es WinUSB raw, no Npcap), no `FIRMWARE(8)`, no driver manual, no `pcap_convert_headless` fix. Sin commit.
+## 2026-12-06 - INTEGRACION MONITOR AIC EN LA APP (aic_mon_capture) - medido el camino de script; sin commit
+Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
+- `driver_re/usb_tx/aic_deauth.ps1`: nuevo `-Mode monitor` (+`-Freqs`) -> `aic_fw monmulti <freqs> <secs> <pcap>`; el rebind WinUSB y la restauracion vendor son los mismos ya medidos (`finally`).
+- `src-tauri/src/usb_raw.rs`: nuevo comando `aic_mon_capture(freqs, seconds, ssid)` (valida MHz 2400..6000 sin hardcode, `aic_lock`, script elevado, pcap en `%TEMP%\uifipill\aic_mon.pcap`, conversion con `convert_pcap_to_22000_with_ssid`, `count_wpa_lines`; `success` = captura real pcap>24B, NO se declara hash si no hay). Registrado en `lib.rs`.
+- UI: `index.html` inputs `aic-mon-freqs`/`aic-mon-secs` + boton `aicMon`; `src/app.js` `window.aicMon` -> `invoke aic_mon_capture` (sin duplicar logica, respeta `_aicBusy`).
+- **MEDIDO 19:59-20:00 (script real, UAC aceptado, antena AIC)**: `WinUSB bound`; `aic_fw.exe monmulti 2412,2437 8 aic_mon_mode.pcap`; CH1 **758** tramas (eapol=0), CH6 **621** (eapol=0), total **1379**; pcap **373.140 B**; `Vendor restored: aicusbwifi / oem410.inf`; `result=0`; device final **OK** `aicusbwifi/oem410.inf`.
+- **Conversion real** `pcap_to_22000.exe aic_mon_mode.pcap` -> `Procesados 1379 paquetes`, **0 PMKID / 0 handshakes**, `.22000` 0 lineas. Honesto: monitor RX + pcap + conversor funcionan; no habia material en esa ventana.
+- Verificado al compilar: `npm run lint` OK (92 invokes/80 onclicks), `npx vite build` OK, `cargo build --release` 0 warnings. No `FIRMWARE(8)`, no driver manual. **Sin commit** (no pedido en este paso).
+## 2026-12-06 - MONITOR AIC: captura larga CH1 + NSIS 1.0.84 con aic_mon_capture instalado
+- Captura CH1 30 s (`aic_deauth.ps1 -Mode monitor -Freqs 2412 -TailSecs 30`): **2808 tramas** (mgmt 2062/data 579/ctrl 167, **eapol=1**), pcap real, `Vendor restored aicusbwifi/oem410.inf`, `result=0`. Conversion: `Procesados 2808 paquetes`, **0 PMKID / 0 handshakes**, `.22000` 0 lineas. Honesto: hay EAPOL suelto pero sin pareja M1+M2; no se declara hash.
+- NSIS `UIFIPILL_1.0.84_x64-setup.exe` recompilado (vite + cargo release 0 warnings + makensis) e **instalado en silencio `/S`** (currentUser). Verificado `%LOCALAPPDATA%\UIFIPILL\uifipill.exe` FileVersion/ProductVersion **1.0.84**, 20:16:10. Version sin bump (1.0.84).
+- Sin commit de estos cambios (aic_fw pcap, aic_deauth monitor, aic_mon_capture, UI) en este paso.
+## 2026-12-06 - MONITOR CH4 120 s: AP sin clientes (0 EAPOL)
+- `aic_deauth.ps1 -Mode monitor -Freqs 2427 -TailSecs 120`: **11345 tramas** (mgmt 10341/data 723/ctrl 281, **eapol=0**) en `C:\Users\Public\aic_mon_ch4_120s.pcap`; conversion `11345 paquetes`, **0 PMKID / 0 handshakes**. Vendor restaurado `aicusbwifi/oem410.inf`, `result=0`.
+- Contexto del log del usuario: `aic_handshake` sobre Q0030207711424 da SIEMPRE clientless 9 EAPOL = M1, M2=0, 0 PMKID -> no crackeable (M2 lo manda el cliente; no hay cliente real). El cazador AIC agota sus 8 intentos con el mismo resultado honesto.
+- Bloqueo real: sin cliente asociado que se reconecte (o PMKID en M1) no hay M1+M2. Opciones: conectar un dispositivo propio al AP durante la captura, elegir un AP con clientes, o usar material `.pcap/.22000` externo.
+## 2026-12-06 - FIX «Limpiar» dejaba la consola sin logs (medido en código)
+- Reporte del usuario: tras pulsar **Limpiar** no vuelven a salir logs.
+- Causa raíz: `window.iaConsoleClear` (src/js/ia.js) hacía `#console-lines.textContent = ""`, borrando del DOM los paneles `#cv` y `#live-cv`; después `_paintConsole` no encontraba `#cv` y DESCARTABA las entradas nuevas.
+- Fix: `iaConsoleClear` borra SOLO los nodos `.ia-line`; `_renderConsoleTail`/`_paintConsole` conservan pendientes/historial si `#cv` no existe (defensivo).
+- Test nuevo en scripts/test-ia.js con DOM falso: `iaConsoleClear solo borra .ia-line (no #cv/#live-cv)` -> **25 PASS / 0 FAIL** (con el código anterior fallaba).
+- Verificado: lint OK (92 invokes/80 onclicks), vite OK, test-ia 25 PASS. NSIS 1.0.84 recompilado e instalado `/S` (version 1.0.84, 22:35). Sin commit.
+## 2026-12-06 - MONITOR CH44 (MIWIFI_APUM 5 GHz) 120 s: sin material + logs tras Limpiar contexto
+- `aic_deauth.ps1 -Mode monitor -Freqs 5220 -TailSecs 120`: **24.486 tramas** (mgmt 2370/data 585/ctrl 21531, **eapol=0**); conversion **24.486 paquetes**, **0 PMKID / 0 handshakes**; vendor restaurado, `result=0`.
+- El log del usuario sobre `MIWIFI_APUM` CH44 5180/5220 no produce M1+M2/PMKID; `aic_handshake` honesto, no `.cracked`. `cazador Npcap sin radio` no aplica a `cazador-aic`. `profile_target` texto viejo `Captura requiere Linux` no refleja la vía AIC. `PMF` no medible no bloquea salvo MFPR=1.
+## 2026-12-06 - FIX rescan 0 redes + cazador-aic al cambiar de objetivo (src/app.js)
+- Diagnostico del log del usuario ("NO FUNCIONA RESCAN Y NO FUNCIONA LOS ATAQUES"):
+  el rescan (scan_wifi -> netsh) devolvio 0 redes en el momento en que el RF
+  estaba caido (el mismo netsh de la UI veia 0); el fallback USB crudo no aporta
+  (no hay RT3070; el gate usb_raw_status lo omite). El cazador-aic (MODO AUTOMATICO,
+  MIWIFI_APUM CH44 5GHz) seguia en la red vieja mientras el usuario cambio de
+  objetivo; al no poder medirse PMF (sin monitor/Npcap) el fail-closed saltaba el
+  bloque "cambio de objetivo" que corta el bucle AIC.
+- Cambios (src/app.js):
+  1. doScan: si el escaneo da 0 redes y hay cazador-aic activo o pausado
+     (window._aicHuntActive / _aicHuntPaused), reintenta netsh hasta 12 s antes
+     de caer al fallback USB crudo.
+  2. selectNetwork: el bloque "cambio de objetivo" (corta el bucle AIC del
+     objetivo anterior) ahora se ejecuta ANTES del fail-closed del gate PMF.
+- Verificado: npm run lint OK (92 invokes/80 onclicks), npx vite build OK,
+  cargo build --release 0 warnings, cargo test --lib 72 passed/9 ignored,
+  node scripts/test-ia.js 25 PASS/0 FAIL.
+- Sin commit. Sin RF/UAC en esta sesion: no se declara PASS de hardware.
+
+## 2026-12-06 - Analisis de flujos de ataques (frontend+backend) + fix rescan/cambio de objetivo
+- Mapa de flujos: simpleAttack (src/app.js:3887), invokeAttack lock/ownsLock (3148), claimAttack (2718), startAutoAttack (3448, bucle 3704 con ownsLock:true), quickAttack (3353), doScan (1735) + rescanNow (1821), selectNetwork (236) con checkPmfGate (2073) fail-closed, hunter startHunter (1366) / stopHunter (1154) / pauseHunterForAttack (1182), cazador AIC startAicHunter (3787, bucle maxAttempts). Backend: scan_wifi/parse_netsh (commands.rs:336/78), profile_target (profiler.rs:178), keygen (keygen.rs:241/268), inspect_hash/crack_custom (crack.rs:96/295), crack_plan (crack_plan.rs:969) + crack_bruteforce_digits (1211), pcap_to_22000 M1+M2 (pcap_convert.rs:111), aic_* (usb_raw.rs:868/745/1278; aic_lock solo en aic_handshake/aic_mon_capture 24-27).
+- Regla de exito honesto por comando (evidencia real): scan_wifi >=1 red; inspect_hash/crack plan crack = .cracked escrito; pcap_to_22000 = hash_count>0 para ser material (fichero puede escribirse con 0); aic_deauth success = result_code==0 && (assoc>0||auth>0); aic_scan_clients = result_code==0 (0 clientes = aviso, no exito).
+- Leccion del log: M1+M2 sin cliente asociado = 0 hashes ("pcap sin hash crackeable"); aic_lock no cubre aic_deauth/aic_scan_clients (riesgo documentado en usb_raw.rs:20-23).
+- Fixes de esta sesion (src/app.js): doScan reintenta netsh hasta 12 s si hay cazador-aic activo/pausado al dar 0 redes (antes solo si reciente la captura); selectNetwork ejecuta el corte de objetivo (cambia de bssid) ANTES del fail-closed del gate PMF.
+
+## 2026-12-06 - Indicacion de clientes del objetivo en la UI (detectTargetClients)
+- Nuevo `window.detectTargetClients` (src/app.js:1932, botón «Clientes» en #sab-btns de index.html): usa el objetivo seleccionado (`getSelectedBssid`).
+- Ruta: adaptador monitor-capable -> `detect_clients` (ifaceGuid+bssid, durationSecs:15; lista de MACs) ; si no, vía AIC -> `aic_scan_clients` (bssid, freq=channelToFreqMhz(channel), scanSecs:8, observeSecs:2; lista mac + frames).
+- El resumen se pinta en `#sab-meta` (append «N cliente(s) · lista») + log `[scan-clients]`. Honestidad: 0 clientes = "0 cliente(s)"; sin vía (sin monitor y sin canal) mensaje accionable.
+- Ya existia: panel AIC «Detectar clientes» (aichDetectClients, src/app.js:5272) lista MAC (frames); detect_clients usadas en auto-attack/IA.
+- Verificado: lint OK (92 invokes, 81 onclicks), vite build OK, test-ia 25 PASS/0 FAIL, cargo test --lib 72 passed/9 ignored.
+
+## 2026-12-07 (cont. 40) - REVISION DOCS+CODIGO (bugs/fakes) + E0-35 columna «Clientes» por red
+- **Review entregado (B1-B8 + doc desincronizada)**: B1 `aic_mon_capture`/`aic_handshake` devolvian `success=true` aunque `result=2` (vendor NO restaurado); B2 rutas hardcodeadas `C:\Users\INdaHouse\...\Temp\kilo` y `.code` viejo no borrado; B3 `_aicCancelRequested` (puesto por «Detener» del cazador) bloqueaba el crack delegado de acciones manuales; B4 `_aicBusy`/`aic_lock` incompletos en `aicMon`, `aicDetectClients`, `aicDeauth`, `aic_scan_clients`; B5 fallback `5180` fijo en deauth/scan de clientes (atacaba 5 GHz un objetivo 2,4 GHz); B6 `#sab-meta` acumulaba «N cliente(s)» en cada clic; B7 `parse_aic_clients` dedupe solo contiguo tras sort por frames; B8 doc/contadores obsoletos (130 comandos / 91 invokes / test-ia 24).
+- **E0-35 implementada** (decisiones usuario 1b/2a/3b/4a): `scan_clients_all` (client_scan.rs) mide UNA pasada pasiva por canal y devuelve `per_network` (BSSID->MACs) + `route`/`freqs`/`packets`/`pcap`/`restored_vendor`. Ruta 1 monitor Npcap (`activate_monitor`+`set_monitor_channel`+`native_capture`+`restore_managed`); si 0 tramas o no hay monitor -> ruta 2 `aic_mon_capture` (WinUSB, un UAC). `aic_lock` NO se toma en `scan_clients_all` (lo toma dentro `aic_mon_capture`; mutex no reentrante). Valor honesto: `success = packets>0 && restored_vendor && aic_ok`; red no muestreada se omite -> UI «–».
+- **Parser**: `walk_pcap` acepta DLT **127** (radiotap), **105** (802.11 crudo del `aic_fw monmulti`) y **1**; `clients_by_bssid_from_pcap` atribuye STA a su BSSID (ToDS/FromDS, sin multicast, sin otra BSS del router, umbral `minFrames`). 2 tests nuevos: `dlt105_raw_80211_is_parsed_per_bssid` y `clients_by_bssid_respects_min_frames_and_unknown_bssid` (tambien corregidos dos fixtures con longitud de radiotap mal declarada).
+- **UI**: 7ª columna «Clientes» (`clientCountCell`, `–` si sin medir) + `#clients-detail` con las MACs al clic (`showClientsDetail`, delegation con `.client-count` y stopPropagation), boton «👥 Contar clientes», disparo automatico en `doScan` (250 ms, se omite si `_attackBusy`/`_aicBusy`/cazador vivo), cache `window._clientCounts` depurada por escaneo. Config en `config/lab.json > clientsScan` (secondsPerFreq 4, minFrames 3, maxFreqs 8).
+- **Verificado**: `npm run lint` OK (audit-wiring **93 invokes / 82 onclicks**), `npx vite build` OK, `cargo build --release` 0 warnings, `cargo test --lib` **74 passed / 9 ignored**, `test-ia` **25 PASS / 0 FAIL**. **Deuda D-18**: E2E al aire pendiente de aceptar el UAC (rebind AIC).
+
+## 2026-12-07 (cont. 41) - E0-36: honestidad del recuento (canal real) + progreso/cancelacion
+- **Bug raiz (P1.1)**: `native_capture` devuelve `success=true` aunque capture 0 tramas y E0-35 ignoraba el `ChannelResult` de `set_monitor_channel` → con un monitor 2,4 GHz una red de 5 GHz quedaba marcada «medida» con 0 clientes (falso «0»). Ahora un canal solo cuenta como MEDIDO si el cambio de canal fue aceptado Y se oyeron tramas de ESE canal; si no, la red queda «–» con motivo en `skipped[]`.
+- **Canal real (P1.2)**: `walk_pcap` pasa tambien la frecuencia del radiotap (`radiotap_channel`, bit 3 del present bitmap con alineacion). `clients_by_bssid_from_pcap` recibe `freq: Option<u16>` y devuelve `ChannelScanStats { per_bssid, frames_on_freq, off_channel }`: las tramas de otro canal NO atribuyen clientes y se cuentan en `off_channel`. DLT 105 (AIC) y DLT 1 no traen radiotap → se aceptan tal cual (se dice en el mensaje).
+- **Motivos de «–» (P1.3)**: `ScanClientsAllResult.skipped: Vec<SkippedBssid { bssid, reason }>` con motivos reales (canal no sintonizable, captura fallida, 0 tramas, pcap ilegible, fuera de `maxFreqs`, error AIC). La UI los pinta en el tooltip de `–` y en `#clients-detail` (`window._clientSkips`).
+- **No medir en arranque (P2.1)**: `doScan(opts={})` con `{auto:true}` desde `autoScanOnStartup` → el recuento automatico NO se dispara al abrir (evita rebindear el dongle ~30 s nada mas arrancar). Checkbox `#autoClientsChk` persistido en `localStorage` (`uifipill.autoClients`) como escape hatch; `usbRawScan` respeta el mismo flag.
+- **Progreso/cancelacion (P2.2)**: evento Tauri `clients-progress` (fase/ruta/canal/hechos/total/mensaje) por canal; comando `clients_scan_cancel` + `AtomicBool` estatico `CLIENTS_CANCEL` (rearmado al inicio de cada `scan_clients_all`); campo `cancelled` en el resultado; cancelar restaura managed y NO lanza el fallback AIC. UI: boton «⏹ Detener» visible durante la medicion + `stopClientsScan()`.
+- **Fallback AIC**: ahora entra si NO se pudo muestrear NINGUN canal (`sampled.is_empty()`), no con `packets == 0` (antes un canal medido con 0 clientes pero con tramas ya contaba).
+- **Verificado**: `npm run lint` OK (audit-wiring **94 invokes / 83 onclicks** + nuevas guardias: `clients_scan_cancel`/`stopClientsScan`, `autoClientsChk`/`_autoClientsEnabled`, `listen('clients-progress')`, cabecera `<thead>` == 7 `<th>`), `npx vite build` OK, `cargo check/build` 0 warnings, `cargo test --lib` **77 passed / 9 ignored** (3 tests nuevos: `radiotap_channel_is_parsed`, `frames_from_other_channel_do_not_count`, `channel_freq_roundtrip`; fixtures de pcap corregidos: el DLT va en offset 20, no en snaplen), `test-ia` **25 PASS / 0 FAIL**. **134 comandos** registrados. **Deuda D-18** sigue abierta (E2E al aire con UAC).
+
+## 2026-12-07 (cont. 42) - VERSION 1.0.85 + COMMIT/PUSH + INSTALABLE
+- Peticion: «sube numero de version, commit y push, actualiza documentacion y genera instalable».
+- Version **1.0.84 → 1.0.85** en `package.json`, `package-lock.json` (2), `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.lock` (bloque `uifipill`).
+- Docs: badge + nombre del instalador en `README.md`, nota superior de `AGENTS.md` («version 1.0.85»), indice de `memory.md` apunta a esta entrada. `spec/02` E0-36 y `spec/03` D-18 ya actualizados en cont. 41.
+- Verificacion final: `npm run lint` 94/83, `npx vite build`, `cargo build --release` 0 warnings, `cargo test --lib` 77/9, `test-ia` 25. NSIS `UIFIPILL_1.0.85_x64-setup.exe` generado.

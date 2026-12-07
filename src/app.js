@@ -71,9 +71,10 @@ function _scheduleFlush(fn) {
 // Reconstruye #cv completo desde el historial (una sola pasada de DOM).
 function _renderConsoleTail() {
   const cv = $('cv');
+  // Si #cv no existe, NO se descarta el historial: se reintenta más tarde.
+  if (!cv) { _cvDirty = true; return; }
   _logPending.length = 0;
   _cvDirty = false;
-  if (!cv) return;
   const frag = document.createDocumentFragment();
   for (const e of _logHist) {
     const div = document.createElement('div');
@@ -88,7 +89,8 @@ function _renderConsoleTail() {
 
 function _paintConsole() {
   const cv = $('cv');
-  if (!cv) { _logPending.length = 0; return; }
+  // Sin #cv no se pinta, pero tampoco se tiran las entradas pendientes.
+  if (!cv) { _cvDirty = true; return; }
   if (!$('tab-attack')?.classList.contains('active')) {
     // Historial vive en el tab Atacar: si no está visible, cero trabajo de
     // layout; se redibuja al abrir el tab.
@@ -239,7 +241,12 @@ window.selectNetwork = function (bssid, ssid, signal, channel, security) {
   const sabMeta = document.getElementById('sab-meta');
   if (bar) bar.style.display = 'flex';
   if (sabSsid) sabSsid.textContent = `${ssid || 'Red oculta'}`;
-  if (sabMeta) sabMeta.textContent = `${bssid} · ${signal ? signal + '%' : 'señal n/d'} · CH ${channel}${window.bandOfChannel(channel) ? ' (' + window.bandOfChannel(channel) + ')' : ''} · ${security}`;
+  const baseMeta = `${bssid} · ${signal ? signal + '%' : 'señal n/d'} · CH ${channel}${window.bandOfChannel(channel) ? ' (' + window.bandOfChannel(channel) + ')' : ''} · ${security}`;
+  if (sabMeta) {
+    sabMeta.textContent = baseMeta;
+    // Base fija para no acumular «N cliente(s)» al repetir mediciones (B6).
+    sabMeta.dataset.base = baseMeta;
+  }
 
   const attackBssid = document.getElementById('attack-bssid');
   if (attackBssid) {
@@ -268,21 +275,12 @@ window.selectNetwork = function (bssid, ssid, signal, channel, security) {
   window.checkPmfGate(bssid, channel).then(async (ok) => {
     const prev = window._hunterTarget;
     const changed = !prev || String(prev.bssid).toUpperCase() !== String(bssid).toUpperCase();
-    if (!ok) {
-      // Fail-closed: el objetivo NUEVO no se confirma (sin beacons / PMF).
-      // NO se cambia el foco: el cazador sigue (o se reanuda) sobre la última
-      // red válida, que es la que el usuario había elegido antes.
-      log('[cazador] ' + bssid + ' no confirmado (fail-closed): se mantiene el objetivo anterior' +
-          (prev && prev.bssid ? ' ' + prev.bssid : '(ninguno)') + '.', 'warn');
-      if (!window._hunterActive && !window._hunterPaused && prev && prev.bssid) {
-        startHunter(prev.bssid, prev.ssid || '', prev.channel || 0);
-      }
-      return;
-    }
     // E0-29 bis (usuario): cazador DIRIGIDO — sigue solo a la última red
     // válida. Al cambiar de objetivo se cortan barrido/auto-crack anteriores.
     // Captura reutilizable: si ya teníamos .22000 del objetivo ANTERIOR, no
     // vale para la red NUEVA -> no se hereda ni se lanza crack sobre él.
+    // Va ANTES del fail-closed: aunque el nuevo objetivo no pase el gate
+    // PMF, el bucle del objetivo ANTERIOR se detiene (el usuario cambió de objetivo).
     if (changed) {
       if (window._autoCrackTried) window._autoCrackTried.clear(); // M-13: nuevo objetivo → volver a intentar
       window._aicHuntStopRequested = true; // parar bucle AIC del objetivo anterior
@@ -304,6 +302,17 @@ window.selectNetwork = function (bssid, ssid, signal, channel, security) {
       // Modo automatico + AIC8800D80 sin monitor: reiniciar el bucle AIC hacia
       // el NUEVO objetivo (el bucle anterior se ha parado arriba).
       // (la re-comprobacion de adaptador la hace maybeStartAutoHunt)
+    }
+    if (!ok) {
+      // Fail-closed: el objetivo NUEVO no se confirma (sin beacons / PMF).
+      // NO se cambia el foco: el cazador sigue (o se reanuda) sobre la última
+      // red válida, que es la que el usuario había elegido antes.
+      log('[cazador] ' + bssid + ' no confirmado (fail-closed): se mantiene el objetivo anterior' +
+          (prev && prev.bssid ? ' ' + prev.bssid : '(ninguno)') + '.', 'warn');
+      if (!window._hunterActive && !window._hunterPaused && prev && prev.bssid) {
+        startHunter(prev.bssid, prev.ssid || '', prev.channel || 0);
+      }
+      return;
     }
     if (!window._hunterActive && !window._hunterPaused) startHunter(bssid, ssid, channel);
     else if (window._hunterTarget) {
@@ -628,7 +637,7 @@ window.autoScanOnStartup = async function () {
     const MAX = 3;
     for (let attempt = 1; attempt <= MAX; attempt++) {
       log('Auto-scan al arrancar: intento ' + attempt + '/' + MAX + ' (no hace falta pulsar «Escanear»)…', 'info');
-      try { await window.doScan(); } catch (e) { console.error('Auto-scan intento ' + attempt + ' falló:', e); }
+      try { await window.doScan({ auto: true }); } catch (e) { console.error('Auto-scan intento ' + attempt + ' falló:', e); }
       if ((lastNets || []).length) return true;
       if (attempt < MAX) await new Promise(r => setTimeout(r, 2000 + attempt * 1500));
     }
@@ -879,7 +888,7 @@ function rowsHtml(nets) {
   if (!nets.length) {
     return `
       <tr class="empty-row">
-        <td colspan="6">
+        <td colspan="7">
           <div class="empty-state">
             <span class="ei">&#128247;</span>
             <p>No se encontraron redes en este escaneo.</p>
@@ -900,6 +909,7 @@ function rowsHtml(nets) {
       <td class="td-ssid" title="${esc(n.ssid)}">${esc(n.ssid)}</td>
       <td class="td-num" style="color:${sigColor(n.signal)};text-align:right">${n.signal}%</td>
       <td class="td-num" style="color:var(--muted);text-align:right">${n.channel ?? '–'}</td>
+      ${clientCountCell(n.bssid)}
       <td><span class="sec-badge"
                style="background:${secColor(n.security)}22;color:${secColor(n.security)};
                       border:1px solid ${secColor(n.security)}55;padding:3px 10px;
@@ -910,6 +920,49 @@ function rowsHtml(nets) {
     </tr>
   `).join('');
 }
+
+// E0-35/E0-36: celda «Clientes» de la tabla. Sin medición = «–» (nunca un 0
+// falso), con el motivo real en el tooltip si el backend lo conoce.
+function clientCountCell(bssid) {
+  const key = String(bssid || '').toUpperCase();
+  const cc = key ? (window._clientCounts || {})[key] : null;
+  if (!cc) {
+    const why = key ? (window._clientSkips || {})[key] : '';
+    const tip = why ? `No medido: ${why}` : 'Sin medir en la última captura pasiva';
+    return `<td class="td-num" style="text-align:right;color:var(--muted)" title="${escAttr(tip)}">–</td>`;
+  }
+  const list = cc.clients || [];
+  const n = list.length;
+  const tip = `${n} cliente(s) vistos en ${cc.seconds || '?'} s de captura pasiva (cota inferior). `
+    + (n ? 'Clic para ver las MAC.' : 'Puede haber clientes dormidos o en otra banda.');
+  return `<td class="td-num" style="text-align:right;color:${n ? 'var(--text)' : 'var(--muted)'}">`
+    + `<span class="client-count" data-bssid="${esc(key)}" title="${escAttr(tip)}" `
+    + `style="cursor:pointer;text-decoration:underline dotted">&#128101; ${n}</span></td>`;
+}
+
+// Detalle (MACs) de una red medida. Se muestra en #clients-detail sin sacar al
+// usuario de la pestaña Escanear.
+window.showClientsDetail = function (bssid) {
+  const box = $('clients-detail');
+  if (!box) return;
+  const key = String(bssid || '').toUpperCase();
+  const cc = (window._clientCounts || {})[key];
+  if (!cc) {
+    const why = (window._clientSkips || {})[key];
+    box.innerHTML = `<strong>${esc(key)}</strong>: sin medición`
+      + (why ? ` — ${esc(why)}` : '') + '. Usa «Contar clientes».';
+    box.style.display = 'block';
+    return;
+  }
+  const n = (cc.clients || []).length;
+  const list = (cc.clients || []).map(esc).join('<br>');
+  const route = cc.route ? ` · ruta ${esc(cc.route)}` : '';
+  box.innerHTML = `<strong>${esc(key)}</strong> · <strong>${n}</strong> cliente(s) vistos`
+    + ` · ventana ${esc(cc.seconds)} s/canal${route} (cota inferior: solo STAs que transmitieron).`
+    + (n ? `<div style="margin-top:5px">${list}</div>` : '')
+    + `<div style="margin-top:5px;color:var(--muted)">Un cliente dormido o en otra banda puede no aparecer; 0 no significa «sin clientes» absoluto.</div>`;
+  box.style.display = 'block';
+};
 
 // ── Cazador automático de handshake (sin botón) ─────────────────────────────
 // Arranca solo al seleccionar objetivo (o al abrir si había uno guardado),
@@ -1086,7 +1139,7 @@ window.runAicHandshake = async function (opts) {
     // E0-33: el backend ya NO lanza un rockyou suelto. Si hay material real,
     // el crack lo hace el plan dirigido (keygens → wordlists/reglas → máscaras,
     // saltando etapas ya agotadas para este AP).
-    if (r && r.crack_delegated && r.hash22000 && (r.hash_count || 0) > 0) {
+    if (!window._aicCancelRequested && r && r.crack_delegated && r.hash22000 && (r.hash_count || 0) > 0) {
       log('[aic] crack delegado al plan dirigido sobre ' + r.hash22000, 'info');
       // La captura ya terminó: liberar el candado AIC para que otra captura no
       // espere 120 s mientras corre el plan (CPU/GPU, no radio).
@@ -1164,8 +1217,14 @@ function stopHunter(reason, silent, keepAic) {
   if (!silent) log('[cazador] detenido' + (reason ? ' (' + reason + ')' : '') + '.', 'warn');
 }
 window.stopAicHunter = function () {
+  // Detener debe impedir NUEVOS ciclos/reintentos. No se puede matar un
+  // `aic_fw.exe` elevado ya lanzado desde aqui sin protocolo de cancelacion
+  // real del backend; no se limpia `_aicBusy` a mano para no simular que el
+  // device ya se libero. `aic_lock` + `finally` restaura vendor en el script.
+  window._aicCancelRequested = true;
   window._aicHuntStopRequested = true;
   window._aicHuntActive = false;
+  window._aicHuntPausedAic = false;
 };
 // Pausa temporal mientras hay un ataque manual: NO es un "Detener" del usuario.
 function pauseHunterForAttack() {
@@ -1721,7 +1780,9 @@ async function recoverScanIfMonitor() {
 }
 
 // ── Scan handler ──────────────────────────────────────────────────────────
-window.doScan = async function () {
+// `opts.auto` = escaneo de arranque (no dispara el recuento de clientes: evita
+// rebindear la antena ~30 s nada mas abrir, E0-36).
+window.doScan = async function (opts = {}) {
   const btn = $('scanBtn');
   if (btn) { btn.disabled = true; btn.textContent = 'Escaneando…'; }
   $('status-txt').textContent = 'Escaneando…';
@@ -1758,6 +1819,15 @@ window.doScan = async function () {
     syncTargetList();       // refresca el selector BSSID
     log(`Escaneo completado en ${ms} ms · ${nets.length} redes encontradas`, 'info');
     renderHeader(`${ms} ms · ${nets.length} red${nets.length === 1 ? '' : 'es'} encontrada${nets.length === 1 ? '' : 's'}`);
+    // E0-35: no heredar contadores de redes que ya no están en este escaneo.
+    if (nets.length > 0) {
+      const keep = new Set(nets.map(n => String(n.bssid || '').toUpperCase()));
+      Object.keys(window._clientCounts || {}).forEach(k => { if (!keep.has(k)) delete window._clientCounts[k]; });
+      Object.keys(window._clientSkips || {}).forEach(k => { if (!keep.has(k)) delete window._clientSkips[k]; });
+    } else {
+      window._clientCounts = {};
+      window._clientSkips = {};
+    }
     renderRows(nets);
     if (nets.length === 0) {
       // P2: tras una captura AIC el dongle vuelve a vendor, pero Windows tarda
@@ -1765,8 +1835,9 @@ window.doScan = async function () {
       // reintentar netsh antes de saltar al scan USB crudo (RT3070, que aqui no
       // tiene chip y da exit 1 = ruido enganoso).
       const sinceCap = window._aicLastCaptureEnd ? (Date.now() - window._aicLastCaptureEnd) : 1e9;
-      if (sinceCap < 20000) {
-        log('[scan] re-enumeracion WiFi tras captura; esperando y reintentando netsh…', 'info');
+      const huntActive = !!(window._aicHuntActive || window._aicHuntPaused);
+      if (sinceCap < 20000 || huntActive) {
+        log('[scan] re-enumeracion WiFi tras captura/cazador AIC; esperando y reintentando netsh…', 'info');
         const retryUntil = Date.now() + 12000;
         while (Date.now() < retryUntil) {
           await new Promise((r) => setTimeout(r, 1500));
@@ -1791,6 +1862,12 @@ window.doScan = async function () {
     }
     $('status-txt').textContent = 'Listo';
     $('count-pill').style.display = 'inline';
+    // E0-35/E0-36: recuento pasivo de clientes por red tras cada escaneo
+    // (decisión usuario 2026-12-07). No se lanza en el auto-scan de arranque ni
+    // si el usuario lo desactivó con el checkbox. No bloquea el pintado.
+    if (!opts.auto && window._autoClientsEnabled()) {
+      setTimeout(() => { try { window.scanAllClientCounts(false); } catch (e) {} }, 250);
+    }
   } catch (err) {
     const msg = String(err);
     log(`FATAL: ${msg}`, 'error');
@@ -1828,6 +1905,13 @@ function renderRows(nets) {
 // Event delegation for row clicks (evita escapes rotos en onclick)
 document.getElementById('net-tbody')?.addEventListener('click', function (e) {
   try {
+    // E0-35: clic en el número de clientes → detalle de MACs sin cambiar de tab.
+    const cc = e.target.closest('.client-count');
+    if (cc) {
+      e.stopPropagation();
+      window.showClientsDetail(cc.dataset.bssid || '');
+      return;
+    }
     const tr = e.target.closest('tr');
     if (!tr || !tr.dataset.bssid) return;
     const bssid    = tr.dataset.bssid;
@@ -1843,6 +1927,157 @@ document.getElementById('net-tbody')?.addEventListener('click', function (e) {
 
 // ── Attack helpers: state & select ──────────────────────────────────────────
 let lastNets = []; // last scan result — feeds attack BSSID dropdown
+
+// ── E0-35/E0-36: clientes vistos por red (captura pasiva, sin TX) ───────────
+// Caché BSSID -> { clients: [MAC...], seconds, route, measuredAt }. Sin entrada =
+// «–» en la tabla (nunca un 0 inventado). `_clientSkips` guarda el motivo de las
+// redes que NO se pudieron medir (canal no sintonizable, 0 tramas...).
+window._clientCounts = window._clientCounts || {};
+window._clientSkips = window._clientSkips || {};
+window._clientsScanBusy = false;
+window._clientsCancel = false;
+
+// Checkbox «medir clientes» (persistido): el recuento automático se puede
+// desactivar sin perder el botón manual.
+window._autoClientsEnabled = function () {
+  const c = $('autoClientsChk');
+  return c ? !!c.checked : true;
+};
+(function initAutoClientsToggle() {
+  const chk = $('autoClientsChk');
+  if (!chk) return;
+  let saved = null;
+  try { saved = localStorage.getItem('uifipill.autoClients'); } catch (e) { /* sin storage */ }
+  chk.checked = saved === null ? true : saved === '1';
+  chk.addEventListener('change', () => {
+    try { localStorage.setItem('uifipill.autoClients', chk.checked ? '1' : '0'); } catch (e) { /* sin storage */ }
+    log('[clientes] recuento automático ' + (chk.checked ? 'activado' : 'desactivado')
+      + ' (el botón «Contar clientes» sigue disponible).', 'info');
+  });
+})();
+
+// Progreso por canal del recuento (evento `clients-progress` del backend).
+listen('clients-progress', (ev) => {
+  const p = (ev && ev.payload) || {};
+  if (!window._clientsScanBusy) return;
+  const btn = $('scanClientsBtn');
+  if (btn && p.total) {
+    const ch = p.channel ? `CH${p.channel} ` : '';
+    btn.innerHTML = `&#x1F465; ${ch}${Math.min(p.done || 0, p.total)}/${p.total}`;
+  }
+  const st = $('clients-scan-status');
+  if (st && p.message) st.textContent = p.message;
+});
+
+function renderRowsKeepSelection(nets) {
+  renderRows(nets);
+  const sel = valOrEmpty(($('attack-bssid') || {}).value);
+  if (!sel) return;
+  try {
+    const row = document.querySelector(`#net-tbody tr[data-bssid="${CSS.escape(sel)}"]`);
+    if (row) row.classList.add('selected');
+  } catch (e) { /* sin fila */ }
+}
+
+// Añade «👥 N» al pie de la red seleccionada SIN acumular texto (B6).
+function refreshSabClients() {
+  const meta = $('sab-meta');
+  if (!meta) return;
+  const base = meta.dataset.base || (meta.textContent || '').split(' · 👥')[0];
+  meta.dataset.base = base;
+  const bssid = valOrEmpty(($('attack-bssid') || {}).value)
+    || (typeof getSelectedBssid === 'function' ? (getSelectedBssid() || '') : '');
+  const cc = bssid ? (window._clientCounts || {})[String(bssid).toUpperCase()] : null;
+  meta.textContent = base + (cc ? ` · 👥 ${(cc.clients || []).length} cliente(s) vistos` : '');
+}
+
+// Recuento pasivo para TODAS las redes del último escaneo. Ruta automática:
+// monitor Npcap si hay adaptador monitor-capable; si no, AIC por WinUSB (un
+// solo UAC). Se lanza tras cada escaneo (salvo el de arranque, si el checkbox
+// está activo) y desde «Contar clientes».
+window.scanAllClientCounts = async function (manual) {
+  if (window._clientsScanBusy) {
+    log('[clientes] ya hay un recuento en curso; se omite.', 'info');
+    return false;
+  }
+  if (window._aicBusy || _attackBusy || window._aicHuntActive || window._hunterActive) {
+    log('[clientes] ataque/captura en curso; no se mide ahora' + (manual ? ' (repítelo al terminar)' : '') + '.', 'warn');
+    return false;
+  }
+  const nets = (lastNets || []).filter(n => n && n.bssid && parseInt(n.channel) > 0);
+  if (!nets.length) {
+    if (manual) log('[clientes] escanea primero para conocer los canales.', 'warn');
+    return false;
+  }
+  // Orden por señal: si hay más canales que el máximo, se muestrean los mejores.
+  const sorted = [...nets].sort((a, b) => (b.signal || 0) - (a.signal || 0));
+  const bssids = sorted.map(n => n.bssid);
+  const channels = sorted.map(n => parseInt(n.channel) || 0);
+  window._clientsScanBusy = true;
+  window._clientsCancel = false;
+  window._aicBusy = true; // una captura a la vez (monitor o rebind AIC)
+  const btn = $('scanClientsBtn');
+  const stopBtn = $('scanClientsStopBtn');
+  const status = $('clients-scan-status');
+  if (btn) { btn.disabled = true; btn.innerHTML = '&#x1F465; Midiendo…'; }
+  if (stopBtn) stopBtn.style.display = '';
+  if (status) status.textContent = '';
+  try {
+    let rep = null;
+    try { rep = await window.__invoke('detect_adapters'); } catch (e) { rep = null; }
+    const roles = window.uifipillPickRoles(((rep && rep.adapters) || []));
+    const ifaceGuid = (roles.monitor && roles.monitor.guid) || null;
+    log('[clientes] midiendo clientes por red (pasivo, '
+      + (ifaceGuid ? 'monitor Npcap' : 'AIC por WinUSB (UAC)') + ')…', 'info');
+    const r = await window.__invoke('scan_clients_all', { bssids, channels, ifaceGuid });
+    const secs = (r && r.seconds_per_freq) || 0;
+    const stamp = Date.now();
+    const measured = new Set();
+    ((r && r.per_network) || []).forEach(p => {
+      const k = String(p.bssid).toUpperCase();
+      measured.add(k);
+      window._clientCounts[k] = {
+        clients: p.clients || [], seconds: secs, route: (r && r.route) || '', measuredAt: stamp,
+      };
+    });
+    // E0-36: motivo real de las redes que el backend NO pudo medir.
+    ((r && r.skipped) || []).forEach(s => {
+      const k = String(s.bssid).toUpperCase();
+      if (measured.has(k)) return;
+      window._clientSkips[k] = s.reason || 'sin medir';
+    });
+    measured.forEach(k => { delete window._clientSkips[k]; });
+    // Las redes sin entrada quedan «–» (con el motivo en el tooltip).
+    renderRowsKeepSelection(lastNets);
+    refreshSabClients();
+    log('[clientes] ' + ((r && r.message) || 'sin mensaje'),
+      (r && r.success) ? 'ok' : (r && r.cancelled ? 'warn' : 'warn'));
+    ((r && r.pcaps) || []).slice(0, 3).forEach(p => log('[clientes] evidencia pcap: ' + p, 'info'));
+    if (r && r.cancelled) log('[clientes] resultado PARCIAL: solo los canales ya medidos.', 'warn');
+    return !!(r && r.success);
+  } catch (e) {
+    log('[clientes] ' + e, 'error');
+    return false;
+  } finally {
+    window._clientsScanBusy = false;
+    window._clientsCancel = false;
+    window._aicBusy = false;
+    if (stopBtn) stopBtn.style.display = 'none';
+    if (status) status.textContent = '';
+    if (btn) { btn.disabled = false; btn.innerHTML = '&#x1F465; Contar clientes'; }
+  }
+};
+
+window.scanClientsNow = function () { return window.scanAllClientCounts(true); };
+
+// Detiene el recuento al terminar el canal actual (no deja la radio en monitor).
+window.stopClientsScan = function () {
+  if (!window._clientsScanBusy) return false;
+  window._clientsCancel = true;
+  try { window.__invoke('clients_scan_cancel'); } catch (e) { /* se corta igual */ }
+  log('[clientes] cancelación pedida: se detiene al terminar el canal actual.', 'warn');
+  return true;
+};
 
 window.syncTargetList = function () {
   const sel = $('attack-bssid');
@@ -1913,6 +2148,66 @@ function selectedChannel() {
   return undefined;
 }
 window.selectedChannel = selectedChannel; // usado también por el JS inline de index.html
+
+// Detectar cuántos clientes asociados tiene el objetivo seleccionado.
+// Ruta: adaptador monitor-capable -> detect_clients (Npcap, lista de MACs);
+// si no, vía AIC -> aic_scan_clients (freq desde el canal; MAC + frames).
+window.detectTargetClients = async function () {
+  const bssid = getSelectedBssid();
+  if (!bssid) { log('[scan-clients] Selecciona un objetivo BSSID primero.', 'warn'); return false; }
+  if (window._aicBusy) { log('[scan-clients] captura en curso; espera a que termine.', 'warn'); return false; }
+  window._aicCancelRequested = false; // acción manual: vuelve a permitir el crack delegado
+  let rep = null;
+  try { rep = await window.__invoke('detect_adapters'); } catch (e) {
+    log('[scan-clients] detect_adapters: ' + e, 'warn'); return false;
+  }
+  const roles = window.uifipillPickRoles(((rep && rep.adapters) || []));
+  let cs = null;
+  let msg = '';
+  let route = '';
+  if (roles.monitor) {
+    route = 'monitor';
+    let r;
+    try { r = await window.__invoke('detect_clients', { ifaceGuid: roles.monitor.guid, bssid, durationSecs: 15 }); }
+    catch (e) { log('[scan-clients] detect_clients: ' + e, 'warn'); return false; }
+    cs = (r && r.clients) || [];
+    msg = (r && r.message) || '';
+  } else {
+    const ch = selectedChannel();
+    if (!(ch && window.channelToFreqMhz(ch))) {
+      const sabMeta = document.getElementById('sab-meta');
+      if (sabMeta) sabMeta.textContent = 'Clientes no determinables: sin adaptador monitor y sin canal para la vía AIC.';
+      log('[scan-clients] sin vía: ningún adaptador monitor y sin canal.', 'warn');
+      return false;
+    }
+    route = 'aic';
+    let r;
+    window._aicBusy = true;
+    try {
+      r = await window.__invoke('aic_scan_clients', { bssid, freq: window.channelToFreqMhz(ch), scanSecs: 8, observeSecs: 2 });
+    } catch (e) { log('[scan-clients] aic_scan_clients: ' + e, 'warn'); return false; }
+    finally { window._aicBusy = false; }
+    cs = (r && r.clients) || [];
+    msg = (r && r.message) || '';
+  }
+  const n = cs.length;
+  const macs = cs.map(c => (typeof c === 'string') ? c : c.mac).filter(Boolean);
+  const list = cs.map(c => (typeof c === 'string') ? c : `${c.mac} (${c.frames})`).join(', ');
+  // Guarda el resultado en la MISMA caché de la columna «Clientes».
+  window._clientCounts[String(bssid).toUpperCase()] = {
+    clients: macs, seconds: route === 'monitor' ? 15 : 8, route, measuredAt: Date.now(),
+  };
+  try { renderRowsKeepSelection(lastNets); } catch (e) { /* tabla aún sin pintar */ }
+  const sabMeta = document.getElementById('sab-meta');
+  if (sabMeta) {
+    // B6: se reemplaza el segmento de clientes, no se acumula en cada clic.
+    const base = sabMeta.dataset.base || (sabMeta.textContent || '').split(' · 👥')[0];
+    sabMeta.dataset.base = base;
+    sabMeta.textContent = base + ` · 👥 ${n} cliente(s)` + (list ? ` · ${list}` : '');
+  }
+  log(`[scan-clients] ${n} cliente(s) para ${bssid}` + (msg ? ` — ${msg}` : ''), n > 0 ? 'ok' : 'warn');
+  return n > 0;
+};
 
 function autoSelectStrongest() {
   if (!lastNets.length) {
@@ -3779,6 +4074,7 @@ window.startAicHunter = function (bssid, ssid, channel) {
   const band = freq >= 4900 ? '5 GHz' : '2.4 GHz';
   window._aicHuntActive = true;
   window._aicHuntStopRequested = false;
+  window._aicCancelRequested = false;
   // Si el cazador se reinicia tras un ataque (maybeStartAutoHunt), ya NO esta
   // pausado: limpiar _hunterPaused evita que pauseHunterForAttack haga early
   // return en el siguiente ataque (bug de contencion).
@@ -3803,6 +4099,7 @@ window.startAicHunter = function (bssid, ssid, channel) {
         // Esperar a que se libere el device NO cuenta como intento (medido: la
         // espera por _aicBusy no debe gastar los maxAttempts).
         if (window._aicBusy) { await sleep(500); continue; } // no pisar otra captura
+        if (window._aicCancelRequested || window._aicHuntStopRequested) break;
         attempt++;
         if (attempt > maxAttempts) {
           log('[cazador-aic] ' + maxAttempts + ' intentos sin material crackeable; se para (no es fallo silencioso). La red no da M1+M2 ni PMKID.', 'warn');
@@ -3871,6 +4168,9 @@ window.maybeStartAutoHunt = async function (bssid, ssid, channel) {
 
 // ── Ataque simple (UI: logs + Atacar/Detener) ───────────────────────────
 window.simpleAttack = async function () {
+  // B3: un ataque manual rearma el crack delegado aunque antes se pulsara
+  // «Detener» (ese flag frena al cazador, no al botón Atacar).
+  window._aicCancelRequested = false;
   // NOTA: aquí había `if (!activeNet && ...)` con `activeNet` SIN DECLARAR en
   // todo el repo → ReferenceError en la 1ª línea → el clic no hacía nada y el
   // error ni caía en el try/catch. La validación real (objetivo O material
@@ -3895,6 +4195,13 @@ window.simpleAttack = async function () {
       log('Error verificando procesos: ' + e, 'error');
       return;
     }
+  }
+  // No lanzar pipeline manual mientras hay una captura AIC en curso: un solo
+  // rebind WinUSB + `aic_lock`; si se pulsa Detener, el `aic_fw` ya lanzado no
+  // se cancela desde JS sin protocolo backend y `_aicBusy` no se limpia a mano.
+  if (window._aicBusy) {
+    log('Hay una captura AIC en curso. Espera a que restaure la antena o pulsa Detener; no se lanza otra en paralelo.', 'warn');
+    return;
   }
   // E0-18: con el Modo IA activo, Atacar NO ejecuta el pipeline determinista.
   // Es un modo exclusivo: si la IA falla, se informa y para (sin fallback).
@@ -5156,6 +5463,11 @@ window.usbRawScan = async function () {
     log('[usb-scan] ' + lastNets.length + ' redes en la tabla — clic para elegir objetivo (canal auto para ataques TX).', 'ok');
     window._usbAlive = true;
     renderHero();
+    // E0-35/E0-36: mismo recuento pasivo automático que el escaneo netsh
+    // (respeta el checkbox «medir clientes»).
+    if (window._autoClientsEnabled()) {
+      setTimeout(() => { try { window.scanAllClientCounts(false); } catch (e) {} }, 250);
+    }
     return true;
   } catch (e) {
     log('[usb-scan] FALLO: ' + e, 'error');
@@ -5248,16 +5560,29 @@ window.aicPickClient = function (mac) {
   if (mac && $('aic-client')) $('aic-client').value = mac;
 };
 
+// Frecuencia del panel AIC: campo manual > canal del objetivo (regla 8 del
+// proyecto). Antes caía a 5180 fijo y atacaba 5 GHz un objetivo de 2,4 (B5).
+function aicFreqFromInput() {
+  const raw = parseInt((((($('aic-freq') || {}).value) || '')).trim(), 10);
+  if (Number.isFinite(raw) && raw >= 2400 && raw <= 6000) return raw;
+  const ch = (typeof selectedChannel === 'function') ? selectedChannel() : undefined;
+  return (ch && window.channelToFreqMhz(ch)) || 0;
+}
+
 window.aicDetectClients = async function () {
   const out = $('aic-result');
   const set = (m) => { if (out) out.textContent = m; };
   const bssid = (($('aic-bssid') || {}).value || '').trim() || (typeof getSelectedBssid === 'function' ? (getSelectedBssid() || '') : '');
-  const freq = parseInt(($('aic-freq') || {}).value, 10) || 5180;
+  const freq = aicFreqFromInput();
   const macRe = /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/;
   if (!macRe.test(bssid)) { set('❌ BSSID inválido.'); return; }
   if (!($('aic-confirm') || {}).checked) { set('⚠️ Marca la confirmación para proceder.'); return; }
+  if (!freq) { set('❌ Indica la frecuencia (MHz) o selecciona una red del escaneo.'); return; }
+  if (window._aicBusy) { set('⚠️ Captura AIC en curso; no se lanza otra en paralelo.'); return; }
+  window._aicCancelRequested = false; // acción manual: permite el crack delegado después
   set('Escaneando clientes (read-only, sin TX)… acepta UAC.');
   log('[aic] scan clients ' + bssid + ' ' + freq + 'MHz', 'info');
+  window._aicBusy = true;
   try {
     const r = await window.__invoke('aic_scan_clients', { bssid, freq, scanSecs: 8, observeSecs: 2 });
     const sel = $('aic-clients');
@@ -5269,12 +5594,13 @@ window.aicDetectClients = async function () {
     set(r.message + '\nElige TU dispositivo en la lista y confirma antes de desautenticar. restored=' + r.restored_vendor);
     log('[aic] scan: ' + r.message, r.success ? 'ok' : 'warn');
   } catch (e) { set('❌ ' + e); log('[aic] scan: ' + e, 'error'); }
+  finally { window._aicBusy = false; window._aicLastCaptureEnd = Date.now(); }
 };
 window.aicDeauth = async function () {
   const out = $('aic-result');
   const set = (m) => { if (out) out.textContent = m; };
   const bssid = (($('aic-bssid') || {}).value || '').trim() || (typeof getSelectedBssid === 'function' ? (getSelectedBssid() || '') : '');
-  const freq = parseInt(($('aic-freq') || {}).value, 10) || 5180;
+  const freq = aicFreqFromInput();
   const client = (($('aic-client') || {}).value || '').trim();
   const floodSecs = parseInt(($('aic-flood') || {}).value, 10) || 10;
   const reason = parseInt(($('aic-reason') || {}).value, 10) || 1;
@@ -5283,8 +5609,12 @@ window.aicDeauth = async function () {
   if (!confirm) { set('⚠️ Marca la confirmación para proceder.'); return false; }
   if (!macRe.test(bssid)) { set('❌ BSSID inválido.'); return false; }
   if (!macRe.test(client)) { set('❌ Cliente: MAC válida obligatoria.'); return false; }
+  if (!freq) { set('❌ Indica la frecuencia (MHz) o selecciona una red del escaneo.'); return false; }
+  if (window._aicBusy) { set('⚠️ Captura AIC en curso; no se lanza otra en paralelo.'); return false; }
+  window._aicCancelRequested = false;
   set('Ejecutando… acepta el diálogo UAC. La antena no será WiFi un instante; se restaura sola.');
   log('[aic] deauth ' + client + ' @ ' + bssid + ' ' + freq + 'MHz flood=' + floodSecs + 's', 'warn');
+  window._aicBusy = true;
   try {
     const r = await window.__invoke('aic_deauth', { bssid, freq, client, floodSecs, reason, tailSecs: 10 });
     const msg = (r.message || '') + '\nassoc=' + r.assoc + ' auth=' + r.auth + ' max_gap_ms=' + r.max_gap_ms + ' sent=' + r.frames_sent + ' restored=' + r.restored_vendor;
@@ -5295,6 +5625,9 @@ window.aicDeauth = async function () {
     set('❌ ' + e);
     log('[aic] deauth: ' + e, 'error');
     return false;
+  } finally {
+    window._aicBusy = false;
+    window._aicLastCaptureEnd = Date.now();
   }
 };
 window.aicHandshake = async function () {
@@ -5302,36 +5635,66 @@ window.aicHandshake = async function () {
   const set = (m) => { if (out) out.textContent = m; };
   const bssid = (($('aic-bssid') || {}).value || '').trim() || (typeof getSelectedBssid === 'function' ? (getSelectedBssid() || '') : '');
   const ssid = (($('aic-ssid') || {}).value || '').trim() || (typeof targetSsid === 'function' ? (targetSsid() || '') : '');
-  const freq = parseInt(($('aic-freq') || {}).value, 10) || 5180;
+  const freq = parseInt(($('aic-freq') || {}).value, 10) || window.channelToFreqMhz(selectedChannel()) || 0;
   const client = (($('aic-client') || {}).value || '').trim();
   const confirm = !!($('aic-confirm') || {}).checked;
   const macRe = /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/;
   if (!confirm) { set('⚠️ Marca la confirmación para proceder.'); return false; }
   if (!macRe.test(bssid)) { set('❌ BSSID inválido.'); return false; }
   if (!ssid) { set('❌ SSID obligatorio para generar el .22000 (red oculta: escríbelo).'); return false; }
+  if (!freq) { set('❌ Indica la frecuencia (MHz) o selecciona una red del escaneo.'); return false; }
   if (client && !macRe.test(client)) { set('❌ Cliente: MAC válida o vacío (vacío = descubre el cliente solo).'); return false; }
+  // B3: una acción manual vuelve a permitir el crack delegado aunque antes se
+  // hubiera pulsado «Detener» (ese flag es del cazador, no del botón manual).
+  window._aicCancelRequested = false;
+  // Unificado con la fuente unica `window.runAicHandshake`: mismo `_aicBusy`,
+  // `aic_lock`, `_aicCancelRequested`, doble banda, `_aicLastCaptureEnd`,
+  // restauracion vendor via script, E0-33 y sin fakes.
+  if (window._aicBusy) { set('⚠️ Captura AIC en curso; no se lanza otra en paralelo.'); log('[aic] no se lanza manual mientras _aicBusy.', 'warn'); return false; }
   set('Handshake AIC en un paso: deauth + captura + .22000. El crack lo hace el plan dirigido. Acepta UAC; puede tardar minutos.');
-  log('[aic] handshake 1 paso: ' + bssid + ' ' + freq + 'MHz ssid="' + ssid + '" client=' + (client || '(auto)'), 'warn');
   try {
-    const r = await window.__invoke('aic_handshake', {
-      bssid, freq, ssid, client: client || null,
+    const r = await window.runAicHandshake({
+      bssid, ssid, freq: freq || undefined, channel: freq || undefined, client: client || null,
       count: 8, scanSecs: 10, observeSecs: 15,
     });
-    const lines = [r.message || ''];
-    if (r.pcap) lines.push('pcap: ' + r.pcap);
-    if (r.hash22000) lines.push('hash: ' + r.hash22000);
-    if (r.success && r.cracked) lines.push('.cracked: ' + r.cracked);
-    set((r.success ? '✅ ' : '⚠️ ') + lines.join('\n'));
-    log('[aic] ' + (r.message || 'sin mensaje'), r.success ? 'ok' : 'warn');
-    // E0-33: crack delegado al plan dirigido (no rockyou suelto).
-    if (r && r.crack_delegated && r.hash22000 && (r.hash_count || 0) > 0) {
-      await window.autoCrackHandshake(r.hash22000, ssid, bssid);
-    }
-    return !!r.success;
+    const lines = [(r && r.message) || ''];
+    if (r && r.pcap) lines.push('pcap: ' + r.pcap);
+    if (r && r.hash22000) lines.push('hash: ' + r.hash22000);
+    if (r && r.success && r.cracked) lines.push('.cracked: ' + r.cracked);
+    set(((r && r.success) ? '✅ ' : '⚠️ ') + lines.join('\n'));
+    return !!(r && r.success);
   } catch (e) {
     set('❌ ' + e);
     log('[aic] handshake: ' + e, 'error');
     return false;
+  }
+};
+window.aicMon = async function () {
+  const out = $('aic-result');
+  const set = (m) => { if (out) out.textContent = m; };
+  const confirm = !!($('aic-confirm') || {}).checked;
+  if (!confirm) { set('⚠️ Marca la confirmación para proceder.'); return false; }
+  const freqs = ((($('aic-mon-freqs') || {}).value) || '').trim() || '2412,2437,5180';
+  const secs = parseInt(($('aic-mon-secs') || {}).value, 10) || 10;
+  const ssid = ((($('aic-ssid') || {}).value) || '').trim();
+  if (window._aicBusy) { set('⚠️ Captura AIC en curso; no se lanza otra en paralelo.'); log('[aic] monitor: _aicBusy', 'warn'); return false; }
+  window._aicCancelRequested = false; // acción manual
+  set('Monitor RX AIC: rebind WinUSB (UAC), captura pasiva, pcap y restauración del vendor. No transmite.');
+  log('[aic] monitor RX: ' + freqs + ' MHz · ' + secs + ' s/canal · acepta el UAC…', 'warn');
+  window._aicBusy = true; // B4: el nuevo botón también reserva la radio
+  try {
+    const r = await window.__invoke('aic_mon_capture', { freqs, seconds: secs, ssid: ssid || null });
+    set(((r && r.success) ? '✅ ' : '⚠️ ') + ((r && r.message) || 'sin mensaje'));
+    log('[aic] ' + ((r && r.message) || 'sin mensaje'), (r && r.success) ? 'ok' : 'warn');
+    if (r && r.hash22000) log('[aic] .22000: ' + r.hash22000, 'info');
+    return !!(r && r.success);
+  } catch (e) {
+    set('❌ ' + e);
+    log('[aic] monitor: ' + e, 'error');
+    return false;
+  } finally {
+    window._aicBusy = false;
+    window._aicLastCaptureEnd = Date.now();
   }
 };
 window.usbRawDeauth = async function () {
