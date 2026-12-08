@@ -6216,31 +6216,19 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 
 ## 2026-12-08 (cont. 56) - Corrección WPS/Clientes + alineación tabla principal
 
-**Informe usuario.** FUNCIONA A CUALQUIER RED? ESTÁ INSTALADO, SI QUE HABIA RX Y TX, columnas descuadradas, 
-o dice si WPS activado ni clientes, panel redes, quiere **columna WPS**, quiere reducir espacio nombre red. Respuesta D-19 WPS, CLIENTES. 
+**Informe usuario.** `FUNCIONA A CUALQUIER RED? ESTÁ INSTALADO`, `SI QUE HABIA RX Y TX`, columnas descuadradas, no dice si `WPS activado` ni `CLIENTES`, panel redes, quiere **columna WPS**, quiere reducir espacio nombre red. Respuesta D-19 `WPS`, `CLIENTES`.
 
-**Alineación.** 8 columnas recontadas Señal SSID %Señal Canal Clientes WPS Seguridad BSSID; enderRows, clientCountCell, wpsCell, enderRowsKeepSelection, enderRows scan + mergeWpsEntries; mpty colspan=7→8; enderWashRows separada. enderRows genera 	d por 	h. 
-CSS .tbl table-layout:fixed; min-width:1080px; .tbl-wrap overflow-x:auto; overflow-y:auto; .td-ssid max-width 280→180; clases 	h.th-signal,	h.th-channel,	h.th-clients,	h.th-wps,	h.th-security,	h.th-bssid,	h.th-ssid; .td-wps,.td-clients; scroll; SSID 	itle. 
-**No se inventa alineación CSS sin verificar DOM; test estructural udit-wiring 8; test wpsCell.** 
+**Alineación.** 8 columnas recontadas `Señal SSID %Señal Canal Clientes WPS Seguridad BSSID`; `renderRows`, `clientCountCell`, `wpsCell`, `renderRowsKeepSelection`, `renderRows` scan + `mergeWpsEntries`; `empty colspan=7→8`; `renderWashRows` separada. `renderRows` genera `td` por `th`. CSS `.tbl table-layout:fixed; min-width:1080px`; `.tbl-wrap overflow-x:auto; overflow-y:auto`; `.td-ssid max-width 280→180`; clases `th.th-signal`, `th.th-channel`, `th.th-clients`, `th.th-wps`, `th.th-security`, `th.th-bssid`, `th.th-ssid`; `.td-wps`, `.td-clients`; scroll; SSID `title`. **Test estructural `audit-wiring 8`; test `wpsCell`.**
 
-**Datos honestos.** CLIENTES no conectados, clientes vistos. clientCountCell 
- + cliente/clientes,  , –, _clientCounts, _clientSkips, min_frames. 
-WPS activado, wps_version, wps_locked, LOCKED, 
-o LOCKED, –. WPS activated no. wps_known. WPS IE, bierta→
-o LOCKED. 
-**WPS source** scan_wifi no; ic_wps_scan, wash_scan, mergeWpsEntries. 
-**Scan panel title** AIC raw / Wash. 
+**Datos honestos.** `CLIENTES` no conectados, `clientes vistos`. `clientCountCell` `n` + `cliente/clientes`, `0`, `–`, `_clientCounts`, `_clientSkips`, `min_frames`. `WPS activado`, `wps_version`, `wps_locked`, `LOCKED`, `no LOCKED`, `–`. `WPS` source `scan_wifi` no; `aic_wps_scan`, `wash_scan`, `mergeWpsEntries`. **Scan panel title** `AIC raw / Wash`.
 
-**Instalado.** 
-px tauri build --bundles nsis, NSIS UIFIPILL_1.0.86_x64-setup.exe, reinstalled /S, killed app. ProductVersion=1.0.86. installed_has_aic_wps_scan_ascii=true. elease + dist has WPS activado,	d-clients,	able-layout. dist asset index-D9OgpI21.js, CSS index-C7rTq7pQ.css. **Raw Contains en exe no concluyente** porque Tauri embebe frontend comprimido; se verifica dist. 
-**UIA** intentó app instalada; app minimalista sidebar oculto + ctiveTab=attack, scanWpsBtn no consultado en tab scan. WPS encontrado como DataItem; no screenshot. No pulsó WPS. No validación visual final del usuario. 
-**Antena** restaurada Net, AIC8800D80 USB WiFi, no FIRMWARE(8). 
+**Instalado.** `npx tauri build --bundles nsis`, NSIS `UIFIPILL_1.0.86_x64-setup.exe`, reinstalled `/S`, killed app. `ProductVersion=1.0.86`. `installed_has_aic_wps_scan_ascii=true`. `release` + `dist` has `WPS activado`, `td-clients`, `table-layout`. `dist` asset `index-D9OgpI21.js`, CSS `index-C7rTq7pQ.css`. **Raw `Contains` en exe no concluyente** porque Tauri embebe frontend comprimido; se verifica `dist`. **UIA** intentó app instalada; app minimalista `sidebar` oculto + `activeTab=attack`, `scanWpsBtn` no consultado en tab `scan`. `WPS` encontrado como `DataItem`; no screenshot. No pulsó `WPS`. No validación visual final del usuario. **Antena** restaurada `Net`, `AIC8800D80 USB WiFi`, no `FIRMWARE(8)`.
 
-**Verification.** 
-pm run lint **95/83**; 
-px vite build; cargo test **78+2**; cargo test --bin aic_fw **18**; cargo build --release; cargo clippy; 	est-ia **25**; NSIS rebuild + reinstall. 
+**Verification.** `npm run lint` **95/83**; `npx vite build`; `cargo test` **78+2**; `cargo test --bin aic_fw` **18**; `cargo build --release`; `cargo clippy`; `test-ia` **25**; NSIS rebuild + reinstall.
 
-**Funciona en cualquier red?** WPS scan lista cualquier router con WPS IE en canal sintonizado + RX real, no exhaustivo; no garantiza WPS activado si no aparece; no marca no-WPS. Ataques WPS sólo redes propias/autorizadas + WPS activado + LOCKED, rate-limit, PIN, PBC, Pixie, SAE, WPA3, MFPR, M-15, D-19. No commit. 
+**Funciona en cualquier red?** WPS scan lista cualquier router con WPS IE en canal sintonizado + RX real, no exhaustivo; no garantiza WPS activado si no aparece; no marca no-WPS. Ataques WPS sólo redes propias/autorizadas + WPS activado + `LOCKED`, rate-limit, `PIN`, `PBC`, `Pixie`, `SAE`, `WPA3`, `MFPR`, `M-15`, D-19. No commit.
+
+**Corrección.** Formato de este bloque restaurado; el resto histórico no se reescribe. 
 
 ## 2026-12-08 (cont. 57) - versión 1.0.87 + NSIS + commit/push
 
