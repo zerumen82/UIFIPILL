@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0)**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -5988,4 +5988,11 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 - `npm uninstall @cline/sdk` → `npm audit --omit=dev`: **0 vulnerabilities**; `npm ls @cline/sdk` = (empty).
 - Verificado tras el cambio: `npm run lint` OK (94 invokes / 83 onclicks), `npx vite build` OK (mismo bundle 211,47 kB). Sin cambios de codigo Rust.
 - Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas.
+
+## 2026-12-08 (cont. 50) - npm audit fix (dev) + instalable regenerado
+- Peticion: «continua arreglandolo».
+- `npm audit` completo (incluye devDependencies) marcaba **4 high** en el toolchain: `vite 8.0.14` (launch-editor NTLM/UNC, escape de args), `postcss`, `nanoid`, `source-map-js`. No afectan al bundle distribuido (son build-time), pero se cierran.
+- `npm audit fix` -> **0 vulnerabilities** en produccion y dev; quedan `vite 8.4.2`, `postcss 8.5.34`, `nanoid 3.3.20`, `source-map-js 1.3.0` (sin cambios en `package.json`, solo `package-lock.json`).
+- El bundle cambia con el nuevo vite: `index-jlx9dUI-.js` 210,89 kB (antes `index-DF7w9T0w.js` 211,47 kB). Verificado `npm run lint` 94/83 y `npx vite build` OK.
+- **NSIS regenerado** (`UIFIPILL_1.0.86_x64-setup.exe`, 71.059.016 B) y **reinstalado** `/S` currentUser; `uifipill.exe` ProductVersion 1.0.86.
 - Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas.
