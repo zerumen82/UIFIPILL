@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-08, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push; cont. 58 pushed `12eae04` + checkpoint**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-08, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push; cont. 58 pushed `12eae04` + checkpoint; cont. 59 `CLIENTES` stale reset + alignment recheck**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -6249,3 +6249,19 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 **Installer final.** `UIFIPILL_1.0.87_x64-setup.exe`, `ProductVersion=1.0.87`, reinstalled `/S`, verified.
 
 **Working tree.** Only this appended checkpoint before commit+push.
+
+## 2026-12-08 (cont. 59) - BUG real `CLIENTES`: no heredar resultados viejos + diagnóstico alineación
+
+**Síntoma.** Columnas descuadradas; `CLIENTES` no sale bien; `WPS`/`CLIENTES`; app logs `Q003`, `MIWIFI_APUM`, `scan_clients_all`, `aic_mon`, `17 medidas`, `2 con clientes`, `12 sin medir`, `3073 tramas`, `8/8`, `off_channel`, `skipped`.
+
+**Causa `CLIENTES`.** `scanAllClientCounts` poblaba `_clientCounts`, `_clientSkips`, `measured`, `skipped`, pero **no borraba `_clientCounts`** ni `_clientSkips` previos. El comentario `Las redes sin entrada quedan –` no era cierto. Red ya medida + no medida en scan siguiente podía mantener `0`/`N`/MACs viejos o `_clientSkips` viejo. No era problema de `renderRows`, `clientCountCell`, `wpsCell`, `renderWashRows`.
+
+**Fix.** `scannedKeys` canonical `BSSID.toUpperCase`. Antes de medir `delete _clientCounts[k]`, `delete _clientSkips[k]`. Post backend `per_network`, `skipped`, `measured`, `seconds_per_freq`, `route`, `measuredAt`. `clients:[]`→0; `per_network` sin entrada→–; `skipped.reason`→motivo; `cancelled` partial; no `0` falso. Re-render `renderRowsKeepSelection`.
+
+**No se cambia backend.** `client_scan.rs` restaurado. Real `clients_by_bssid_from_pcap`, `sta_of_frame`, `min_frames`, `off_channel`, `multicast`, `broadcast`, `toDS XOR fromDS`, `same-prefix`, `sleeping`, `other band/channel`, `secondsPerFreq`, `maxFreqs`.
+
+**No `CLIENTES` = conectados.** `clients vistos`, `COTA INFERIOR`, `_clientCounts`, `showClientsDetail`.
+
+**Align.** Re-verificado 8 `th` + `td`, `clientCountCell`, `wpsCell`, `empty colspan=8`, `renderRows`; CSS `table-layout`, `min-width`, `overflow`, `td-ssid`, `td-wps`, `td-clients`, `th-*`. No reproducción screenshot final.
+
+**Verification.** `npm run lint`, `npx vite`, `cargo test`, `aic_fw`, `cargo build`, `clippy`, `test-ia`, scratch **11** `scanAllClientCounts`, **35+53**, **6**, `CLIENTES`, `WPS`. NSIS rebuild + reinstall `1.0.87`.

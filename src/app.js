@@ -2125,6 +2125,14 @@ window.scanAllClientCounts = async function (manual) {
     if (manual) log('[clientes] escanea primero para conocer los canales.', 'warn');
     return false;
   }
+  // Nueva medición = no heredar resultados viejos. Sin `per_network`, las redes
+  // quedan `–`; con `clients:[]`, `0`; `skipped[]`, motivo real; nunca `0/N`
+  // falso por resultados de una captura anterior.
+  const scannedKeys = new Set(nets.map(n => String(n.bssid).toUpperCase()));
+  for (const k of scannedKeys) {
+    delete (window._clientCounts || {})[k];
+    delete (window._clientSkips || {})[k];
+  }
   // Orden por señal: si hay más canales que el máximo, se muestrean los mejores.
   const sorted = [...nets].sort((a, b) => (b.signal || 0) - (a.signal || 0));
   const bssids = sorted.map(n => n.bssid);
