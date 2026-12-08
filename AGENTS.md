@@ -1,7 +1,7 @@
 # AGENTS.md — UIFIPILL Project
 
 > **NOTA 2026-12-08 (versión 1.0.87 — D-19 + WPS por AIC raw + columna WPS; checkpoint):** verde
-> `npm run lint`, `npx vite build`, `cargo build --release`, `cargo test`, `cargo test --bin aic_fw`, `test-ia`; **134 comandos**; NSIS rebuild + reinstall; commit/push solicitados. Ver `memory.md` cont.52–57.
+> `npm run lint`, `npx vite build`, `cargo build --release`, `cargo test`, `cargo test --bin aic_fw`, `test-ia`; **134 comandos**; NSIS rebuild + reinstall; commit/push. Ver `memory.md` cont.52–58.
 
 > **NOTA 2026-12-08 (versión 1.0.86 — `cargo test` completo + clippy):** verde
 > `npm run lint` (95 invokes / 83 onclicks) + `npx vite build` +
