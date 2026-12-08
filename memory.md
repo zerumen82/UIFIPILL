@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-08, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-08, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push; cont. 58 pushed `12eae04` + checkpoint**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -6253,3 +6253,11 @@ px vite build; cargo test **78+2**; cargo test --bin aic_fw **18**; cargo build 
 **Installer.** `npx tauri build --bundles nsis`; artifact `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.87_x64-setup.exe`; size **71.081.823 B**; `/S` currentUser; app closed; **ProductVersion + FileVersion `1.0.87`.**
 
 **Commit.** `feat: harden attack targeting and add WPS scan (v1.0.87)`; 18 files, 921 insertions, 96 deletions. Branch `master`, origin `git@github.com:zerumen82/UIFIPILL.git`. **Push pending result.** No scratch.
+
+## 2026-12-08 (cont. 58) - PUSH master v1.0.87
+
+**Pushed.** `origin/master`: `40f152e..12eae04`. Commit `12eae043af06e06b3bdec8cda927d843e376be01`. Message `feat: harden attack targeting and add WPS scan (v1.0.87)`. **No force-push.** Supersedes cont.57 `Push pending result`; cont.57 immutable.
+
+**Installer final.** `UIFIPILL_1.0.87_x64-setup.exe`, `ProductVersion=1.0.87`, reinstalled `/S`, verified.
+
+**Working tree.** Only this appended checkpoint before commit+push.
