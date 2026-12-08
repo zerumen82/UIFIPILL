@@ -193,10 +193,9 @@ fn find_wordlist(name_fragment: &str) -> Option<String> {
         if let Ok(rd) = std::fs::read_dir(&dir) {
             for e in rd.flatten() {
                 let p = e.path();
-                if p.extension().and_then(|x| x.to_str()).map(|x| x.eq_ignore_ascii_case("txt")).unwrap_or(false) {
-                    if p.file_name().and_then(|n| n.to_str()).map(|n| n.to_lowercase().contains(&frag)).unwrap_or(false) {
-                        return Some(p.to_string_lossy().into_owned());
-                    }
+                if p.extension().and_then(|x| x.to_str()).map(|x| x.eq_ignore_ascii_case("txt")).unwrap_or(false)
+                    && p.file_name().and_then(|n| n.to_str()).map(|n| n.to_lowercase().contains(&frag)).unwrap_or(false) {
+                    return Some(p.to_string_lossy().into_owned());
                 }
             }
         }

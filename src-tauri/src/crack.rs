@@ -355,7 +355,7 @@ pub async fn crack_custom(
     let cracked_out = format!("{}.cracked", hash_abs);
     // Igual para la wordlist: si el usuario escribe un nombre relativo, debe
     // resolverse respecto al CWD de la app, no al de hashcat.
-    let wordlist_abs = wordlist.as_deref().map(|w| to_abs(w));
+    let wordlist_abs = wordlist.as_deref().map(to_abs);
     let mut args: Vec<String> = vec![
         "-m".into(), "22000".into(),
         "-a".into(), attack.to_string(),
@@ -450,7 +450,7 @@ pub async fn crack_custom(
     // Éxito REAL = fichero .cracked escrito por hashcat. Buscar la contraseña
     // en stdout daba falsos positivos (p. ej. "* Device #1: CUDA...").
     let cracked = std::fs::read_to_string(&cracked_out).ok().and_then(|s| {
-        s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).last()
+        s.lines().map(|l| l.trim().to_string()).rfind(|l| !l.is_empty())
     });
     let pw = cracked.as_ref().and_then(|l| l.rsplit(':').next()).filter(|s| !s.is_empty());
     let found = pw.is_some();

@@ -534,7 +534,7 @@ pub async fn monitor_status(iface_guid: String) -> MonitorCapResult {
         Some((h, path)) => {
             let mode_data = npf_get_oid(h, OID_DOT11_CURRENT_OPERATION_MODE, 8)
                 .ok()
-                .and_then(|b| b.get(4..8).and_then(|s| read_ulong_le(s)));
+                .and_then(|b| b.get(4..8).and_then(read_ulong_le));
             let channel = npf_get_oid(h, OID_DOT11_CURRENT_CHANNEL, 4)
                 .ok()
                 .and_then(|b| read_ulong_le(&b))

@@ -328,7 +328,7 @@ fn process_80211_frame(
 
         if llc_off + 8 + 4 > pkt.len() { return }
         // Check LLC/SNAP for EAPOL
-        if &pkt[llc_off..llc_off+8] != LLC_SNAP { return }
+        if pkt[llc_off..llc_off+8] != LLC_SNAP { return }
 
         let eapol_off = llc_off + 8;
         if eapol_off + 4 > pkt.len() { return }
@@ -418,10 +418,9 @@ fn process_80211_frame(
                         let mut kid = [0u8; 16];
                         kid.copy_from_slice(&pkt[p+6..p+6+16]);
                         // Descartar PMKID cero o todos-iguales (corrupto)
-                        if kid != [0u8; 16] {
-                            if !pmkids.iter().any(|e| e.apmac == apmac && e.stmac == stmac && e.pmkid == kid) {
-                                pmkids.push(PmkidEntry { apmac, stmac, pmkid: kid });
-                            }
+                        if kid != [0u8; 16]
+                            && !pmkids.iter().any(|e| e.apmac == apmac && e.stmac == stmac && e.pmkid == kid) {
+                            pmkids.push(PmkidEntry { apmac, stmac, pmkid: kid });
                         }
                         break;
                     }

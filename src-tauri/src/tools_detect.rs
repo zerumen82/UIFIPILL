@@ -5,8 +5,6 @@
 use serde::Serialize;
 use tauri::{command, AppHandle};
 use crate::commands::CmdResponse;
-use which;
-use dirs;
 
 /// Resuelve la ruta completa de una herramienta:
 /// 1) variable de entorno NAME_PATH
@@ -81,7 +79,7 @@ fn install_dirs() -> Vec<std::path::PathBuf> {
         std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|p| p.join("resources").join("tools").join("aircrack-ng-win"))),
-    ].into_iter().filter_map(|o| o).collect();
+    ].into_iter().flatten().collect();
 
     if let Ok(exe) = std::env::current_exe() {
         if let Some(p) = exe.parent() { dirs.push(p.to_path_buf()); }
@@ -247,7 +245,7 @@ pub async fn find_tool_cmd(_app: AppHandle, name: String) -> CmdResponse {
             .map(|d| format!("  · {}", d.display()))
             .collect::<Vec<_>>()
             .join("\n");
-        let hint = INSTALL_HINTS.get(0).unwrap_or(&"—").to_string();
+        let hint = INSTALL_HINTS.first().unwrap_or(&"—").to_string();
         let msg = format!("❌ {} NO encontrado\n\nRutas buscadas:\n{}\n\nHint: {}", name, searched, hint);
         CmdResponse { success: false, output: msg, stderr: String::new(), exit_code: None }
     }

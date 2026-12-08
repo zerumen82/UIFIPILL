@@ -69,7 +69,7 @@ fn usb_tx_dir() -> Option<std::path::PathBuf> {
 
 /// Ruta de un binario usb_tx (dev: target/release, instalado: junto a la app).
 pub fn usb_tx_exe(name: &str) -> Result<String, String> {
-    let dir = usb_tx_dir().ok_or_else(|| {
+    let dir = usb_tx_dir().ok_or({
         "❌ Binarios usb_tx no encontrados (rt3070_probe.exe).\n\n\
          Compílalos: cd driver_re/usb_tx && cargo build --release\n\
          (o cópialos a <instalación>/driver_re/usb_tx/bin)"
@@ -207,7 +207,7 @@ pub async fn usb_raw_deauth(
             }
             None => "broadcast".to_string(),
         };
-        let reason = reason.unwrap_or(7).min(255).to_string();
+        let reason = reason.unwrap_or(7).to_string();
         let delay = delay_ms.unwrap_or(100).clamp(20, 1000).to_string();
         let r = run_usb_tool(&exe, &[&b, &chan.to_string(), &n, &da, &reason, &delay]);
         let written = r.output.lines().find(|l| l.contains("deauth frames escritos")).map(|s| s.to_string());
@@ -937,13 +937,13 @@ pub async fn aic_handshake(
     let _ = std::fs::remove_file(format!("{result_file}.out"));
     let _ = std::fs::remove_file(format!("{result_file}.alt.out"));
     let _ = std::fs::remove_file(format!("{result_file}.code"));
-    let _ = std::fs::remove_file(&meta_file);
+    let _ = std::fs::remove_file(meta_file);
 
     let _ = std::fs::remove_file(&pcap);
     let _ = std::fs::remove_file(&hash22000);
     let _ = std::fs::remove_file(&alt_pcap);
     let _ = std::fs::remove_file(&alt_hash);
-    let _ = std::fs::write(&meta_file, meta);
+    let _ = std::fs::write(meta_file, meta);
 
     // SSID en hex para la vía clientless (auth+assoc -> M1/PMKID).
     let ssid_hex: String = ssid.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
@@ -1068,15 +1068,15 @@ async fn finish(
         let conv2 = crate::pcap_convert::convert_pcap_to_22000_with_ssid(
             alt_pcap.clone(), alt_hash.clone(), Some(ssid)).await;
         alt_partial = conv2.handshake_count;
-        let mut lines: Vec<String> = std::fs::read_to_string(&hash22000).unwrap_or_default()
+        let mut lines: Vec<String> = std::fs::read_to_string(hash22000).unwrap_or_default()
             .lines().filter(|l| !l.trim().is_empty()).map(|s| s.to_string()).collect();
         for l in std::fs::read_to_string(&alt_hash).unwrap_or_default().lines() {
             if !l.trim().is_empty() && !lines.iter().any(|x| x == l) { lines.push(l.to_string()); }
         }
-        let _ = std::fs::write(&hash22000, lines.join("\n"));
+        let _ = std::fs::write(hash22000, lines.join("\n"));
         alt_msg = format!(" Banda alternativa {}: {}.", alt_pcap, conv2.messages.join("; "));
     }
-    let total = count_wpa_lines(&std::fs::read_to_string(&hash22000).unwrap_or_default());
+    let total = count_wpa_lines(&std::fs::read_to_string(hash22000).unwrap_or_default());
 
     if total == 0 {
         // Distinguir "no hay nada" de "hay EAPOL parcial": un EAPOL suelto

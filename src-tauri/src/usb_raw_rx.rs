@@ -29,7 +29,7 @@ pub async fn usb_raw_rx(duration_secs: u32, output_path: Option<String>) -> UsbR
         if let Ok(s) = std::fs::metadata(&out).map(|m| m.len()) {
             // Cada registro = 16 bytes de cabecera + len de trama. Approximado;
             // lo real se parsea luego con convert_ethernet_eapol.
-            if s >= 24 { packets = (s - 24).div_ceil(16) as u64; }
+            if s >= 24 { packets = (s - 24).div_ceil(16); }
         }
         let success = r.success;
         UsbRawRxResult {

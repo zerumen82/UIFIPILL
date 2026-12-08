@@ -1,5 +1,15 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-08 (versión 1.0.86 — `cargo test` completo + clippy):** verde
+> `npm run lint` (94 invokes / 83 onclicks) + `npx vite build` +
+> `cargo build --release` 0 warnings + `cargo test` completo (**77 lib + 2
+> integración, 0 fallos**; el test headless pcap→22000 se reescribió contra la
+> API pública con un pcap sintético DLT105) + `cargo test --bin aic_fw` 18 +
+> `test-ia` 25; **134 comandos** registrados. `cargo clippy` baja de 34 a **3
+> warnings** (`too_many_arguments` en `crack_plan.rs:766`, `client_scan.rs:405`
+> y `usb_raw.rs:871 aic_handshake`; exigen refactor de firma/API). Sin
+> hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas.
+
 > **NOTA 2026-12-07 (versión 1.0.85 — E0-35 + E0-36 + revisión de bugs/fakes):** verde `npm run lint`
 > (audit-wiring **94 invokes / 83 onclicks**) + `npx vite build` +
 > `cargo build --release` 0 warnings + `cargo test --lib` **77 passed / 9
@@ -31,11 +41,11 @@
 > AUTO (decisión 2026-11-27); `E0-24`/`wifi_probe_trigger`/`trigger_handshake`/
 > `wpa2_trigger` retirados; `E0-32 aic_deauth`; `hashcat v8.1.0` + rockyou
 > 14.344.391; `src/app.js` incluye `_scheduleFlush` anti-atasco + `[rescan]`.
-> **Nota de test roto conocido (no gate):** `cargo test` completo (no `--lib`)
-> falla `tests/pcap_convert_headless.rs` (`use pcap_convert`; `classify_line`/
-> `HashKind::{EapolAuthor,EapolM3,EapolM4}`/`hex_to_ascii` no coinciden con
-> `uifipill_lib::crack`; ESSID no hex); la verificación obligatoria es
-> `cargo test --lib`, que pasa. `cargo clippy` 33 warnings no bloqueantes.
+> **Tests:** `cargo test` completo **verde**: `cargo test --lib` 77 passed / 9
+> ignored + `tests/pcap_convert_headless.rs` 2 passed (reescrito 2026-12-08
+> contra la API pública real: pcap sintético DLT105 con beacon + M1/PMKID).
+> `cargo clippy` **3 warnings** (`too_many_arguments` en firmas de comandos);
+> no bloqueantes y sin refactor de API.
 > **1.0.82** histórico:
 > **1.0.82 (cont. 30-34, commit `483376d`):** E0-33 registro de etapas agotadas
 > (`crack_ledger.rs`, override `UIFIPILL_LEDGER_PATH`) + crack delegado al plan
@@ -131,7 +141,7 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
 ## Reglas del proyecto
 1. **Verificación obligatoria tras tocar código**: `npm run lint` + `npx vite build`
    + `cd src-tauri && cargo build --release` (**0 warnings**) + `cargo test --lib`
-   (77 passed / 9 ignored rev. 2026-12-08 — los `lab_*` exigen HW; verificación obligatoria `cargo test --lib`, no `cargo test` completo: `tests/pcap_convert_headless.rs` roto conocido). Entorno: el runner corta a
+   (77 passed / 9 ignored rev. 2026-12-08 — los `lab_*` exigen HW; `cargo test` completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
    ~30 s y mata el árbol de procesos → builds largos con `schtasks /create + /run`
    y sondeo del log.
 2. **Sin fakes/stubs**: ningún comando devuelve éxito simulado. Éxito = evidencia

@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -5940,3 +5940,18 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 - **Docs sincronizadas**: `spec/00` referencia **77 passed**; `AGENTS.md` reglas **77/9 rev. 2026-12-08** y contador **134**; `spec/03` ultima revision **2026-12-08**; indice de `memory.md` apunta a cont. 42/43.
 - **Instalador/estado**: `UIFIPILL_1.0.85_x64-setup.exe` presente (07-12 23:07); app instalada `FileVersion/ProductVersion 1.0.85` (07-12 23:04).
 - **Pendiente honesto**: sin hardware/RF/UAC en esta revision, no se declara PASS de D-15/D-17/D-18; `cargo test` completo sigue roto por `pcap_convert_headless.rs` (no es gate); `clippy` ~33 warnings no bloqueantes. No se añade test JS para la rama `materialAttempts`.
+
+## 2026-12-08 (cont. 44) - FIX `cargo test` completo (test headless reescrito) + clippy 34 -> 3
+- Peticion: «continua arreglando» (sin hardware/UAC).
+- **Test roto reparado**: `tests/pcap_convert_headless.rs` importaba `pcap_convert` (crate inexistente) y usaba `HashKind::{EapolAuthor,EapolM3,EapolM4}` + `hex_to_ascii` privado. Reescrito contra la API publica `uifipill_lib::pcap_convert::convert_pcap_to_22000_with_ssid`: pcap sintetico DLT105 con beacon (ESSID) + EAPOL M1 FromDS con PMKID-KDE en key_data. 2 tests: PMKID -> `.22000` de 9 campos con ESSID real (tomado del beacon); pcap inexistente -> `success=false`. `cargo test` completo: **77 lib + 2 integracion, 0 fallos** (antes E0432 no compilaba).
+- **Clippy 34 -> 3**: `cargo clippy --fix --release --lib` + arreglos manuales (eliminado `eapol_first_at` redundante y `unwrap` tras `is_some` en `capture.rs`; `rfind` en `crack.rs`; alias `TargetInfo` en `profiler.rs`; indentacion en `crack_plan.rs`/`pcap_convert.rs`). Quedan solo 3 `too_many_arguments` (`crack_plan.rs:766`, `client_scan.rs:405`, `usb_raw.rs:871` `aic_handshake`) que exigen refactor de firma/API y no se tocan sin aprobacion.
+- Verificado: `npm run lint` 94/83, `npx vite build` OK, `cargo build --release` **0 warnings**, `cargo test` completo verde, `aic_fw` 18, `test-ia` 25.
+- Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas. Sin bump de version.
+
+## 2026-12-08 (cont. 45) - VERSION 1.0.86 + COMMIT/PUSH + INSTALABLE
+- Peticion: «commit y push. sube numero de version y continua».
+- Version **1.0.85 → 1.0.86** en `package.json`, `package-lock.json` (2), `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.lock` (bloque `uifipill`).
+- Docs: badge + nombre del instalador en `README.md`; nueva nota superior en `AGENTS.md` (1.0.86) con `cargo test` completo (77 lib + 2 integracion) y `clippy` 34→3; indice de `memory.md` apunta a cont. 45.
+- Verificacion final: `npm run lint` 94/83, `npx vite build` OK, `cargo build --release` **0 warnings**, `cargo test` completo **77 lib + 2 integracion / 0 fallos**, `cargo test --bin aic_fw` **18**, `test-ia` **25 PASS**; **134 comandos**.
+- NSIS `UIFIPILL_1.0.86_x64-setup.exe` generado (71.067.872 B; `uifipill.exe` ProductVersion **1.0.86**, 2026-12-08 11:59). **No instalado en esta sesion** (no se pidio; la app instalada sigue 1.0.85).
+- Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas. Quedan 3 warnings `too_many_arguments` sin refactor de API.

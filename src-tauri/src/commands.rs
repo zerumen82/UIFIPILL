@@ -2,7 +2,6 @@ use serde::Serialize;
 use tauri::{command, AppHandle};
 use tauri_plugin_shell::process::Output;
 use tauri_plugin_shell::ShellExt;
-use log;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // PATHS
@@ -534,7 +533,7 @@ fn parse_wps_pin(out: &str) -> Option<String> {
         let ll = l.to_lowercase();
         if ll.contains("wps pin") && (ll.contains(':') || ll.contains('=')) {
             // p.ej. "WPS PIN: '12345678'" / "[+] WPS PIN: 12345678"
-            if let Some(pin) = l.split([':', '=']).last() {
+            if let Some(pin) = l.split([':', '=']).next_back() {
                 let pin = pin.trim().trim_matches(['\'', '"', ' ', '*']).to_string();
                 if !pin.is_empty() { return Some(pin); }
             }
@@ -547,7 +546,7 @@ fn parse_wpa_psk(out: &str) -> Option<String> {
     for line in out.lines() {
         let ll = line.to_lowercase();
         if (ll.contains("wpa psk") || ll.contains("wpa key") || ll.contains("psk:")) && line.contains(':') {
-            if let Some(k) = line.split(':').last() {
+            if let Some(k) = line.split(':').next_back() {
                 let k = k.trim().trim_matches(['\'', '"', ' ']).to_string();
                 if !k.is_empty() && !k.to_lowercase().contains("unknown") { return Some(k); }
             }
@@ -1229,7 +1228,7 @@ pub(crate) async fn run_path_bg(app: &AppHandle, state: &State<'_, AppState>, at
         "cmdline": cmdline.trim_end(),
         "bg": true
     }));
-    let (mut rx, child) = match shell.command(&exe_abs).args(&arg_refs).spawn() {
+    let (mut rx, child) = match shell.command(exe_abs).args(&arg_refs).spawn() {
         Ok(result) => result,
         Err(e) => return CmdResponse {
             success: false, output: String::new(),

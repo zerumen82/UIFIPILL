@@ -111,12 +111,15 @@ pub(crate) async fn netsh_dump(app: &tauri::AppHandle) -> Result<String, String>
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Datos del objetivo netsh: (ssid, auth, cipher, channel, signal).
+pub(crate) type TargetInfo = (String, String, String, Option<u8>, Option<u8>);
+
 /// Busca el bloque netsh del BSSID exacto y devuelve (ssid, auth, cipher, channel, signal).
 /// Versión pública-para-el-crate (la usa wpa3.rs).
 pub(crate) fn find_target(
     raw: &str,
     want: &str,
-) -> Option<(String, String, String, Option<u8>, Option<u8>)> {
+) -> Option<TargetInfo> {
     let want_lc = want.to_lowercase();
     let mut ssid = String::new();
     let mut auth = String::new();
@@ -127,7 +130,7 @@ pub(crate) fn find_target(
     let mut cur_chan: Option<u8> = None;
 
     // Estado del bloque SSID actual + candidatos por BSSID
-    let mut hit: Option<(String, String, String, Option<u8>, Option<u8>)> = None;
+    let mut hit: Option<TargetInfo> = None;
 
     for line in raw.lines() {
         let s = line.trim();
@@ -163,7 +166,7 @@ pub(crate) fn find_target(
             }
         } else if low.starts_with("canal") || low.starts_with("channel") {
             if let Some(colon) = s.find(':') {
-                cur_chan = s[colon + 1..].trim().split_whitespace().next().unwrap_or("").parse().ok();
+                cur_chan = s[colon + 1..].split_whitespace().next().unwrap_or("").parse().ok();
             }
         }
     }

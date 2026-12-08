@@ -70,7 +70,7 @@ pub fn build_candidates(ssid: &str, bssid: &str, hints: &str, year: i32) -> Vec<
     push_unique(&mut out, &mut seen, hex.clone());
     if hex.len() >= 4 { push_unique(&mut out, &mut seen, hex[hex.len() - 4..].to_string()); }
     if hex.len() >= 6 { push_unique(&mut out, &mut seen, hex[..6].to_string()); } // OUI
-    for h in hints.split(|c: char| c == ',' || c == ' ' || c == ';').filter(|x| x.len() > 1) {
+    for h in hints.split([',', ' ', ';']).filter(|x| x.len() > 1) {
         push_unique(&mut out, &mut seen, h.to_string());
     }
     let bases: Vec<String> = out.iter().take(16).cloned().collect();
@@ -132,7 +132,7 @@ pub fn generate_dictionary(ssid: String, bssid: String, hints: Option<String>) -
 fn add_candidate(out: &mut Vec<String>, seen: &mut HashSet<String>, s: &str, max: usize) {
     // Algunos modelos devuelven varias candidatas en una sola línea separadas
     // por comas; tratar cada token por separado.
-    for token in s.split(|c: char| c == ',' || c == ';' || c == '|') {
+    for token in s.split([',', ';', '|']) {
         let t = token.trim().trim_matches(|c: char| c == '"' || c == '\'' || c == '`' || c == '*').trim();
         // WPA-PSK exige al menos 8 caracteres: descartar números sueltos y
         // recortes de numeración que el modelo a veces deja como líneas.
@@ -164,7 +164,7 @@ pub fn parse_ai_candidates(text: &str, max: usize) -> Vec<String> {
         if line.starts_with("```") { continue; }
         if line.starts_with("- ") || line.starts_with("* ") { line = line[2..].trim(); }
         // Viñetas numéricas: "1. clave" / "1) clave"
-        if let Some(pos) = line.find(|c: char| c == '.' || c == ')') {
+        if let Some(pos) = line.find(['.', ')']) {
             if pos > 0 && pos <= 3 && line[..pos].chars().all(|c| c.is_ascii_digit()) {
                 line = line[pos + 1..].trim();
             }

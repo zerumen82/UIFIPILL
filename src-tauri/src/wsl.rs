@@ -138,7 +138,7 @@ pub async fn wsl_attach(app: AppHandle, busid: String) -> WslExecResult {
     let arg_refs = ["attach", "--wsl", "--busid", busid.as_str()];
     match tokio::time::timeout(
         Duration::from_secs(60),
-        shell.command("usbipd").args(&arg_refs).output(),
+        shell.command("usbipd").args(arg_refs).output(),
     )
     .await
     {
@@ -176,7 +176,7 @@ pub async fn wsl_detach(app: AppHandle, busid: String) -> WslExecResult {
     let arg_refs = ["detach", "--busid", busid.as_str()];
     match tokio::time::timeout(
         Duration::from_secs(60),
-        shell.command("usbipd").args(&arg_refs).output(),
+        shell.command("usbipd").args(arg_refs).output(),
     )
     .await
     {

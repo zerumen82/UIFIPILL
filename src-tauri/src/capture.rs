@@ -357,7 +357,6 @@ pub async fn capture_until_eapol(
         // Tras el primer EAPOL seguimos grabando EAPOL_TAIL_SECS más para
         // recoger M2/M3/M4.
         let mut eapol_at: Option<std::time::Instant> = None;
-        let mut eapol_first_at: Option<std::time::Instant> = None;
         let mut eapol_tail_secs: u64 = 0;
         let max_tail_secs: u64 = 15; // seguridad: nunca esperamos más de 15s tras el primer EAPOL
         while std::time::Instant::now() < deadline {
@@ -379,7 +378,6 @@ pub async fn capture_until_eapol(
                     let hit = if dlt == 1 { frame_has_eapol_eth(wifi, &target) } else { frame_has_eapol(wifi, &target) };
                     if !eapol && hit {
                         eapol = true;
-                        eapol_first_at = Some(std::time::Instant::now());
                         eapol_at = Some(std::time::Instant::now());
                         let _ = app.emit("eapol-detected", serde_json::json!({
                             "bssid": bssid.to_uppercase(), "output_file": out, "packets": pkts
@@ -388,8 +386,8 @@ pub async fn capture_until_eapol(
                         // para no quedarnos solo con M1 (o solo con M3).
                     }
                     // Acumular tiempo desde el primer EAPOL hasta este siguiente.
-                    if eapol_first_at.is_some() && eapol_at.is_some() {
-                        let elapsed = eapol_at.unwrap().elapsed().as_secs();
+                    if let Some(at) = eapol_at {
+                        let elapsed = at.elapsed().as_secs();
                         // Mantener el máximo entre el valor medido y el tail actual.
                         eapol_tail_secs = std::cmp::max(eapol_tail_secs, elapsed);
                     }
