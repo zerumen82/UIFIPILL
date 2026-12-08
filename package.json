@@ -14,7 +14,6 @@
     "vite:build": "vite build"
   },
   "dependencies": {
-    "@cline/sdk": "^0.0.42",
     "@tauri-apps/api": "^2.2.0",
     "@tauri-apps/plugin-shell": "^2.3.0"
   },
@@ -23,4 +22,3 @@
     "vite": "^8.0.14"
   }
 }
-
