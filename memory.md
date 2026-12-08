@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-08, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -5996,3 +5996,260 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 - El bundle cambia con el nuevo vite: `index-jlx9dUI-.js` 210,89 kB (antes `index-DF7w9T0w.js` 211,47 kB). Verificado `npm run lint` 94/83 y `npx vite build` OK.
 - **NSIS regenerado** (`UIFIPILL_1.0.86_x64-setup.exe`, 71.059.016 B) y **reinstalado** `/S` currentUser; `uifipill.exe` ProductVersion 1.0.86.
 - Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas.
+
+## 2026-12-08 (cont. 51) - D-15 + D-17 + D-18 verificadas E2E con hardware real + incidente de caza accidental
+
+**Condiciones.** App instalada NSIS **1.0.86** (`%LOCALAPPDATA%\UIFIPILL\uifipill.exe`, reinstalada cont.50); arranque auto-elevado con **UAC aceptado por el usuario**; única radio **AIC8800D80 (VID_A69C/PID_8D80)**; sin RT3070/RT73; sin tocar `FIRMWARE(8)`. Automatización de la ventana real con **Windows UI Automation**. **CDP WebView2 descartado**: wry sobrescribe `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`; puerto 9222 no abre; script temporal retirado; variable de usuario restaurada. Red objetivo **PROPIA con autorización**: `La Fory 3H`, BSSID 5 GHz `D8:A7:56:31:BF:14`, CH 36, WPA2-Personal. Sin commitear/push.
+
+**D-15 — E2E app instalada + captura AIC real → `.cracked`.** Pulsando «Handshake + crack (1 paso)» (`aicHandshake`, comando `aic_handshake`, `_aicBusy`, `aic_lock`): caza AIC re-deauth + captura hasta M1+M2/PMKID contra `La Fory 3H`.
+- `aic_handshake.pcap`: captura real; medida **258.913 B** en run limpio (13:31:40); luego sobrescrita por reproducciones accidentales (ver incidente).
+- `aic_handshake.pcap.22000`: **2 hashes** `WPA*01` (PMKID `04bae7531515b434b6b69af4905e4e77`, `d8a75631bf14`, `20fe0077a757`, ESSID `4c6120466f7279203348`=`La Fory 3H`) + `WPA*02` (MIC `0777f2daff6181499c12c44f70954a46`, nonce `2e4efe1c…`, EAPOL `01030075…`, msgpair `00`); **restaurado/verificado == `.cracked` sin `:password`.**
+- `aic_handshake.pcap.22000.cracked` (514 B): `.cracked` real escrito por hashcat; contiene `WPA*01…` + `WPA*02…*00:` + clave del `.cracked` verificada; verificado `hash + ':' + password == línea .cracked`.
+- `crack_plan_run_bg`: «Diccionario rockyou.txt → Clave encontrada»; `[OK] [auto-crack] CONTRASEÑA ENCONTRADA`; `[cazador-aic] material crackeable obtenido; se para`. `crack_ledger` anti-repetición. Cazador no auto-reanuda tras éxito.
+
+**D-17 — M1+M2 en vivo confirmado + caminos honestos sin M2.** `WPA*02` exige M1+M2 (ANONCE de M1 + MIC M2 + `d8a75631bf14`/`20fe0077a757`); `.cracked WPA*02` + log M1+M2 + `.cracked WPA*01` PMKID. STA `20:fe:00:77:a7:57`. `aic_fw` honesto en redes accidentales NO autorizadas: `m1=9, M2=0`, PMKID ausente → `1 M1/EAPOL sin M2 no crackeable`, `0 PMKIDs`, `0 handshakes`, `.22000` vacío; no se fabrica material. PMF/M-15: sólo **MFPR=1 confirmado** bloquea; no medido no bloquea; hunter verifica RX/canal antes de TX; aviso SAE/PMF; `checkPmfGate` fail-open salvo MFPR=1. No re-medido contra este AP pero en tests offline: `m2_client`, flood, banda alternativa, checkpoints. **D-21/E0-21** PMF-aware sigue pendiente.
+
+**D-18 — recuento de clientes E2E.** `scan_clients_all` (E0-35/E0-36; ruta `aic` por WinUSB; `aic_lock`; rebind; `off_channel` por radiotap; `skipped[]` con motivo; `_clientSkips`; progreso + «Detener»; checkbox `medir clientes`/`autoClientsChk`; `maxFreqs`; `secondsPerFreq=4`; recuento automático no dispara en auto-scan de arranque):
+- **17 redes medidas / 3 con clientes / 10 sin medir** (motivo en tooltip); **1675 tramas; 8/8 canales (1,5,6,9,11,36,44,56) ×4 s = 32 s**; pcap `aic_mon.pcap` (387.782 B; 1675 tramas); recuento **COTA INFERIOR** (sólo STAs que transmiten; dormidas/otra banda; `0` no es «sin clientes» absoluto).
+- `La Fory 3H` (`D8:A7:56:31:BF:14` 5 GHz): **2 clientes**; `1e:6d:a4:4c:d1:42` (7 tramas) + `20:fe:00:77:a7:57` (4 tramas).
+- **Verificación independiente** reproduciendo EXACTO `client_scan.rs::sta_of_frame` + `clients_from_pcap_full`: Data/QoS subtypes 0/4/8/12; Assoc/Reassoc; `toDS XOR fromDS`; **multicast** (`sta[0]&1`) + **broadcast** fuera; `sta[..5]!=ap[..5]`; `sta!=ap`; `sta!=0`; `sta!=ff`; `min_frames>=3`. Sin filtrar hay 6 MACs (`ff…`, `01:00:5e:00:00:07`, `98:54…`, `42:81…`, etc.); con el filtro real quedan **exactamente los 2**. Una verificación inicial defectuosa (offsets pcap) fue revisada; sin dato falso.
+- **Banda/MAC**: `La Fory 3H` BSSID `.13` CH1 2.4GHz vs `.14` CH36 5GHz; objetivo `.14`. `sagemcomDEF0` vs `sagemcomDEF0_Plus` distintos; `sagemcomDEF0` CH1 vs `sagemcomDEF0_Plus` CH56 separados por MAC canónica; no se hereda `0` de BSSID equivocado.
+
+**Incidente real (honestidad + seguridad) — caza accidental contra redes NO autorizadas; detenida.** Dos ocasiones en esta sesión el app disparó captura+deauth contra redes ajenas **sin pulsar «Atacar»**: `Q0030207711424` (CA:C9… CH4) y `MIWIFI_APUM` (88:0F… CH44); segunda con **loop `[cazador-aic]` Modo automático** (`_autoHunt`); otras capturas accidentales con logs honestos `m1=9 M2=0`, no crackable. Cadena confirmada:
+1. `selectNetwork` (clic en fila; `src/app.js:236`; `selectWashTarget`; resto sólo triggers enumerados) → `checkPmfGate` → `startHunter` si `ok`.
+2. `checkPmfGate` (M-15) **fail-open** salvo MFPR=1; sin monitor/beacon/measure no bloquea; `_pmfCheckedFor`; `_pmfBlocked`.
+3. `checkPmfGate(ok).then(...)` `E0-29 bis` «Cazador DIRIGIDO — sigue solo a la última red válida. Al cambiar de objetivo se cortan barrido/auto-crack anteriores.» En objetivo nuevo corta; `changed`→`stopHunter`; `_hunterActive`→redirige `_hunterTarget`; `!_hunterActive&&!_hunterPaused`→**`startHunter`**; `!ok`→`fail-closed` mantiene `prev`. **Meramente seleccionar cualquier red puede empezar o redirigir TX/deauth; no hay confirmación separada de «Atacar».** E0-29 **«Modo dirigido»** documentado en `spec/02`; tensión con `renderTargetBar` `scan→clic→Ataque` y con principio M-15 seguro; `_autoHunt` proyecto dice `M-09 no reactivar sin ataque del usuario`, pero `selectNetwork` puede ser el disparo.
+4. `startHunter` `hunterCycle` `detect_adapters`; sin monitor + `aic` + `ssid` + `channelToFreqMhz(channel)`: `_autoHunt ? startAicHunter(...) : runAicHandshake(...)`. `_autoHunt` checkbox `auto-hunt-toggle` **marcado por defecto**; **escoge loop vs una pasada, NO si atacar**. `hunterCycle` para Npcap sin radio + pasa a AIC. `startAicHunter` `aic_handshake` hasta `steps=8`; `_aicCancelRequested`; `_aicHuntStopRequested`; `_aicBusy`; `aic_lock`; resto vendor `finally`.
+5. **Autorización no técnica**: app restringe uso a redes propias/autorizadas; `MIWIFI_APUM`/`Q003…` ajenas; presencia RF no implica consentimiento; ningún gate PMF bloquea si no hay MFPR=1.
+6. **Parada**: `simple-stop-btn` `stopHunter` `stopAicHunter` `_aicCancelRequested` `_aicHuntStopRequested` `_aicHuntActive=false` `_hunterActive=false` `_hunterGen` `crack_plan_cancel` si aplica; **app 1.0.86 no mata `aic_fw.exe` elevado ya lanzado sin protocolo de cancelación real**; **kill de `uifipill.exe`**; `aic_lock`+`finally`; `aic_restore_vendor.ps1`; antena `AIC8800D80 USB WiFi`, `aicusbwifi/oem410.inf`, class Net, `Wi-Fi 6`, disconnected; `consent` pendiente cancelado/kill. No relanzado contra red ajena.
+7. **Reproducción controlada** no contra terceros: kill + estado; lectura `renderRows renderTargetBar showTab renderHero scanAllClientCounts setAutoHunt checkPmfGate startHunter hunterCycle startAicHunter simpleAttack iaAttack maybeStartAutoHunt huntAllNetworks selectWashTarget`; repro limpia bloqueada sólo por UAC cancelada. **Prueba firme:** trigger `selectNetwork`, efecto `startHunter`, modo `_autoHunt`; sin trigger interno adicional proven. **No** reconstruible sin CDP qué click/acción previa llamó `selectNetwork`; no se inventa.
+**Sugerencia NO aplicada (requiere decisión):** confirmación explícita por objetivo; separar `selectNetwork` (focus) de `startHunter` (attack); mostrar objetivo+banda+canal antes de TX; `checkPmfGate` fail-closed en AIC-only; revisar M-15; **ownership/authorization por BSSID/SSID**; `Detener` inicial; timeouts por selección. Regla: ninguna red ajena puede iniciar TX por mera selección. Registro **D-19**. Si se decide reforzar, historia `spec/02` + aprobación.
+
+**Scratch accidental (honesto):** `aic_handshake.pcap.22000` **sobrescrito a 0** por reproducciones; `.22000` reconstruido verificado. `aic_handshake.pcap` original 258.913 B sobrescrito. `.cracked` intacto. `aic_mon.pcap` intacto. `aic_mon.pcap.22000` = 0 hashes no utilizable; no falsificación. No se borran logs. **D-15 evidencia**: app log + `.cracked`.
+
+**No** se implementa patch porque es comportamiento documentado E0-29 salvo cambio aprobado; **no** re-run `lint`/`vite`/`cargo` (no cambió código); **no commit / no push**. D-09 / D-21 no tocados.
+
+## 2026-12-08 (cont. 52) - D-19 implementada parcial: selección no ataca + confirmación explícita por objetivo
+
+**Solicitud.** Usuario respondió `implementalo`. Se implementa **D-19 mínimo seguro**, no se añade nueva versión ni commit/push. No se reescribe cont.51; aquí se corrige su `Propuesta NO aplicada`.
+
+**Causa original corregida.** Antes `selectNetwork` llamaba `checkPmfGate`, restauraba `prev`, exigía `ok`, y hacía `startHunter` si no hay hunt o redirigía `_hunterTarget`; `startHunter` en AIC-only hacía `startAicHunter` si `_autoHunt`, si no `runAicHandshake`. Por eso mera selección podía iniciar/redirigir TX+deauth.
+
+**Cambio `selectNetwork`.** Seleccionar red sólo `syncTargetEverywhere`, `profileTarget`, `renderTargetBar`, `showTab`, `setIaStatus`, log. No `checkPmfGate`, no `startHunter`, no `startAicHunter`, no auto-crack nuevo; `renderTargetBar` sigue `scan→clic→Ataque`. En cambio objetivo `changed`, `_autoCrackTried.clear`, `_aicHuntStopRequested`, `_aicHuntActive=false`, `_huntAllStop`, `_huntAllStop` logs, `crack_plan_cancel`, `stopHunter`; no `startHunter(prev)` ni `startHunter(new)`. `_hunterTarget` no reasigna a red no confirmada. **No inicia ataque por selección.** Comentarios `maybeAutoHunter`, `renderHero`, E0-29 alineados.
+
+**Guardia `ensureAttackTargetAuthorized`.** `window.ensureAttackTargetAuthorized(opts)`, `_attackTargetAuthorization`, `_attackTargetKey`, `isAttackTargetAuthorized`, `revokeAttackTarget`, `revokeAllAttackTargets`, `listAuthorizedAttackTargets`. `bssid`, `ssid`, `channel`, `freq`, `source`. BSSID canonical `trim`, `-`→`:`, `toUpperCase`; SSID `trim`. Key **`BSSID|SSID` canonical + SSID case-insensitive**. Channel `parseInt`, `channelToFreqMhz`, band `2.4 GHz` si `freq<4900`, `5 GHz` si `freq>=4900`; freq display. Sin BSSID **blocked**. Si key en sesión **no vuelve a preguntar**. Si no, **`window._confirmAttackTargetDialog(msg,payload)` si existe**, si no **`window.confirm(msg)`**, si no **fail-closed**. Errors **fail-closed**. Negado **blocked**, no key. Aceptado key `{ ...t, source, authorizedAt }`. **Per sesión; no localStorage.** Confirmación **no** inferida de scan/presencia RF.
+
+**Texto shown.** `CONFIRMACIÓN EXPLÍCITA POR OBJETIVO`; `Vas a iniciar acciones contra esta red. Confirma que es propia o tienes autorización.`; `Acción`; `Objetivo SSID`; `Objetivo BSSID`; `Banda`; `Canal`; `freq`; `Si NO es tuya o no tienes permiso explícito, CANCELA.`; `Al confirmar, autorizas TX/deauth/captura sobre BSSID + SSID en esta sesión.`.
+
+**Cableado.**
+- `startHunter`: antes `_aicHuntActive`, `attackIsBusy`, `_simpleOrchestrating`; `ensureAttackTargetAuthorized`; re-check; `startHunterAuthorized`. `stopHunter` ya no llamado al seleccionar si no hay confirmación; `startHunterAuthorized` sólo post auth.
+- `simpleAttack`: `pauseHunterForAttack`; target; `checkPmfGate` **movido**: no se llama antes de conocer objetivo; tras `bssid`,`ssid`,`ch`, `ensure...`; `checkPmfGate(bssid,ch)`. Denial o PMF `_simpleStop=true`, return; **`finally` no `maybeStartAutoHunt` si `_simpleStop`.** `_simpleStop=false` al reintentar. `autoSelectStrongest` ya no se usa por selección, sólo si usuario pulsa Atacar sin objetivo; confirmación evalúa objetivo real. ProvidedHash/providedPcap no exige BSSID si no hay red; con BSSID sí.
+- `iaAttack`: `checkPmfGate` quitado antes de rescan; target `bssid`,`ssid`,`ch`, `ensure...`, `checkPmfGate`. Denial `_simpleStop=true`; no `maybeStartAutoHunt`; no fallback.
+- `aicHandshake`: checkbox `aic-confirm` insuficiente; además `ensureAttackTargetAuthorized` `freq`, `inferredChannel`, `bssid`,`ssid`,`freq`. `runAicHandshake` `freq`; `aic_freq`. `aic-ssid`. No `checkPmfGate` en panel AIC original pero `checkPmfGate`? `aicHandshake` sólo `ensure`, no PMF check; **implementación no añade checkPmfGate aquí**.
+- `aicDeauth`: checkbox insuficiente; `ensureAttackTargetAuthorized` con `ssidForConfirm`, `freq`, `bssid`; `client` no identifica objetivo red; ownership objetivo BSSID+SSID.
+- `iaDeauthBurst`: `ensureAttackTargetAuthorized`, `_deauthRunning`, `args.ssid`; no confirmación si key ya autorizado. Denial returns `{success:false}`.
+- `huntAllNetworks`: por cada `n`, **antes** monitor/TX; `ensureAttackTargetAuthorized`; denied `fail++`, continue; `_huntAllStop`. `huntAllNetworks` no puede elegir redes ajenas por ausencia de global whitelist; requiere confirmación por BSSID+SSID por objetivo. No se confirma en masa por `cazar todas`.
+- `window.runAicHandshake`: guardia profundidad `ensureAttackTargetAuthorized`, `fail`. `bssid`,`ssid`,`freq`,`ch`, `freq`; check `macRe`, `freq`. Return `fail('Ataque bloqueado...')`.
+- `window.iaExecuteTool` (`src/js/ia.js`): tools `aic_handshake`, `aic_deauth`, `deauth_burst`; `ensureAttackTargetAuthorized`. **No confía en modelo IA** ni `iaValidateTool`. `source='ia.NAME'`. SSID resolve `raw.ssid`, `raw.target_ssid`, `lastNets` BSSID, `aic-ssid`, `ultra-ssid`, `_profile`, `ssid`; BSSID canonical; `channel`; `freq`. **`aic_deauth` sin SSID puede requerir confirmación con SSID resuelto; si no, confirmación por BSSID + clave `BSSID|`.** Modelo no inventa objetivo sin confirmación.
+- **`altB`**: `runAicHandshake` auto-banda `sibs`, `altB`,`altF`,`altC`. **Confirmación extra `altB`** `ensureAttackTargetAuthorized` `freq=altF`, `channel=altC`, `source='runAicHandshake/altBand'`. Sin confirmar no se pasa `altBssid` al backend.
+- `startAicHunter`: no entrada async independiente; actual `runAicHandshake` protegido; `materialAttempts`; detecta `Ataque bloqueado|confirmación explícita`, `_aicHuntStopRequested=true`, break. `maybeStartAutoHunt`, `resumeHunterIfPaused`, `simpleAttack`, `iaAttack` llamadas post-confirmation.
+
+**No se afirma cobertura total.** Quedan fuera por diseño/explícito `aicMon`, WPS/rogue/legacy/Raw TX, `aicScan`, `deauth/disassoc`, `iaDeauth`, `aic_fw`, raw backend `__invoke`. No guardia nueva para **WPS PIN, PBC, reaver/bully, rogue_ap, beacon_flood, fakeauth, ARP/chopchop/cafe-latte/fragment, `iaDeauth`, `aic_fw`, raw backend `__invoke`, `usb_raw`, `aicMon`, `aicScan`, `deauth/disassoc`, `renderHero` botones adicionales**. Requiere historia aparte si se quiere **toda** TX protegida. `checkPmfGate` no endurecido internamente (sólo movido a after-confirm en `simpleAttack`/`iaAttack`); `checkPmfGate` **M-15 sigue fail-open salvo MFPR=1**; no se contradice cont.51 porque D-19 exige confirmación/ownership antes, no cambia PMF.
+
+**E0-29.** `spec/02-REQUISITOS.md` `E0-29` actualizado `Modo dirigido + D-19`; `checkPmfGate` sólo al atacar; `MFPR=1`; confirmación; histórica CDP pre-D-19 etiquetada. `spec/03` D-19 `IMPLEMENTADA PARCIAL`, `AGENTS`.
+
+**Verificación ejecutada (sin hardware nueva).**
+- test unitario temporal real **35 PASS**; pruebas: sin diálogo fail-closed; denial; aceptación; mensaje SSID/BSSID/banda/canal/acción/autorización; `CANCELA`; BSSID `-`→`:`; canonical; SSID case-insensitive; clave; BSSID/SSID mismatch; cached no re-ask; revocation; **`selectNetwork` no `startHunter`, no `checkPmfGate`, no auto-start; cambio objetivo `stopHunter`; `_aic...`; `_huntAllStop`; `showTab`; `startHunter` denied no `startHunterAuthorized`, accepted sí; `startHunter` recibe target**.
+- `node scripts/test-ia.js` **25 PASS** incl. `aic_handshake`, `aic_deauth`, `deauth_burst`, AIC tests; auditoría.
+- `npm run lint` OK **94 invokes / 83 onclicks** (y repetido tras `altB`).
+- `npx vite build` OK
+- `cargo build --release` **Finished release, 0 warnings**, v1.0.86; no cargo rebuild needed JS-only; verificación repo re-correr.
+- `cargo test` completo **77 lib + 2 integración + doc** + **9 ignored**, **0 failed**; `cargo test --bin aic_fw` **18 PASS**; `node scripts/test-ia.js` **25 PASS**; `npm run lint`; `npx vite build`; `cargo build --release`. `npx vite build` output `dist/assets/index-pxE5xVFh.js`; CSS `dist/assets/index-di0Yf8K0.css`. No hardware nueva. No NSIS rebuild; app instalada sigue 1.0.86 sin este patch.
+
+**No commit/push.** No pedido commit nuevo explícito salvo checkpoint anterior; no version bump.
+
+
+## 2026-12-08 (cont. 53) - D-19 perímetro TX ampliado + guardia central `window.__invoke`
+
+**Solicitud.** `si hazño`/`si hazlo` tras propuesta cont.52. Se implementa D-19 **más amplio**, sin commit/push ni bump ni verificación hardware nueva. No se reescribe cont.52; aquí se actualiza lo que quedaba pendiente.
+
+**Guardia central.** `installD19InvokeGuard`, `D19_TARGETED_TX_COMMANDS`, `D19_UNTARGETED_TX_COMMANDS`, `original`. `window.__invoke` se envuelve si existe y no `__d19AttackGuard`. `original` resto se llama sólo tras `ensureAttackTargetAuthorized`. `name`, `a`, `args`, `cmd`, `rest`. `source=name`. Failure `[safety] Bloqueado por D-19`.
+
+**No confía en caller.** No requiere que `invokeAttack`, `simpleAttack`, `iaAttack`, `aicHandshake`, `aicDeauth`, `renderHero`, `huntAllNetworks`, `wslRun`, `iaExecuteTool` pidan por sí mismos; central lo exige. Checks específicos previos sólo añaden defensa.
+
+**Targeted list.**
+- AIC `aic_handshake`,`aic_deauth`.
+- Aireplay `deauth_inject`,`disassoc_inject`,`fakeauth_inject`,`arp_replay_inject`,`chopchop_inject`,`cafe_latte_attack`,`fragment_inject`.
+- `interactive_inject` separado sin BSSID.
+- `injection_test`.
+- Captura/PMKID `pmkid_capture`,`pmkid_capture_bg`,`capture_handshake`,`capture_handshake_bg`,`capture_until_eapol`,`convert_assoc_pmkid`.
+- WPS `wps_bruteforce_reaver`,`wps_bruteforce_reaver_bg`,`wps_pin_bruteforce`,`wps_pin_bruteforce_bg`,`wps_pbc_attack`,`wps_pbc_attack_bg`,`wps_pixiedust`,`wps_pixiedust_bg`. Reaver/Bully/PIN/PBC/Pixie `wps_*`.
+- `beacon_flood`,`rogue_ap`.
+- Raw `usb_raw_assoc`,`usb_raw_deauth`,`usb_raw_tx_beacon`.
+- WSL `wsl_deauth`,`wsl_pmkid_capture`,`wsl_reaver`. `wsl_exec`.
+-
+**Removed scan-only** `wash_scan`,`wash_scan_bg`,`wsl_wash`; `wash_scan*` Wash no TX. `native_capture`, `scan_airodump`, `scan_airodump_bg`, `scan_wifi`, `detect_clients`, `aic_scan_clients`, `usb_raw_rx`, `usb_raw_sniff`, `usb_raw_sniff_bg`, `aic_mon_capture`? NOTE `aic_mon_capture` SÍ untargeted. **No** `aicScan`.
+
+**Untargeted list.** `injection_test`, `aic_mon_capture`, `interactive_inject`. `d19ConfirmUntargeted`, `keyBssid='__UNTARGETED__'`, `keySsid`, `label`. Labels `aireplay interactive`, `captura AIC monitor (todas las tramas/frecuencias)`.
+**Targeted placeholders sólo tras permiso explícito.** `d19TargetedBssid`: existing; `beacon_flood`,`rogue_ap`,`usb_raw_tx_beacon` `*`. `d19TargetedSsid`: existing SSID/ESSID; `beacon_flood`,`usb_raw_tx_beacon`, `rogue_ap`; `lastNets` BSSID match; fallback `(sin SSID/ESSID)`,`(AP falso)`,`''`.
+
+**Extractor.** `d19Arg`. BSSID `bssid`,`targetBssid`,`target_bssid`,`apBssid`,`ap_bssid`,`BSSID`,`bssidFilter`,`bssid_filter`,`essidBssid`. SSID `ssid`,`essid`,`targetSsid`,`target_ssid`,`SSID`,`ESSID`,`name`. Channel `channel`,`ch`,`channelFilter`,`channel_filter`,`channelNumber`. Freq `freq`,`freqMhz`,`frequency`,`freq_mhz`. `channelToFreqMhz`.
+
+**`aicMon`.** Panel checkbox `aic-confirm` + central per command `aic_mon_capture`. `aic_mon_capture`, no BSSID; no `aicMon` fuera. `aicScan`? `aic_scan_clients` no.
+
+**AicMon source `freqs`, `secs`, `pcap`.** confirmation per command independiente; no false per BSSID. Honest no per-target possible para multiplex.
+
+**WPS.** `wps_pin_bruteforce`, `_bg`, `wps_bruteforce_reaver`, `_bg`, `wps_pbc_attack`, `_bg`, `wps_pixiedust`, `_bg`. No `wps_pbc_attack_ownsLock` etc. `renderHero` WPS `wps_bruteforce_reaver_bg`,`wps_pin_bruteforce_bg`. `renderCazarTodas` etc central.
+
+**Legacy + IA.** `invokeAttack`, `startAutoAttack`, `renderHero`, `simpleAttack`, `iaAttack`, `iaOllamaTools`, `iaExecuteTool`, `iaConsoleAskCommand`, `iaPmkidProbe`, `huntAllNetworks`, `resumeHunterIfPaused`, `maybeStartAutoHunt`, `startAicHunter`, `renderTargetBar`.
+
+**Raw + WSL.** `usb_raw_assoc` incl `iaPmkidProbe`; `usb_raw_deauth`; `usb_raw_tx_beacon`. `wsl_pmkid_capture`, `wsl_deauth`, `wsl_reaver`, `wsl_exec`, `wslRun`.
+
+**WSL_EXEC known TX.** `D19_WSL_EXEC_TX_BINARIES`; `d19BaseName`, `d19WslExecParts`, `d19WslExecLooksTx`, `d19WslExecTarget`, `flat`, `reMac`, `macMatches`, `ssidMatch`. Base `.exe`/`.bin`. Shell detection `sh`,`bash`,`/bin/sh`,`/bin/bash`. TX scan `aireplay-ng`,`mdk3`,`mdk4`,`airbase-ng`,`reaver`,`reaver-wps`,`bully`,`hcxdumptool`. **No arbitrary shell injection claim**: backend `wsl_exec` no shell intermedia; this adds known-binary gate only; unknown commands require backend token to be complete.
+
+**`checkPmfGate`.** No reestructura global; sigue `M-15`, `MFPR=1`. `checkPmfGate` no llamado al seleccionar.
+
+**Tests.**
+- test D-19 helper **35 PASS**.
+- test `window.__invoke` **53 PASS**. Test cubre denied, forwarded, aliases `targetBssid`,`bssidFilter`, `channel`, `ssid`, `essid`, `freq`, `target*`; missing BSSID; `*`,`__UNTARGETED__`; `beacon_flood`, `rogue_ap`, `injection_test`, `aic_mon_capture`; `wsl_exec aireplay-ng`; **offline/scan** `crack_hash`,`crack_custom`,`pmkid_convert`,`pcap_to_22000`,`native_capture`,`scan_wifi`,`scan_airodump_bg`,`aic_scan_clients`,`wash_scan`,`wpa3_audit`; targeted samples WPS/WSL/USB/AIC.
+- `node scripts/test-ia.js` **25 PASS**.
+- `npm run lint` **OK 94/83**; `npx vite build` **OK**; `cargo test` **77+2, 0 failed, 9 ignored**; `cargo test --bin aic_fw` **18**; `cargo build --release` **0 warnings**; `node scripts/test-ia.js` **25**.
+
+
+
+**Limitations honestas.** Frontend perimeter, no backend-level token en Rust; calls que no pasan `window.__invoke` no protegidas; comandos `wsl_exec` desconocidos no protegidos; `wsl_exec` shell con referencias indirectas (`exec`, variables, `$PATH`, aliases) no detecta; `aic_mon_capture`, `injection_test`, `interactive_inject`, rogue/flood sin BSSID no pueden ser per-BSSID si no hay target; `rogue_ap`,`beacon_flood` `*`; confirmación session no persistida; per key `BSSID|SSID`, no key canal/banda. **D-19 no marcado total global.**
+
+
+## 2026-12-08 (cont. 54) - Columna WPS en panel principal + SSID reducido + corrección conectados
+
+**Solicitud.** Usuario pide no panel separado; en panel de redes hacer espacio reduciendo espacio del nombre y añadir columna WPS. También pregunta si la guardia sale en UI, qué routers WPS, y por qué no salen clientes conectados.
+
+**UI `index.html`.** Tabla principal `#net-tbody`, antes 7 columnas `Señal SSID %Señal Canal Clientes Seguridad BSSID`, ahora 8 con `WPS` entre `Clientes` y `Seguridad`. `colspan=7→8`. Botón `scanWpsBtn`, `doCmd('wash_scan', doWashScan)`, label `WPS`, title `Requiere modo monitor y canal correcto; – no significa no WPS`. WPS panel `sec-wps` sigue existiendo pero oculto por `.atk-section {display:none!important}`; no se añade panel separado. `scan` panel `scanClients`, `scanClientsNow`. `renderTargetBar`. `scan-rescan`.
+
+**Render `src/app.js`.** `wpsCell`, `_wpsInfo`.
+- Sin dato `–`, tooltip `No medido... no equivale a no WPS`.
+- Sólo `wps_known`, `wps_version`, `wps_locked`, `n.wps`, `n.wps_version`, nativos `n.wps*`.
+- `WPS` + versión `1.0`/`2.0`; `LOCKED` si `wps_locked`; `abierta` si conocido no locked; no infiere WPS desde WPA/WPA2.
+- `BSSID` canonical uppercase.
+- `versionRaw===true` permite WPS sin versión; `version` limpio.
+- HTML escapado `esc`, `escAttr`.
+- `renderRows`, `renderRowsKeepSelection`, `renderRows` scan y Wash.
+**`doWashScan`.** `wash_scan`, `WashEntry`. `entries`, merge `_wpsInfo` por BSSID. `wps_version`, `wps_locked`, `wps_known`, `ssid`, `channel`, `measuredAt`. `match` en `lastNets`, `wps_known`, `wps_version`, `wps_locked`, `ssid`. No marca redes ausentes como NO-WPS. `renderWashRows`, `renderRows`.
+**No backend `scan_wifi` WPS.** `WifiNetwork` sólo `ssid`,`bssid`,`signal`,`channel`,`security`. WPS viene sólo de `wash_scan`, que requiere `wash.exe`, monitor real, canal correcto; `normalize_wps_iface`, `-F`; FCS `-F`, `pin_channel_best_effort`, `run_bin_bg_opts`, 30/60 s. No escanear WPS en `netsh`. `wash_scan` no `-a`, ausencia no prueba no-WPS.
+
+**CSS `src/style.css`.** `.td-ssid max-width 280→180`, `overflow`, `text-overflow`, `white-space`; `.td-wps`, compactar padding/font. Liberar ancho reduciendo SSID, no recortar datos; `title` conserva SSID completo. No ajustar `.tbl-wrap` global.
+
+**Tests `scripts/audit-wiring.cjs`.** Condición E0-35 actualizada **7→8 columnas** por pedido explícito WPS; sigue verificando `Clientes`; `_clientCounts`, `clientCountCell`, `showClientsDetail`, `scan_clients_all`, `clients_scan_cancel`, `autoClientsChk`, `clients-progress`. Mensaje `E0-35 + WPS`. `scanWpsBtn` no rompe `onclick`, `doCmd`, `doWashScan`.
+
+**Clarificaciones conectados.** `CLIENTES` = STAs vistos transmitiendo en ventana; no lista de clientes actualmente asociados. `scan_wifi` no lista clientes. `scanAllClientCounts`, `scan_clients_all`, `renderScan`, `clientCountCell`, `showClientsDetail`. `–` no medido; `0` medido sin tráfico; no 0 falso; `_clientSkips`, `off_channel`, `skipped[]`. `min_frames=3`, `toDS XOR fromDS`, multicast/broadcast fuera, sleeping/idle/other band/channel/low frames. `secondsPerFreq`, `maxFreqs`. `aicDetectClients`, `aic_scan_clients`, `detect_clients`, `aic_deauth` separados.
+
+**D-19 UI.** `window.confirm` native + `_confirmAttackTargetDialog`, no panel propio; aparece sólo al iniciar TX protegida. `selectNetwork` no pedir por mera selección. En UI minimalista panel WPS oculto histórico; columna nueva sí. **No** relanzar contra redes ajenas.
+
+**Verificación.** `npm run lint` **94 invokes /83 onclicks**; `npx vite build`; `cargo test`; `aic_fw`; `test-ia`; scratch `test-attack-guard` + `test-d19-invoke-guard` + `test-wps-column`. No hardware nueva contra redes WPS; no `wash_scan` real porque no se ha restaurado monitor compatible. **No** marcar router WPS sin `WashEntry`.
+
+**No commit.**
+
+
+## 2026-12-08 (cont. 55) - Corrección: RX/TX reales + WPS por AIC raw WinUSB, no sólo Npcap monitor
+
+**Usuario.** `SI QUE HABIA RXÇ Y TX` / `SI QUE HABIA RX Y TX`. Se corrige mi formulación excesivamente negativa: **sí hay RX real + TX real**. La prueba `wash` fallida **no** significa que no haya monitor/RX; sólo que **`wash`/Npcap monitor no recibe frames en AIC8800D80 vendor**. La vía real medida es **AIC raw WinUSB**, no Npcap.
+
+**RX verificado.**
+- cont.51 `aic_mon` + `scan_clients_all`: `aic_mon.pcap`, **387.782 B**, **DLT105 raw 802.11**, **1675 tramas**, **36 APs con beacons**, **17 redes medidas +8 canales×4s**, **3 con clientes**, **1675 frames**; `aic_mon` contiene WPS IE reales.
+- `scan_wifi` no trae WPS, pero `aic_mon_capture`, `aic_fw monmulti`, `aic_scan_clients`, `renderWashRows`... La app `aicMon`, `doWashScan`, `wash_scan` no igual.
+- `aic_mon_capture`, comentario `RX monitor por USB crudo WinUSB medido`, `monmulti`, rebindea WinUSB + restaura vendor, no TX.
+
+**TX verificado.**
+- cont.51 **D-15** `aic_handshake` + `aic_deauth`, red propia `La Fory 3H`, `M1+M2` + PMKID `.22000`, cracked, `.cracked`, `20fe0077a757`.
+- **D-17** M1+M2.
+- **D-14** `aic_deauth`, `aic_kick_flood`, `TXDONE`, `aic_authspoof`, `aic_probe`, TX 5 GHz + 2.4 GHz propio, restauración vendor.
+- `aic_handshake`, `runAicHandshake`, `aicDeauth`, `iaDeauthBurst`, `renderHero`, `simpleAttack`, `iaAttack`, `huntAllNetworks`, `startAicHunter`, `startHunter`.
+
+**Corrección `wash`.** `wash_scan` exige **Npcap monitor**; con **AIC8800D80 vendor** sólo se puede `WlanHelper monitor`, `mode_set=Success`, `mode_read=monitor`, pero `wash -a -c1 -F` 30s no produce frames; `wash` header `BSSID Ch dBm WPS Lck Vendor ESSID`, 0 filas; restaurado `managed`. Histórico proyecto D-10: Npcap monitor no viable en AIC; con RT73 monitor real, con RT3070 + netr28ux parcheado + restore, `wash` funciona; medido histórico `sagemcomDEF0_Plus`, `MIWIFI`, `Livebox`, `Sercomm`. **Modo `monitor` soportado no implica RX por driver vendor.**
+
+**Implementación `aic_wps_scan`.** Backend `src-tauri/src/usb_raw.rs`.
+- Registered `lib.rs::aic_wps_scan`, total comandos **133→134**, audit invokes **94→95** (`onclicks` sin cambio 83; `scanWpsBtn` reemplaza call WPS).
+- Reuses `aic_mon_capture` (no TX; AIC raw RX; restaura vendor; `aic_lock`).
+- Input `freqs`, `seconds`. `freqs` obligatorio real. `seconds` `clientsScan.secondsPerFreq` default. **No hardcoded freq list.**
+- `freqs` frontend `lastNets` canales reales + `scan_wifi`, `channelToFreqMhz`. `renderTargetBar`.
+- `parse_wps_from_raw_dlt105_pcap`.
+- Pcap little-endian + linktype 105. Beacons `fc0 type0/subtype8`. BSSID addr3 `f[16..22]`. Fixed 36. Tags `id,len`. SSID id0; DS id3; **vendor WPS id221 OUI `00 50 F2`, type `04`.**
+- WPS attrs big-endian `aid,len`. `0x104a Version`: `0x10→1.0`,`0x20→2.0`, other `X.Y`; `0x1057 AP Setup Locked`.
+- `WashEntry`, `wps_version`, `wps_locked`, `essid`, `channel`, `rssi`. Dedup BSSID; merge SSID/channel; OR locked; no absence marking no-WPS.
+- Safe truncated frames; broken tags; no panic; checked `incl`.
+- Unit `wps_ie_synthetic_pcap` + `cargo test`. **Real pcap verified independently against Python + Rust temp test.** Rust parser on existing real `aic_mon.pcap` found **20 WPS APs**, matching independent scan. Removed temp test; synthetic retained.
+- Real observed WPS router list from real raw pcap (not attack; not necessarily complete/exhaustive; `–` unmeasured; `LOCKED` vs abierta from WPS attr; channels sometimes `None` until scan table fills):
+  1 `06:93:B2:47:9B:C2` MIWIFI_KPR5 abierta CH4
+  2 `08:7E:64:A0:0B:D0` vodafoneAAKL7W abierta CH13
+  3 `08:A7:C0:A9:A1:38` vodafoneAAX1FM abierta CH13
+  4 `08:A7:C0:A9:DC:30` vodafoneAA1238 abierta CH13
+  5 `08:A7:C0:A9:DC:38` vodafoneAA1238-5G abierta
+  6 `18:FD:74:55:9F:51` ROYANES&CITCOM abierta CH10
+  7 `44:D4:54:BC:DE:F7` sagemcomDEF0 abierta
+  8 `4C:AB:F8:39:4A:4F` MOVISTAR_4A40 abierta CH11
+  9 `72:D2:4F:99:E6:AF` vodafone279C-5G abierta CH11
+  10 `74:9D:79:0A:C3:FD` SercommC3FC abierta CH11
+  11 `74:9D:79:0A:C4:01` SercommC3FC LOCKED
+  12 `88:0F:A2:49:39:A4` MIWIFI_APUM LOCKED CH11
+  13 `88:0F:A2:49:39:A5` MIWIFI_APUM LOCKED
+  14 `CC:00:F1:BF:D4:F4` Livebox6-D4F0 LOCKED CH11
+  15 `CC:D8:43:9F:BC:61` sagemcomDEF0_Plus abierta CH10
+  16 `D4:B7:09:D3:E9:BB` VIRGIN-telco_E9BB abierta CH11
+  17 `E4:C0:E2:9C:34:D0` Livebox6-34D0 LOCKED
+  18 `E4:C0:E2:9C:34:D4` Livebox6-34D0 LOCKED CH11
+  19 `E6:B4:E6:B4:9F:3B` MOVISTAR_9F2D abierta `MOVISTAR_PLUS_9F2D` related + same channel `MOVISTAR_PLUS` shown separately? `FCB4E6...` separate. `E6` + `FC`.
+  20 `FC:B4:E6:B4:9F:3B` MOVISTAR_PLUS_9F2D abierta.
+
+**Frontend.** `scanWpsBtn`, `doWpsScanAny`. `renderTargetBar`. `scanWpsBtn` title.
+- `doWpsScanAny` `detect_adapters`, `uifipillPickRoles`, `uifipillIsAic`.
+- AIC → `doAicWpsScan`; no AIC → `doWashScan`.
+- `mergeWpsEntries`, `_wpsInfo`, `_clientSkips`.
+- `renderWashRows`. `renderRows`.
+- `WPS` cell shown. **No NSIS.**
+
+**Correct WPS scan instructions.** `scan_wifi` first for channels; press `WPS`; AIC uses raw scan; non-AIC use `doMonitor`/mode monitor + `wash-iface`, `wash-chan`, canal correcto; `wash.exe` + `Packet.dll`,`wpcap.dll`, Npcap Dot11Support. **DoWashScan itself no auto-monitor;** separate `doMonitor` in current minimalista CSS `#monitorBtn` hidden. **`aic_wps_scan`** needs app rebuild + AIC. `aic_mon_capture` needs UAC app elevated.
+
+**Scope honesto.** WPS scan can't prove no WPS where no WPS IE captured; `wash` absence in monitor + AIC absence in scanned channels + `–`. WPS locked status only if attr present; version only if attr present. `aic_wps_scan` uses scan channels from current `scan_wifi`; can miss APs on unscanned channels; per channel `secondsPerFreq`; not full crack. WPS `aic_deauth`, `wps_*` attacks separate; no PIN crack.
+
+**Verification.** `npm run lint` **95/83**; `npx vite build`; `cargo check`; `cargo test` **78+2 +9 ignored, 0 failed**; `cargo test --bin aic_fw` **18**; `cargo clippy --release --lib`; `test-ia` **25**. No hardware `aic_wps_scan` app run; no NSIS; no commit.
+
+
+## 2026-12-08 (cont. 56) - Corrección WPS/Clientes + alineación tabla principal
+
+**Informe usuario.** FUNCIONA A CUALQUIER RED? ESTÁ INSTALADO, SI QUE HABIA RX Y TX, columnas descuadradas, 
+o dice si WPS activado ni clientes, panel redes, quiere **columna WPS**, quiere reducir espacio nombre red. Respuesta D-19 WPS, CLIENTES. 
+
+**Alineación.** 8 columnas recontadas Señal SSID %Señal Canal Clientes WPS Seguridad BSSID; enderRows, clientCountCell, wpsCell, enderRowsKeepSelection, enderRows scan + mergeWpsEntries; mpty colspan=7→8; enderWashRows separada. enderRows genera 	d por 	h. 
+CSS .tbl table-layout:fixed; min-width:1080px; .tbl-wrap overflow-x:auto; overflow-y:auto; .td-ssid max-width 280→180; clases 	h.th-signal,	h.th-channel,	h.th-clients,	h.th-wps,	h.th-security,	h.th-bssid,	h.th-ssid; .td-wps,.td-clients; scroll; SSID 	itle. 
+**No se inventa alineación CSS sin verificar DOM; test estructural udit-wiring 8; test wpsCell.** 
+
+**Datos honestos.** CLIENTES no conectados, clientes vistos. clientCountCell 
+ + cliente/clientes,  , –, _clientCounts, _clientSkips, min_frames. 
+WPS activado, wps_version, wps_locked, LOCKED, 
+o LOCKED, –. WPS activated no. wps_known. WPS IE, bierta→
+o LOCKED. 
+**WPS source** scan_wifi no; ic_wps_scan, wash_scan, mergeWpsEntries. 
+**Scan panel title** AIC raw / Wash. 
+
+**Instalado.** 
+px tauri build --bundles nsis, NSIS UIFIPILL_1.0.86_x64-setup.exe, reinstalled /S, killed app. ProductVersion=1.0.86. installed_has_aic_wps_scan_ascii=true. elease + dist has WPS activado,	d-clients,	able-layout. dist asset index-D9OgpI21.js, CSS index-C7rTq7pQ.css. **Raw Contains en exe no concluyente** porque Tauri embebe frontend comprimido; se verifica dist. 
+**UIA** intentó app instalada; app minimalista sidebar oculto + ctiveTab=attack, scanWpsBtn no consultado en tab scan. WPS encontrado como DataItem; no screenshot. No pulsó WPS. No validación visual final del usuario. 
+**Antena** restaurada Net, AIC8800D80 USB WiFi, no FIRMWARE(8). 
+
+**Verification.** 
+pm run lint **95/83**; 
+px vite build; cargo test **78+2**; cargo test --bin aic_fw **18**; cargo build --release; cargo clippy; 	est-ia **25**; NSIS rebuild + reinstall. 
+
+**Funciona en cualquier red?** WPS scan lista cualquier router con WPS IE en canal sintonizado + RX real, no exhaustivo; no garantiza WPS activado si no aparece; no marca no-WPS. Ataques WPS sólo redes propias/autorizadas + WPS activado + LOCKED, rate-limit, PIN, PBC, Pixie, SAE, WPA3, MFPR, M-15, D-19. No commit. 
+
+## 2026-12-08 (cont. 57) - versión 1.0.87 + NSIS + commit/push
+
+**Versión.** `1.0.86→1.0.87`. Sites: `package.json`, `package-lock.json` root + `packages[""].version`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock name=uifipill`, `src-tauri/tauri.conf.json`, `AGENTS.md`, `README.md`, `memory`. No `src-tauri/gen`. No bump tag. NSIS `UIFIPILL_1.0.87_x64-setup.exe`.
+
+**Contenido.** D-19 perímetro + selección no ataca + confirmación; WPS column + `aic_wps_scan`; `WPS activado`, `CLIENTES`, layout; version.
+
+**Verificación `1.0.87`.** `npm run lint` **95/83**; `npx vite build`; `cargo test` **78+2, 0 failed, 9 ignored**; `cargo test --bin aic_fw` **18**; `cargo build --release` **0 warnings**; `cargo clippy --release --lib` **0 warnings**; `test-ia` **25**; scratch D19 35+53 + WPS6.
+
+**Installer.** `npx tauri build --bundles nsis`; artifact `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.87_x64-setup.exe`; size **71.081.823 B**; `/S` currentUser; app closed; **ProductVersion + FileVersion `1.0.87`.**
+
+**Commit.** `feat: harden attack targeting and add WPS scan (v1.0.87)`; 18 files, 921 insertions, 96 deletions. Branch `master`, origin `git@github.com:zerumen82/UIFIPILL.git`. **Push pending result.** No scratch.

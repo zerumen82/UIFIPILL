@@ -66,6 +66,10 @@
                       title="Recuento pasivo de clientes por red (sin TX). Se lanza tras cada escaneo; este botón lo repite.">
                 &#x1F465; Contar clientes
               </button>
+              <button class="scan-btn" id="scanWpsBtn" onclick="doCmd('wps_scan', doWpsScanAny)" style="background:#5a4a2b"
+                      title="WPS: AIC raw WinUSB si hay AIC8800D80; si no, Wash + monitor. – no significa no WPS.">
+                &#x1F511; WPS
+              </button>
               <button class="scan-btn" id="scanClientsStopBtn" onclick="stopClientsScan()" style="background:#7a2b2b;display:none"
                       title="Detiene el recuento al terminar el canal actual; la antena vuelve a managed">
                 &#x23F9; Detener
@@ -109,16 +113,17 @@
                 <tr>
                   <th class="th-bar">Señal</th>
                   <th class="th-ssid">SSID</th>
-                  <th class="th-num" style="text-align:right">% Señal</th>
-                  <th class="th-num" style="text-align:right">Canal</th>
-                  <th class="th-num" style="text-align:right" title="Clientes vistos en una captura pasiva (cota inferior; un cliente dormido puede no verse)">Clientes</th>
-                  <th>Seguridad</th>
+                  <th class="th-num th-signal" style="text-align:right">% Señal</th>
+                  <th class="th-num th-channel" style="text-align:right">Canal</th>
+                  <th class="th-num th-clients" style="text-align:right" title="Clientes vistos en una captura pasiva (cota inferior; un cliente dormido puede no verse)">Clientes</th>
+                  <th class="th-wps" title="WPS detectado por AIC raw / Wash; – = no medido, no equivale a no WPS">WPS</th>
+                  <th class="th-security">Seguridad</th>
                   <th class="th-bssid">BSSID</th>
                 </tr>
               </thead>
               <tbody id="net-tbody">
                 <tr class="empty-row">
-                  <td colspan="7">
+                  <td colspan="8">
                     <div class="empty-state">
                       <span class="ei">&#128245;</span>
                       <p>Haz clic en <strong>Escanear</strong> para listar las redes</p>

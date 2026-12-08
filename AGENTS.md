@@ -1,15 +1,43 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-08 (versión 1.0.87 — D-19 + WPS por AIC raw + columna WPS; checkpoint):** verde
+> `npm run lint`, `npx vite build`, `cargo build --release`, `cargo test`, `cargo test --bin aic_fw`, `test-ia`; **134 comandos**; NSIS rebuild + reinstall; commit/push solicitados. Ver `memory.md` cont.52–57.
+
 > **NOTA 2026-12-08 (versión 1.0.86 — `cargo test` completo + clippy):** verde
-> `npm run lint` (94 invokes / 83 onclicks) + `npx vite build` +
-> `cargo build --release` 0 warnings + `cargo test` completo (**77 lib + 2
+> `npm run lint` (95 invokes / 83 onclicks) + `npx vite build` +
+> `cargo build --release` 0 warnings + `cargo test` completo (**78 lib + 2
 > integración, 0 fallos**; el test headless pcap→22000 se reescribió contra la
 > API pública con un pcap sintético DLT105) + `cargo test --bin aic_fw` 18 +
-> `test-ia` 25; **133 comandos** registrados. `cargo clippy --release --lib`
+> `test-ia` 25; **134 comandos** registrados. `cargo clippy --release --lib`
 > **0 warnings** (34→0: `--fix` + arreglos manuales; los 3 `too_many_arguments`
 > se cerraron con `StageCtx` en `crack_plan.rs` y `#[allow]` justificado en la
-> firma del comando `aic_handshake`/`emit_progress`). Sin
-> hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas.
+> firma del comando `aic_handshake`/`emit_progress`). Con **UAC aceptado +
+> hardware real** (app instalada NSIS 1.0.86 + AIC8800D80; red propia `La Fory
+> 3H`; UI Automation; ver `memory.md` cont.51 2026-12-08): **D-15 cerrada**
+> (app instalada `aic_handshake` real → `.22000` 2 hashes PMKID+M1+M2 →
+> `.cracked` hashcat; `.22000` restaurado/verificado; `crack_ledger`), **D-17
+> cerrada** (M1+M2 en vivo + PMF; no M2 → honesto; `m2_client`/flood/banda
+> alternativa verificados offline; `D-21` PMF-aware sigue), **D-18 verificada**
+> (`scan_clients_all` E2E: 17 medidas/3 con clientes; `La Fory` 2 clientes;
+> reproducción independiente del filtro `client_scan`; cota inferior; `off_channel`;
+> `skipped[]`; `min_frames>=3`; `secondsPerFreq=4`; `maxFreqs`; 8/8 canales;
+> rebind; `aic_lock`). **Incidente D-19 (seguridad):** `selectNetwork` puede
+> iniciar/redirigir `startHunter` (TX+deauth) sin pulsar «Atacar»; `_autoHunt`
+> sólo es loop vs una pasada; `checkPmfGate` fail-open salvo `MFPR=1`; elegir red
+> ajena accidental (`Q003…`, `MIWIFI_APUM`) inició captura+deauth; detenido;
+> kill; antena restaurada. **D-19 ampliada:** `selectNetwork` ya no inicia TX;
+> `ensureAttackTargetAuthorized` confirmación por BSSID + SSID + banda + canal +
+> acción + autorización, clave `BSSID|SSID`, fail-closed, revocable. Guardia
+> central `window.__invoke` + guardias `startHunter` `simpleAttack` `iaAttack`
+> `aicHandshake` `aicDeauth` `iaDeauthBurst` `huntAllNetworks` `runAicHandshake`
+> `iaExecuteTool` `altB`. Comandos protegidos incluyen AIC; Aireplay/deauth/
+> disassoc/fakeauth/ARP/chopchop/cafe-latte/fragment/interactive; PMKID; capture;
+> WPS PIN/PBC/Pixie/Reaver/Bully; beacon/rogue; injection; USB raw; WSL; `aicMon`.
+> `wsl_exec` con comandos TX conocidos no evade; `injection_test`,
+> `interactive_inject`, `aic_mon_capture`, rogue/flood sin BSSID requieren
+> confirmación explícita por comando/objetivo. `_simpleStop` evita auto-caza si
+> se cancela. **No** backend-direct Rust puede requerir token separado; offline
+> cracking no exige D-19; no se reformaron todos los comandos no-TX. E0-29.
 
 > **NOTA 2026-12-07 (versión 1.0.85 — E0-35 + E0-36 + revisión de bugs/fakes):** verde `npm run lint`
 > (audit-wiring **94 invokes / 83 onclicks**) + `npx vite build` +
@@ -293,9 +321,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.86**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.87**
   (reinstalada `/S` currentUser 2026-12-08 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.86_x64-setup.exe`;
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.87_x64-setup.exe`;
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
@@ -347,7 +375,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 ## Key commands (Rust, `src-tauri/src/`)
 | file | purpose |
 |---|---|
-| `lib.rs` | registers all invoke handlers (**133 comandos** registrados; `npm run lint`/audit-wiring reporta **94 invokes** UI) |
+| `lib.rs` | registers all invoke handlers (**134 comandos** registrados; `npm run lint`/audit-wiring reporta **95 invokes** UI) |
 | `commands.rs` | scan_wifi, scan_airodump (airodump-ng), pmkid_capture/convert/crack, capture_handshake/crack_handshake, wps_pin_bruteforce, wps_pbc_attack (reaver-wps -S), wps_pixiedust (reaver-wps -K 1), deauth/disassoc/fakeauth/arp_replay/chopchop/cafe-latte/interactive/fragment_inject (aireplay-ng), beacon_flood (mdk3), rogue_ap (airbase-ng), injection_test (aireplay-ng), list/kill/cancel_attack, pmkid_capture_bg/capture_handshake_bg/scan_airodump_bg/wps_pin_bruteforce_bg |
 | `monitor_mode.rs` | activate_monitor, restore_managed, set_monitor_channel, monitor_status (NPcap FFI) |
 | `wifi_adapter.rs` | detect_adapters, set_monitor_mode, set_managed_mode |
@@ -355,7 +383,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 | `capture.rs` | native_capture (captura pasiva vía wpcap.dll + libloading, `\Device\NPF_WIFI_{GUID}`) |
 | `pcap_convert.rs` | pcap_to_22000 (parser nativo PMKID/EAPOL, sin hcxpcapngtool) |
 | `wsl.rs` | motor dual WSL2: wsl_exec/attach/detach/from_win/to_win, recetas RF (pmkid, airodump, wash, deauth, reaver, kill, *_stream) y VirtualHere (vh_* ×8) |
-| `usb_raw.rs` | puente a los binarios usb_tx (init/scan/tx/deauth, usb_raw_scan JSON) |
+| `usb_raw.rs` | puente a los binarios usb_tx (init/scan/tx/deauth, usb_raw_scan JSON, `aic_mon_capture`, `aic_wps_scan` WPS-IE, `aic_scan_clients`, `aic_handshake`, `aic_deauth`) |
 | `crack.rs` / `keygen.rs` / `connect.rs` | estrategia hashcat, keygen Comtrend+Thomson, wifi_connect netsh |
 | `profiler.rs` / `wpa3.rs` / `eviltwin.rs` | perfilado de objetivo, auditoría WPA3, kit Evil Twin |
 

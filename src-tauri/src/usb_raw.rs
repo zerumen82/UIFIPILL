@@ -1278,6 +1278,116 @@ pub async fn aic_mon_capture(
     }
 }
 
+// ── WPS por RX real AIC8800D80 (sin Npcap monitor) ──────────────────────────
+
+pub fn parse_wps_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<crate::commands::WashEntry> {
+    fn read_u32le(x: &[u8], off: usize) -> Option<u32> {
+        Some(u32::from_le_bytes(x.get(off..off + 4)?.try_into().ok()?))
+    }
+    fn read_u16be(x: &[u8], off: usize) -> Option<u16> {
+        Some(u16::from_be_bytes(x.get(off..off + 2)?.try_into().ok()?))
+    }
+    fn mac_str(m: &[u8]) -> String {
+        m.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
+    }
+    fn read_wps_attrs(mut x: &[u8], out: &mut crate::commands::WashEntry) {
+        while x.len() >= 4 {
+            let aid = read_u16be(x, 0).unwrap_or(0);
+            let n = read_u16be(x, 2).unwrap_or(0) as usize;
+            if x.len() < 4 + n { break; }
+            let val = &x[4..4 + n];
+            match aid {
+                0x104a if !val.is_empty() => {
+                    let v = val[0];
+                    out.wps_version = match v {
+                        0x10 => "1.0".into(),
+                        0x20 => "2.0".into(),
+                        _ => format!("{}.{}", v >> 4, v & 0x0f),
+                    };
+                }
+                0x1057 if !val.is_empty() => out.wps_locked = val[0] != 0,
+                _ => {}
+            }
+            x = &x[4 + n..];
+        }
+    }
+    fn new_entry(bssid: String) -> crate::commands::WashEntry {
+        crate::commands::WashEntry {
+            bssid, channel: None, rssi: None,
+            wps_version: String::new(), wps_locked: false, essid: String::new(),
+        }
+    }
+
+    if bytes.len() < 24 { return vec![]; }
+    // AIC raw `aic_mon`: pcap little-endian + DLT_IEEE802_11 (105).
+    if read_u32le(bytes, 0) != Some(0xa1b2_c3d4) { return vec![]; }
+    if read_u32le(bytes, 20).unwrap_or(0) != 105 { return vec![]; }
+
+    let mut out: Vec<crate::commands::WashEntry> = vec![];
+    let mut off = 24usize;
+    while off + 16 <= bytes.len() {
+        let incl = read_u32le(bytes, off + 8).unwrap_or(0) as usize;
+        off += 16;
+        if incl == 0 || incl > bytes.len().saturating_sub(off) { break; }
+        let frame = &bytes[off..off + incl];
+        off += incl;
+        if frame.len() < 36 { continue; }
+        let fc0 = frame[0];
+        if (fc0 >> 2) & 3 != 0 || (fc0 >> 4) & 15 != 8 { continue; } // beacon
+        let bssid = mac_str(&frame[16..22]);
+        let mut essid = String::new();
+        let mut channel = None;
+        let mut found_wps = false;
+        let mut wps = new_entry(bssid.clone());
+        let mut tags = &frame[36..];
+        while tags.len() >= 2 {
+            let id = tags[0];
+            let n = tags[1] as usize;
+            if tags.len() < 2 + n { break; }
+            let val = &tags[2..2 + n];
+            match id {
+                0 if essid.is_empty() => essid = String::from_utf8_lossy(val).to_string(),
+                3 if !val.is_empty() => channel = Some(val[0]),
+                221 if val.len() >= 4
+                    && val[0] == 0x00 && val[1] == 0x50 && val[2] == 0xf2 && val[3] == 4 => {
+                    read_wps_attrs(&val[4..], &mut wps);
+                    found_wps = true;
+                }
+                _ => {}
+            }
+            tags = &tags[2 + n..];
+        }
+        if !found_wps { continue; }
+        if let Some(idx) = out.iter().position(|e| e.bssid == bssid) {
+            if out[idx].essid.is_empty() { out[idx].essid = essid; }
+            if out[idx].channel.is_none() { out[idx].channel = channel; }
+            if out[idx].wps_version.is_empty() { out[idx].wps_version = wps.wps_version; }
+            out[idx].wps_locked |= wps.wps_locked;
+        } else {
+            let mut e = new_entry(bssid);
+            e.essid = essid;
+            e.channel = channel;
+            e.wps_version = wps.wps_version;
+            e.wps_locked = wps.wps_locked;
+            out.push(e);
+        }
+    }
+    out
+}
+
+#[command]
+pub async fn aic_wps_scan(
+    freqs: String,
+    seconds: Option<u64>,
+) -> Result<Vec<crate::commands::WashEntry>, String> {
+    if freqs.trim().is_empty() { return Err("indica frecuencias MHz reales para WPS".into()); }
+    let secs = seconds.unwrap_or_else(|| crate::lab_config::num("clientsScan.secondsPerFreq", 4));
+    let mon = aic_mon_capture(freqs, Some(secs), None).await;
+    if mon.pcap.is_empty() { return Err(mon.message); }
+    let bytes = std::fs::read(&mon.pcap).map_err(|e| format!("leer pcap AIC WPS: {e}"))?;
+    Ok(parse_wps_from_raw_dlt105_pcap(&bytes))
+}
+
 // ── E0-32b: escaneo read-only de clientes AIC8800D80 (sin TX) ────────────────
 
 #[derive(Serialize)]
@@ -1470,6 +1580,42 @@ mod tests {
     fn sniff_frames_missing_evidence() {
         assert_eq!(sniff_frames("No se pudo abrir RT3070"), None);
         assert_eq!(sniff_frames("⚠️ read_bulk: Pipe"), None);
+    }
+
+    #[test]
+    fn wps_ie_synthetic_pcap() {
+        let attrs = [
+            0x10,0x4a,0x00,0x01,0x10,
+            0x10,0x57,0x00,0x01,0x01,
+        ];
+        let mut frame = vec![0u8; 36];
+        frame[0] = 0x80; // beacon subtype
+        frame[16..22].copy_from_slice(&[0xd8,0xa7,0x56,0x31,0xbf,0x14]);
+        frame.extend_from_slice(&[0,4,b'T',b'E',b'S',b'T']);
+        frame.extend_from_slice(&[3,1,6]);
+        frame.push(221); frame.push((4 + attrs.len()) as u8);
+        frame.extend_from_slice(&[0x00,0x50,0xf2,0x04]); frame.extend_from_slice(&attrs);
+
+        let mut rec = Vec::new();
+        rec.extend_from_slice(&1u32.to_le_bytes());
+        rec.extend_from_slice(&2u32.to_le_bytes());
+        rec.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        rec.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        rec.extend_from_slice(&frame);
+
+        let mut pcap = Vec::new();
+        pcap.extend_from_slice(&0xa1b2c3d4u32.to_le_bytes());
+        pcap.extend_from_slice(&2u16.to_le_bytes()); pcap.extend_from_slice(&4u16.to_le_bytes());
+        pcap.extend_from_slice(&0i32.to_le_bytes()); pcap.extend_from_slice(&0u32.to_le_bytes());
+        pcap.extend_from_slice(&65535u32.to_le_bytes()); pcap.extend_from_slice(&105u32.to_le_bytes());
+        pcap.extend_from_slice(&rec);
+
+        let entries = parse_wps_from_raw_dlt105_pcap(&pcap);
+        assert_eq!(entries.len(),1);
+        assert_eq!(entries[0].wps_version,"1.0");
+        assert!(entries[0].wps_locked);
+        assert_eq!(entries[0].channel,Some(6));
+        assert_eq!(entries[0].essid,"TEST");
     }
 }
 

@@ -310,11 +310,11 @@ if (!/id="autoClientsChk"/.test(html) || !/_autoClientsEnabled/.test(appSrc)) {
 if (!/listen\('clients-progress'/.test(appSrc)) {
   console.error('REGRESSION: falta el progreso por canal del recuento (E0-36).'); bad++;
 }
-// La cabecera de la tabla debe tener 7 columnas (la 5ª es «Clientes»).
+// La cabecera de la tabla debe tener 8 columnas (la 5ª «Clientes» + WPS D-19).
 const thead = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
 const thCount = (thead.match(/<th[\s>]/g) || []).length;
-if (thCount !== 7) {
-  console.error(`REGRESSION: la cabecera de #net-tbody tiene ${thCount} columnas, se esperaban 7 (E0-35).`); bad++;
+if (thCount !== 8) {
+  console.error(`REGRESSION: la cabecera de #net-tbody tiene ${thCount} columnas, se esperaban 8 (E0-35 + WPS).`); bad++;
 }
 if (/<td colspan="6">[\s\S]{0,200}empty-state/.test(html) || /<td colspan="6">[\s\S]{0,200}empty-row/.test(appSrc)) {
   console.error('REGRESSION: la tabla de escaneo volvió a 6 columnas sin la de clientes (E0-35).'); bad++;

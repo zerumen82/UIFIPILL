@@ -271,58 +271,114 @@ window.selectNetwork = function (bssid, ssid, signal, channel, security) {
   syncTargetEverywhere(bssid, ssid, channel);
   profileTarget(bssid);
   renderTargetBar();
-  if (window.setIaStatus) window.setIaStatus('Objetivo seleccionado: ' + (ssid||'red') + ' · CH ' + (channel||'?') + '. Listo para atacar.');
-  window.checkPmfGate(bssid, channel).then(async (ok) => {
-    const prev = window._hunterTarget;
-    const changed = !prev || String(prev.bssid).toUpperCase() !== String(bssid).toUpperCase();
-    // E0-29 bis (usuario): cazador DIRIGIDO — sigue solo a la última red
-    // válida. Al cambiar de objetivo se cortan barrido/auto-crack anteriores.
-    // Captura reutilizable: si ya teníamos .22000 del objetivo ANTERIOR, no
-    // vale para la red NUEVA -> no se hereda ni se lanza crack sobre él.
-    // Va ANTES del fail-closed: aunque el nuevo objetivo no pase el gate
-    // PMF, el bucle del objetivo ANTERIOR se detiene (el usuario cambió de objetivo).
-    if (changed) {
-      if (window._autoCrackTried) window._autoCrackTried.clear(); // M-13: nuevo objetivo → volver a intentar
-      window._aicHuntStopRequested = true; // parar bucle AIC del objetivo anterior
-      window._aicHuntActive = false;
-      if (window._huntAllRunning) {
-        window._huntAllStop = true;
-        log('[cazador-masivo] parado: cambio de objetivo a ' + bssid + '.', 'info');
-      }
-      if (currentAttackId === 'crack_plan') {
-        log('[cazador] cambio de objetivo: cancelando el auto-crack anterior.', 'info');
-        try { await window.__invoke('crack_plan_cancel'); } catch (e) {}
-        if (currentAttackId === 'crack_plan') currentAttackId = null;
-        setAttackRunning(false);
-      }
-      if (window._hunterActive) {
-        log('[cazador] objetivo cambiado a ' + bssid + ': reiniciando caza.', 'info');
-        stopHunter('cambio de objetivo');
-      }
-      // Modo automatico + AIC8800D80 sin monitor: reiniciar el bucle AIC hacia
-      // el NUEVO objetivo (el bucle anterior se ha parado arriba).
-      // (la re-comprobacion de adaptador la hace maybeStartAutoHunt)
+  if (window.setIaStatus) window.setIaStatus('Objetivo seleccionado: ' + (ssid||'red') + ' · CH ' + (channel||'?') + '. Confirma objetivo + autorización y pulsa Atacar.');
+  // D-19 (2026-12-08): seleccionar una red = enfocar objetivo, NO iniciar TX.
+  // No se llama checkPmfGate ni startHunter aquí. Cualquier ataque requiere
+  // pulsar Atacar + confirmación explícita por objetivo en `simpleAttack`,
+  // `iaAttack`, `startHunter`, `aicHandshake`, `huntAllNetworks`, etc.; los
+  // caminos heredados no pueden usar mera selección como disparo.
+  const prev = window._hunterTarget;
+  const changed = !prev || String(prev.bssid || '').toUpperCase() !== String(bssid).toUpperCase();
+  // E0-29 bis (usuario): cazador DIRIGIDO — sigue solo a la última red
+  // válida. Al cambiar de objetivo se cortan barrido/auto-crack anteriores.
+  // Captura reutilizable: si ya teníamos .22000 del objetivo ANTERIOR, no
+  // vale para la red NUEVA -> no se hereda ni se lanza crack sobre él.
+  if (changed) {
+    if (window._autoCrackTried) window._autoCrackTried.clear(); // M-13: nuevo objetivo → volver a intentar
+    window._aicHuntStopRequested = true; // parar bucle AIC del objetivo anterior
+    window._aicHuntActive = false;
+    if (window._huntAllRunning) {
+      window._huntAllStop = true;
+      log('[cazador-masivo] parado: cambio de objetivo a ' + bssid + '.', 'info');
     }
-    if (!ok) {
-      // Fail-closed: el objetivo NUEVO no se confirma (sin beacons / PMF).
-      // NO se cambia el foco: el cazador sigue (o se reanuda) sobre la última
-      // red válida, que es la que el usuario había elegido antes.
-      log('[cazador] ' + bssid + ' no confirmado (fail-closed): se mantiene el objetivo anterior' +
-          (prev && prev.bssid ? ' ' + prev.bssid : '(ninguno)') + '.', 'warn');
-      if (!window._hunterActive && !window._hunterPaused && prev && prev.bssid) {
-        startHunter(prev.bssid, prev.ssid || '', prev.channel || 0);
-      }
-      return;
+    if (currentAttackId === 'crack_plan') {
+      log('[cazador] cambio de objetivo: cancelando el auto-crack anterior.', 'info');
+      try { const p = window.__invoke('crack_plan_cancel'); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+      if (currentAttackId === 'crack_plan') currentAttackId = null;
+      setAttackRunning(false);
     }
-    if (!window._hunterActive && !window._hunterPaused) startHunter(bssid, ssid, channel);
-    else if (window._hunterTarget) {
-      window._hunterTarget = { bssid, ssid: ssid || '', channel: parseInt(channel) || 0 };
-      saveHunterTarget(bssid, ssid, channel);
+    if (window._hunterActive) {
+      log('[cazador] objetivo cambiado a ' + bssid + '; caza anterior detenida. No se relanza sin confirmación.', 'info');
+      stopHunter('cambio de objetivo');
     }
-  });
+    log('[safety] Objetivo seleccionado; no se inicia TX por selección. Pulsa Atacar para confirmar.', 'info');
+  }
 
   window.showTab('attack');
 };
+
+// ── D-19: confirmación explícita por objetivo antes de cualquier TX ─────────
+// Sólo `selectNetwork` no inicia ataques. Las vías de ataque pasan por esta
+// guardia. Confirmación POR BSSID + SSID en sesión; sin diálogo ni confirmación
+// explícita, FAIL-CLOSED. No se persiste autorización entre reinicios. La
+// propiedad/autorización NO se infiere de presencia RF ni de un scan; el usuario
+// debe confirmar expresamente que la red es propia o autorizada. `source` se
+// muestra/loguea. Cada objetivo nuevo requiere nueva confirmación; revocable con
+// `window.revokeAttackTarget`, `window.revokeAllAttackTargets`.
+window._attackTargetAuthorization = Object.create(null);
+
+function attackTargetKey(bssid, ssid) {
+  const b = String(bssid || '').trim().replace(/-/g, ':').toUpperCase();
+  const s = String(ssid || '').trim().toLowerCase();
+  return b + '|' + s;
+}
+window._attackTargetKey = attackTargetKey;
+
+function attackTargetInfo(opts = {}) {
+  const bssid = String(opts.bssid || opts.targetBssid || '').trim().replace(/-/g, ':').toUpperCase();
+  const ssid = String(opts.ssid || opts.targetSsid || '').trim();
+  const ch = parseInt(opts.channel || opts.ch || opts.chNumber, 10) || 0;
+  const freq = parseInt(opts.freq || opts.freqMhz || opts.frequency, 10) ||
+    (window.channelToFreqMhz && ch ? window.channelToFreqMhz(ch) : 0);
+  let band = '?';
+  if (freq) band = freq >= 4900 ? '5 GHz' : '2.4 GHz';
+  else if (window.bandOfChannel && ch) band = window.bandOfChannel(ch) || '?';
+  return { bssid, ssid, channel: ch, freq, band };
+}
+
+window.ensureAttackTargetAuthorized = async function (opts = {}) {
+  const t = attackTargetInfo(opts);
+  const source = String(opts.source || opts.origin || 'ataque').trim() || 'ataque';
+  if (!t.bssid) { log('[safety] Ataque bloqueado: BSSID objetivo vacío.', 'error'); return false; }
+  const key = attackTargetKey(t.bssid, t.ssid);
+  if (window._attackTargetAuthorization[key]) return true;
+  const msg = [
+    'CONFIRMACIÓN EXPLÍCITA POR OBJETIVO',
+    '',
+    'Vas a iniciar acciones contra esta red. Confirma que es propia o tienes autorización.',
+    'Acción: ' + source,
+    'Objetivo SSID: ' + (t.ssid || '(oculta/desconocido)'),
+    'Objetivo BSSID: ' + t.bssid,
+    'Banda: ' + t.band,
+    'Canal: ' + (t.channel || '?') + (t.freq ? ' (' + t.freq + ' MHz)' : ''),
+    '',
+    'Si NO es tuya o no tienes permiso explícito, CANCELA.',
+    'Al confirmar, autorizas TX/deauth/captura sobre BSSID + SSID en esta sesión.',
+  ].join('\n');
+  let accepted = false;
+  try {
+    if (window._confirmAttackTargetDialog) accepted = await window._confirmAttackTargetDialog(msg, { ...t, source, key });
+    else if (typeof window.confirm === 'function') accepted = window.confirm(msg);
+    else accepted = false; // sin diálogo disponible: no atacar
+  } catch (e) {
+    log('[safety] Confirmación por objetivo falló: ' + e, 'error');
+    return false;
+  }
+  if (!accepted) {
+    log('[safety] Ataque bloqueado por el usuario: ' + t.ssid + ' ' + t.bssid + ' CH' + (t.channel || '?') + ' ' + t.band, 'warn');
+    return false;
+  }
+  window._attackTargetAuthorization[key] = { ...t, source, authorizedAt: new Date().toISOString() };
+  log('[safety] Autorizado objetivo ' + t.ssid + ' ' + t.bssid + ' CH' + (t.channel || '?') + ' ' + t.band + '.', 'ok');
+  return true;
+};
+
+window.isAttackTargetAuthorized = function (bssid, ssid) {
+  return !!window._attackTargetAuthorization[attackTargetKey(bssid, ssid)];
+};
+window.revokeAttackTarget = function (bssid, ssid) { delete window._attackTargetAuthorization[attackTargetKey(bssid, ssid)]; };
+window.revokeAllAttackTargets = function () { window._attackTargetAuthorization = Object.create(null); };
+window.listAuthorizedAttackTargets = function () { return Object.values(window._attackTargetAuthorization); };
 
 // ── Sincroniza el objetivo seleccionado a TODAS las tarjetas de ataque ────
 // Al elegir una red (fila del scan o dropdown), BSSID/SSID/canal se copian a
@@ -888,7 +944,7 @@ function rowsHtml(nets) {
   if (!nets.length) {
     return `
       <tr class="empty-row">
-        <td colspan="7">
+        <td colspan="8">
           <div class="empty-state">
             <span class="ei">&#128247;</span>
             <p>No se encontraron redes en este escaneo.</p>
@@ -910,6 +966,7 @@ function rowsHtml(nets) {
       <td class="td-num" style="color:${sigColor(n.signal)};text-align:right">${n.signal}%</td>
       <td class="td-num" style="color:var(--muted);text-align:right">${n.channel ?? '–'}</td>
       ${clientCountCell(n.bssid)}
+      ${wpsCell(n)}
       <td><span class="sec-badge"
                style="background:${secColor(n.security)}22;color:${secColor(n.security)};
                       border:1px solid ${secColor(n.security)}55;padding:3px 10px;
@@ -920,6 +977,28 @@ function rowsHtml(nets) {
     </tr>
   `).join('');
 }
+
+// D-19/WPS: columna WPS de la tabla principal. `–` = no medido; NO equivale a
+// no WPS. Sólo datos reales de `wash_scan` (`WashEntry`) o campos WPS que traiga
+// el scan. No se infiere WPS desde WPA2/WPA3. Se conserva por BSSID canónico.
+window._wpsInfo = window._wpsInfo || Object.create(null);
+function wpsCell(n) {
+  const key = String(n?.bssid || '').toUpperCase();
+  const info = key ? (window._wpsInfo[key] || {}) : {};
+  const versionRaw = n?.wps_version || info.wps_version || n?.wps || info.wps || '';
+  const version = versionRaw === true ? '' : String(versionRaw || '').trim();
+  const known = !!(n?.wps_known || info.wps_known || version || n?.wps_version || info.wps_version || n?.wps_locked || info.wps_locked);
+  if (!known) {
+    return `<td class="td-wps" style="color:var(--muted)" title="No medido: lanza Wash scan en monitor/canal correcto; no equivale a no WPS">–</td>`;
+  }
+  const locked = !!(n?.wps_locked ?? info.wps_locked);
+  const versionTxt = version ? ' ' + version : '';
+  const lockTxt = locked ? 'LOCKED' : 'no LOCKED';
+  return `<td class="td-wps" title="WPS activado${escAttr(versionTxt)} · ${locked ? 'LOCKED' : 'no LOCKED'} (AIC raw / Wash scan)">` +
+    `<span style="color:var(--green);font-weight:700">WPS activado${esc(versionTxt)}</span>` +
+    `<span style="display:block;font-size:10px;color:${locked ? 'var(--red)' : 'var(--muted)'}">${lockTxt}</span></td>`;
+}
+window.wpsCell = wpsCell;
 
 // E0-35/E0-36: celda «Clientes» de la tabla. Sin medición = «–» (nunca un 0
 // falso), con el motivo real en el tooltip si el backend lo conoce.
@@ -933,11 +1012,12 @@ function clientCountCell(bssid) {
   }
   const list = cc.clients || [];
   const n = list.length;
+  const noun = n === 1 ? 'cliente' : 'clientes';
   const tip = `${n} cliente(s) vistos en ${cc.seconds || '?'} s de captura pasiva (cota inferior). `
     + (n ? 'Clic para ver las MAC.' : 'Puede haber clientes dormidos o en otra banda.');
-  return `<td class="td-num" style="text-align:right;color:${n ? 'var(--text)' : 'var(--muted)'}">`
+  return `<td class="td-num td-clients" style="text-align:right;color:${n ? 'var(--text)' : 'var(--muted)'}">`
     + `<span class="client-count" data-bssid="${esc(key)}" title="${escAttr(tip)}" `
-    + `style="cursor:pointer;text-decoration:underline dotted">&#128101; ${n}</span></td>`;
+    + `style="cursor:pointer;text-decoration:underline dotted">&#128101; ${n} ${noun}</span></td>`;
 }
 
 // Detalle (MACs) de una red medida. Se muestra en #clients-detail sin sacar al
@@ -964,8 +1044,9 @@ window.showClientsDetail = function (bssid) {
   box.style.display = 'block';
 };
 
-// ── Cazador automático de handshake (sin botón) ─────────────────────────────
-// Arranca solo al seleccionar objetivo (o al abrir si había uno guardado),
+// ── Cazador automático de handshake ──────────────────────────────────────────
+// D-19: NO arranca solo al seleccionar objetivo. Pulsar Atacar + confirmación
+// explícita por objetivo + autorización; `maybeStartAutoHunt` tras ataque.
 // caza en bucle con deauth+watch y para con EAPOL o con «Detener».
 const HUNTER_KEY = 'uifipill_hunter_target';
 window._hunterActive = false;
@@ -1076,13 +1157,16 @@ window.runAicHandshake = async function (opts) {
   if (!ssid) return fail('SSID obligatorio para el .22000 de AIC (red oculta: escríbelo)');
   if (!freq) return fail('canal/frecuencia desconocidos: selecciona la red en Escanear');
   if (client && !macRe.test(client)) return fail('cliente MAC inválido (vacío = autodescubre)');
+  if (!(await window.ensureAttackTargetAuthorized({
+    bssid, ssid, channel: ch, freq, source: 'runAicHandshake',
+  }))) return fail('Ataque bloqueado: falta confirmación explícita por objetivo + autorización');
   log('[aic] handshake 1 paso: ' + bssid + ' ' + freq + 'MHz ssid="' + ssid + '"' +
       (client ? ' client=' + client : ' client=(auto)') + ' · acepta el UAC…', 'warn');
   // Banda del BSSID elegido y, si el SSID es dual-band, el BSSID de la otra
   // banda (el cliente puede reasociarse alli tras el deauth y el 4-way se
   // escaparia de una captura en una sola banda).
   const band = freq >= 4900 ? '5 GHz' : '2.4 GHz';
-  let altB = null, altF = 0;
+  let altB = null, altF = 0, altC = 0;
   try {
     // Candidato de la otra banda: mismo SSID, mismo OUI y BSSID "vecino"
     // (los dual-band suelen diferir en 1-8 bits); así no se ataca otro router
@@ -1106,11 +1190,17 @@ window.runAicHandshake = async function (opts) {
     }).sort(function (x, y) {
       return (parseInt(y.signal, 10) || -999) - (parseInt(x.signal, 10) || -999);
     });
-    if (sibs.length) { altB = String(sibs[0].bssid).toLowerCase(); altF = window.channelToFreqMhz(sibs[0].channel); }
+    if (sibs.length) { altB = String(sibs[0].bssid).toLowerCase(); altF = window.channelToFreqMhz(sibs[0].channel); altC = parseInt(sibs[0].channel, 10) || 0; }
   } catch (e) { /* sin lista de escaneo: solo banda elegida */ }
   log('[aic] banda ' + band + ' (' + freq + ' MHz)' +
       (altB ? ' · doble banda: alternativa ' + altB + ' ' + altF + ' MHz (misma SSID)' : ' · sin BSSID en la otra banda'),
       'info');
+  if (altB) {
+    // D-19: la otra banda es OTRO BSSID; no heredar autorización sólo por SSID.
+    if (!(await window.ensureAttackTargetAuthorized({
+      bssid: altB, ssid, channel: altC, freq: altF, source: 'runAicHandshake/altBand',
+    }))) return fail('Ataque bloqueado: falta confirmación por BSSID alternativo + autorización');
+  }
   if (window._aicBusy) {
     // P1: en vez de fallar al instante, ESPERAR a que la captura en curso
     // libere el device (el ataque manual y el cazador AIC compiten por la
@@ -1418,6 +1508,21 @@ function startHunter(bssid, ssid, channel) {
     log('[cazador] no arranca: hay un ataque en curso (evitando TX solapado).', 'warn');
     return;
   }
+  // D-19: no se inicia TX por selección; todo objetivo requiere confirmación
+  // explícita + autorización propia/escrita, con SSID+BSSID+banda+canal visibles.
+  Promise.resolve(window.ensureAttackTargetAuthorized({
+    bssid, ssid: ssid || '', channel: parseInt(channel) || 0, source: 'cazador',
+  })).then((authorized) => {
+    if (!authorized) return;
+    if (window._aicHuntActive) return;
+    if (attackIsBusy() || window._simpleOrchestrating) {
+      log('[cazador] no arranca tras confirmación: hay un ataque en curso.', 'warn');
+      return;
+    }
+    startHunterAuthorized(bssid, ssid, channel);
+  }).catch((e) => log('[safety] error en confirmación por objetivo: ' + e, 'error'));
+}
+function startHunterAuthorized(bssid, ssid, channel) {
   stopHunter('', true); // silencioso: el motivo ya lo loguea quien llama
   window._hunterActive = true;
   window._hunterStopRequested = false;
@@ -1636,10 +1741,11 @@ window.maybeAutoHunter = function () {
   // M-09 (decisión del usuario 2026-11-23): NO reanudar la caza al abrir la
   // app ni tras reiniciar Windows. Se conserva el nombre de la función para
   // no romper el cableado/auditoría, pero ahora SOLO limpia el objetivo
-  // persistido. La caza arranca únicamente cuando el usuario selecciona red.
+  // persistido. La caza NO arranca por seleccionar red (D-19); requiere pulsar
+  // Atacar + confirmación explícita por objetivo + autorización.
   try { localStorage.removeItem(HUNTER_KEY); } catch {}
   if (window._hunterActive) stopHunter('arranque sin reanudación automática');
-  log('[cazador] auto-reanudación DESACTIVADA: selecciona una red para empezar a cazar.', 'info');
+  log('[cazador] auto-reanudación DESACTIVADA. Elige una red propia/autorizada y pulsa Atacar + confirma objetivo.', 'info');
 };
 // Al cerrar la app tampoco debe quedar un objetivo pendiente para el próximo
 // arranque (ni caza en segundo plano esperando un reinicio).
@@ -1679,6 +1785,11 @@ window.huntAllNetworks = async function () {
           log('[cazador-masivo] ' + n.bssid + ': sin SSID/canal utilizable (red oculta o canal raro).', 'warn');
           continue;
         }
+        if (!(await window.ensureAttackTargetAuthorized({ bssid: n.bssid, ssid: n.ssid, channel: n.channel, source: 'huntAllNetworks/aic' }))) {
+          fail++;
+          log('[cazador-masivo] ' + (n.ssid || n.bssid) + ': omitida sin confirmación por objetivo + autorización.', 'warn');
+          continue;
+        }
         const r = await window.runAicHandshake({ bssid: n.bssid, ssid: n.ssid, channel: n.channel });
         if (r && r.success && r.hash22000) {
           ok++;
@@ -1696,6 +1807,11 @@ window.huntAllNetworks = async function () {
       if (window._huntAllStop || window._simpleStop) { log('[cazador-masivo] detenido por el usuario.', 'warn'); break; }
       const n = all[i];
       try {
+        if (!(await window.ensureAttackTargetAuthorized({ bssid: n.bssid, ssid: n.ssid, channel: n.channel, source: 'huntAllNetworks/monitor' }))) {
+          fail++;
+          log('[cazador-masivo] ' + (n.ssid || n.bssid) + ': omitida sin confirmación por objetivo + autorización.', 'warn');
+          continue;
+        }
         await window.__invoke('activate_monitor', { ifaceGuid: ad.guid, channel: n.channel });
         await window.__invoke('set_monitor_channel', { ifaceGuid: ad.guid, channel: n.channel });
         // El gatillo de cliente falso (wifi_probe_trigger) está RETIRADO: su M2
@@ -2468,7 +2584,6 @@ window.iaAttack = async function () {
       throw new Error('Sin objetivo y sin material (.22000/.pcap). Selecciona una red en Escanear o indica material; el Modo IA no busca objetivo por su cuenta.');
     }
     if (!window.__invoke) throw new Error('Puente Tauri no disponible.');
-    if (bssid && !(await window.checkPmfGate(bssid, ch))) return;
 
     // El objetivo puede venir de un scan antiguo: profile_target lo rechaza si
     // el BSSID no está en el último scan. Refrescamos el contexto ANTES de
@@ -2485,6 +2600,14 @@ window.iaAttack = async function () {
     }
     // El SSID debe venir del objetivo aunque no hiciera falta reescanear.
     if (!ssid && n.ssid && !/oculta/i.test(n.ssid)) ssid = n.ssid;
+
+    if (bssid) {
+      if (!(await window.ensureAttackTargetAuthorized({ bssid, ssid, channel: ch, source: 'iaAttack' }))) {
+        window._simpleStop = true;
+        return;
+      }
+      if (!(await window.checkPmfGate(bssid, ch))) { window._simpleStop = true; return; }
+    }
 
     setStage('Consultando plan a Ollama…', 10);
     let adapters = [];
@@ -2799,6 +2922,9 @@ window.iaDeauthBurst = async function (args) {
   const ch = parseInt(args.channel) || selectedChannel() || 0;
   const da = args.target_mac || null;
   if (!bssid || !ch) throw new Error('deauth_burst sin BSSID/canal válido');
+  if (!(await window.ensureAttackTargetAuthorized({
+    bssid, ssid: args.ssid || '', channel: ch, source: 'iaDeauthBurst',
+  }))) return { success: false, message: 'bloqueado: falta confirmación por objetivo + autorización', passes: 0 };
   // Un único stream de TX: nunca solapar ráfagas del cazador y del ataque IA.
   if (window._deauthRunning) {
     log('[deauth] ya hay una ráfaga en curso; esta se omite.', 'warn');
@@ -3182,6 +3308,33 @@ document.getElementById('wash-tbody')?.addEventListener('click', (e) => {
   } catch (err) { log(`Error al seleccionar fila wash: ${err}`, 'error'); }
 });
 
+function mergeWpsEntries(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  window._wpsInfo = window._wpsInfo || Object.create(null);
+  for (const e of list) {
+    const key = String(e.bssid || '').toUpperCase();
+    if (!key) continue;
+    window._wpsInfo[key] = {
+      wps_known: true,
+      wps_version: e.wps_version || '',
+      wps_locked: !!e.wps_locked,
+      ssid: e.essid || e.ssid || '',
+      channel: e.channel || 0,
+      measuredAt: Date.now(),
+    };
+    const match = lastNets.find(x => String(x.bssid || '').toUpperCase() === key);
+    if (match) {
+      match.wps_known = true;
+      match.wps_version = e.wps_version || '';
+      match.wps_locked = !!e.wps_locked;
+      if (!match.ssid && (e.essid || e.ssid)) match.ssid = e.essid || e.ssid;
+      if (!match.channel && e.channel) match.channel = e.channel;
+    }
+  }
+  renderWashRows(list);
+  try { renderRows(lastNets); } catch (e) {}
+}
+
 window.doWashScan = async function () {
   if (!claimAttack('wash_scan')) return false;
   const ifaceEl = $('wash-iface') || $('wps-iface');
@@ -3203,7 +3356,8 @@ window.doWashScan = async function () {
     const r = await window.__invoke('wash_scan', { iface, channel: ch });
     const entries = r.entries || [];
     const n = entries.length;
-    renderWashRows(entries);
+    // WPS columna principal: sólo mergea APs WPS reales; NO marca ausentes como no-WPS.
+    mergeWpsEntries(entries);
     log('Wash: ' + n + ' red' + (n === 1 ? '' : 'es') + ' WPS.' + (n ? ' Clic en una fila para usarla como objetivo.' : ''), n ? 'ok' : 'warn');
     entries.forEach(function(e) {
       const wps = e.wps_version ? ('WPS ' + e.wps_version + (e.wps_locked ? ' LOCKED' : '')) : 'sin WPS';
@@ -4118,6 +4272,10 @@ window.startAicHunter = function (bssid, ssid, channel) {
         let r = null;
         try { r = await window.runAicHandshake({ bssid, ssid, channel }); }
         catch (e) { log('[cazador-aic] ' + e, 'warn'); }
+        if (r && r.success === false && /Ataque bloqueado|confirmaci[oó]n expl[ií]cita/i.test(String(r.message || ''))) {
+          window._aicHuntStopRequested = true; // no reintentar tras CANCELAR confirmación
+          break;
+        }
         if (r && ((r.hash_count || 0) > 0 || r.crack_delegated)) materialAttempts++;
         if (window._aicHuntStopRequested || !window._autoHunt) break;
         if (r && r.success) { log('[cazador-aic] ✅ material crackeable obtenido; se para.', 'ok'); break; }
@@ -4219,9 +4377,8 @@ window.simpleAttack = async function () {
   if (window._iaMode) return window.iaAttack();
 
   pauseHunterForAttack();
-  // E0-20 fase 1: gate PMF antes de cualquier ataque con objetivo RF.
-  const pmfBssid = ($('attack-bssid')?.value || '').trim() || valOrEmpty($('ultra-bssid')?.value) || '';
-  if (pmfBssid && !(await window.checkPmfGate(pmfBssid, selectedChannel()))) return;
+  // E0-20 fase 1 + D-19: confirmación por objetivo + gate PMF antes de TX.
+  // La confirmación definitiva ocurre tras resolver `bssid`, no con clic en red.
 
   window.setIaStatus('IA: analizando objetivo…');
   if (!claimAttack('simple_attack')) return;
@@ -4286,6 +4443,11 @@ window.simpleAttack = async function () {
       ssid = valOrEmpty($('ultra-ssid')?.value) || (n.ssid && !/oculta/i.test(n.ssid) ? n.ssid : '') || (window._profile && window._profile.ssid) || '';
       ch = parseInt(n.channel) || selectedChannel() || undefined;
       log(`Objetivo: ${ssid || '(oculta/desconocido)'} · ${bssid} · CH ${ch || '?'} · ${n.security || ''}`, 'ok');
+      if (!(await window.ensureAttackTargetAuthorized({ bssid, ssid, channel: ch, source: 'simpleAttack' }))) {
+        window._simpleStop = true; // impide que `finally` arranque auto-caza
+        return;
+      }
+      if (!(await window.checkPmfGate(bssid, ch))) { window._simpleStop = true; return; }
       syncTargetEverywhere(bssid, ssid, ch);
     } else {
       ssid = valOrEmpty($('ultra-ssid')?.value) || '';
@@ -5608,6 +5770,10 @@ window.aicDeauth = async function () {
   if (!macRe.test(client)) { set('❌ Cliente: MAC válida obligatoria.'); return false; }
   if (!freq) { set('❌ Indica la frecuencia (MHz) o selecciona una red del escaneo.'); return false; }
   if (window._aicBusy) { set('⚠️ Captura AIC en curso; no se lanza otra en paralelo.'); return false; }
+  const ssidForConfirm = (($('aic-ssid') || {}).value || '').trim() || (typeof targetSsid === 'function' ? (targetSsid() || '') : '');
+  if (!(await window.ensureAttackTargetAuthorized({ bssid, ssid: ssidForConfirm, freq, source: 'aicDeauth' }))) {
+    set('❌ Ataque bloqueado: falta confirmación explícita por objetivo + autorización.'); return false;
+  }
   window._aicCancelRequested = false;
   set('Ejecutando… acepta el diálogo UAC. La antena no será WiFi un instante; se restaura sola.');
   log('[aic] deauth ' + client + ' @ ' + bssid + ' ' + freq + 'MHz flood=' + floodSecs + 's', 'warn');
@@ -5641,6 +5807,16 @@ window.aicHandshake = async function () {
   if (!ssid) { set('❌ SSID obligatorio para generar el .22000 (red oculta: escríbelo).'); return false; }
   if (!freq) { set('❌ Indica la frecuencia (MHz) o selecciona una red del escaneo.'); return false; }
   if (client && !macRe.test(client)) { set('❌ Cliente: MAC válida o vacío (vacío = descubre el cliente solo).'); return false; }
+  let inferredChannel = selectedChannel() || 0;
+  try {
+    const n = (typeof lastNets !== 'undefined' ? lastNets : []).find(x => String(x.bssid || '').toUpperCase() === bssid.toUpperCase());
+    if (n && n.channel) inferredChannel = parseInt(n.channel, 10) || inferredChannel;
+  } catch (e) {}
+  // D-19: además del checkbox, confirmación explícita por BSSID+SSID+banda+canal
+  // y autorización propia/escrita. Frecuencia se muestra en MHz.
+  if (!(await window.ensureAttackTargetAuthorized({
+    bssid, ssid, channel: inferredChannel, freq, source: 'aicHandshake',
+  }))) { set('❌ Ataque bloqueado: falta confirmación explícita por objetivo + autorización.'); return false; }
   // B3: una acción manual vuelve a permitir el crack delegado aunque antes se
   // hubiera pulsado «Detener» (ese flag es del cazador, no del botón manual).
   window._aicCancelRequested = false;
@@ -5950,5 +6126,188 @@ window.usbRawHandshake = async function () {
     setAttackRunning(false);
   }
 };
+
+window.doAicWpsScan = async function () {
+  if (!claimAttack('aic_wps_scan')) return false;
+  showProgress(true);
+  updateProgress(10, 'WPS por RX real AIC8800D80…');
+  renderWashRows(null);
+  try {
+    // Frecuencias reales del último scan; si no hay, hacer scan_wifi real.
+    let nets = Array.isArray(lastNets) ? [...lastNets] : [];
+    if (!nets.length && window.__invoke) {
+      const scan = await window.__invoke('scan_wifi');
+      nets = (scan && scan.networks) || [];
+    }
+    const freqs = [...new Set(nets
+      .map(n => (window.channelToFreqMhz ? window.channelToFreqMhz(parseInt(n.channel, 10) || 0) : 0))
+      .filter(f => typeof f === 'number' && f > 0))].join(',');
+    if (!freqs) { log('AIC WPS: no hay canales reales en scan; escanea redes primero.', 'warn'); return false; }
+    const entries = await window.__invoke('aic_wps_scan', { freqs });
+    const list = Array.isArray(entries) ? entries : [];
+    mergeWpsEntries(list);
+    const unlocked = list.filter(e => e.wps_version && !e.wps_locked).length;
+    log('AIC WPS: ' + list.length + ' router(s); ' + unlocked + ' abierta(s); locked/abierta por WPS IE real.', list.length ? 'ok' : 'warn');
+    flowResult(list.length ? `WPS AIC: ${list.length} red(es)${unlocked ? ` · ${unlocked} abierta(s)` : ' · todas con bloqueo'}` : 'AIC WPS: no se vieron IEs WPS en los canales reales del scan.');
+    return list;
+  } catch (e) {
+    log('AIC WPS ERROR: ' + e, 'error');
+    renderWashRows([]);
+    return false;
+  } finally {
+    if (currentAttackId === 'aic_wps_scan') currentAttackId = null;
+    showProgress(false);
+    setAttackRunning(false);
+  }
+};
+
+window.doWpsScanAny = async function () {
+  try {
+    const rep = await window.__invoke('detect_adapters');
+    const roles = window.uifipillPickRoles((rep && rep.adapters) || []);
+    if (window.uifipillIsAic(roles.any)) return await window.doAicWpsScan();
+  } catch (e) { log('WPS adapters: ' + e, 'warn'); }
+  return await window.doWashScan();
+};
+
+// ── D-19 centralizado: ninguna vía TX evita `ensureAttackTargetAuthorized`. ───
+// Defensa en profundidad sobre `window.__invoke`. No protege backend directo
+// fuera del frontend (Rust podría requerir token separado); sí cubre TODAS las
+// vías UI/IA/legacy que pasan por `__invoke`. Offline cracking NO se incluye.
+const D19_TARGETED_TX_COMMANDS = new Set([
+  // AIC
+  'aic_handshake', 'aic_deauth',
+  // Npcap / aireplay / WPS / PMKID / handshake
+  'deauth_inject', 'disassoc_inject', 'fakeauth_inject', 'arp_replay_inject',
+  'chopchop_inject', 'cafe_latte_attack', 'fragment_inject',
+  'pmkid_capture', 'pmkid_capture_bg', 'capture_handshake', 'capture_handshake_bg',
+  'capture_until_eapol', 'convert_assoc_pmkid',
+  'wps_bruteforce_reaver', 'wps_bruteforce_reaver_bg',
+  'wps_pin_bruteforce', 'wps_pin_bruteforce_bg',
+  'wps_pbc_attack', 'wps_pbc_attack_bg',
+  'wps_pixiedust', 'wps_pixiedust_bg',
+  // Rogue / flood (objetivo puede ser `*` si no hay BSSID real)
+  'beacon_flood', 'rogue_ap',
+  // USB raw TX / PMKID / probes
+  'usb_raw_assoc', 'usb_raw_deauth', 'usb_raw_tx_beacon',
+  // WSL Linux TX/captura con posible deauth/PMKID/reaver
+  'wsl_deauth', 'wsl_pmkid_capture', 'wsl_reaver',
+]);
+const D19_UNTARGETED_TX_COMMANDS = new Set([
+  'injection_test', // prueba de inyección sin objetivo BSSID; confirmación por comando
+  'aic_mon_capture', // también `window.aicMon` pide confirmación; doble guardia
+]);
+// `interactive_inject` no requiere BSSID, pero SÍ permiso explícito por comando.
+D19_UNTARGETED_TX_COMMANDS.add('interactive_inject');
+
+function d19Arg(a, names, fallback = '') {
+  for (const n of names) {
+    if (a && a[n] != null && String(a[n]).trim() !== '') return a[n];
+  }
+  return fallback;
+}
+function d19CommandTarget(cmd, a = {}) {
+  const bssid = String(d19Arg(a, [
+    'bssid', 'targetBssid', 'target_bssid', 'apBssid', 'ap_bssid', 'BSSID',
+    'bssidFilter', 'bssid_filter', 'essidBssid',
+  ], '')).trim();
+  const ssid = String(d19Arg(a, [
+    'ssid', 'essid', 'targetSsid', 'target_ssid', 'SSID', 'ESSID', 'name',
+  ], '')).trim();
+  const channel = parseInt(d19Arg(a, [
+    'channel', 'ch', 'channelFilter', 'channel_filter', 'channelNumber',
+  ], 0), 10) || 0;
+  const freq = parseInt(d19Arg(a, ['freq', 'freqMhz', 'frequency', 'freq_mhz'], 0), 10) || 0;
+  return { bssid, ssid, channel, freq, source: cmd };
+}
+function d19TargetedBssid(cmd, a) {
+  const t = d19CommandTarget(cmd, a);
+  if (t.bssid) return t.bssid;
+  if (cmd === 'beacon_flood' || cmd === 'rogue_ap' || cmd === 'usb_raw_tx_beacon') return '*';
+  return ''; // fail-closed: objetivo BSSID obligatorio para TX dirigido
+}
+function d19TargetedSsid(cmd, a) {
+  const t = d19CommandTarget(cmd, a);
+  if (t.ssid) return t.ssid;
+  if (cmd === 'beacon_flood' || cmd === 'usb_raw_tx_beacon') return a?.essid || a?.name || '(sin SSID/ESSID)';
+  if (cmd === 'rogue_ap') return a?.essid || '(AP falso)';
+  const bssid = d19TargetedBssid(cmd, a);
+  if (bssid && typeof lastNets !== 'undefined' && Array.isArray(lastNets)) {
+    const n = lastNets.find(x => String(x?.bssid || '').toUpperCase() === String(bssid).toUpperCase());
+    if (n && n.ssid) return n.ssid;
+  }
+  return '';
+}
+
+const D19_WSL_EXEC_TX_BINARIES = new Set([
+  'aireplay-ng', 'mdk3', 'mdk4', 'airbase-ng', 'reaver', 'reaver-wps', 'bully', 'hcxdumptool',
+]);
+function d19BaseName(p) { return String(p || '').split(/[\\/]/).pop().replace(/\.(exe|bin)$/i, ''); }
+function d19WslExecParts(a = {}) {
+  const command = String(a.command || a.cmd || '');
+  const args = Array.isArray(a.args) ? a.args.map(String) : [];
+  return { command, args, flat: [command, ...args].join(' ') };
+}
+function d19WslExecLooksTx(a = {}) {
+  const p = d19WslExecParts(a);
+  const base = d19BaseName(p.command);
+  if (D19_WSL_EXEC_TX_BINARIES.has(base)) return true;
+  if ((base === '/bin/sh' || base === 'sh' || base === 'bash' || base === '/bin/bash')) {
+    for (const bin of D19_WSL_EXEC_TX_BINARIES) if (p.flat.includes(bin)) return true;
+  }
+  return false;
+}
+function d19WslExecTarget(a = {}) {
+  const p = d19WslExecParts(a);
+  const flat = p.flat;
+  const reMac = '((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})';
+  // Extracción best-effort; si no hay MAC se exige confirmación por comando `*`.
+  const macMatches = flat.match(new RegExp(reMac, 'g')) || [];
+  const bssid = macMatches[0] || '*';
+  let ssid = '';
+  const ssidMatch = flat.match(/(?:-e|--essid)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/i);
+  if (ssidMatch) ssid = ssidMatch[1] || ssidMatch[2] || ssidMatch[3] || '';
+  return { bssid, ssid: ssid || d19BaseName(p.command), source: 'wsl_exec' };
+}
+
+async function d19ConfirmUntargeted(cmd, label = cmd) {
+  const keyBssid = '__UNTARGETED__';
+  const keySsid = String(label || cmd);
+  return window.ensureAttackTargetAuthorized({
+    bssid: keyBssid, ssid: keySsid, source: cmd,
+  });
+}
+
+function installD19InvokeGuard() {
+  const original = window.__invoke;
+  if (!original || original.__d19AttackGuard) return;
+  async function guardedInvoke(cmd, args = {}, ...rest) {
+    const name = String(cmd || '');
+    const a = args || {};
+    if (D19_TARGETED_TX_COMMANDS.has(name)) {
+      const t = d19CommandTarget(name, a);
+      const authorized = await window.ensureAttackTargetAuthorized({
+        ...t,
+        bssid: d19TargetedBssid(name, a),
+        ssid: d19TargetedSsid(name, a),
+        source: name,
+      });
+      if (!authorized) throw new Error('[safety] Bloqueado por D-19: falta confirmación explícita por objetivo + autorización');
+    } else if (D19_UNTARGETED_TX_COMMANDS.has(name)) {
+      const label = name === 'interactive_inject' ? 'aireplay interactive'
+        : name === 'aic_mon_capture' ? 'captura AIC monitor (todas las tramas/frecuencias)'
+          : name;
+      if (!(await d19ConfirmUntargeted(name, label))) throw new Error('[safety] Bloqueado por D-19: acción sin objetivo requiere confirmación explícita + autorización');
+    } else if (name === 'wsl_exec' && d19WslExecLooksTx(a)) {
+      const wt = d19WslExecTarget(a);
+      const authorized = await window.ensureAttackTargetAuthorized(wt);
+      if (!authorized) throw new Error('[safety] Bloqueado por D-19: wsl_exec TX requiere confirmación explícita por objetivo + autorización');
+    }
+    return await original.call(this, name, args, ...rest);
+  }
+  guardedInvoke.__d19AttackGuard = true;
+  window.__invoke = guardedInvoke;
+}
+installD19InvokeGuard();
 
 _restorePersistedLogs();

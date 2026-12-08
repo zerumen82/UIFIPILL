@@ -198,6 +198,7 @@ pub fn run() {
             usb_raw::aic_handshake,
             usb_raw::aic_scan_clients,
             usb_raw::aic_mon_capture,
+            usb_raw::aic_wps_scan,
             usb_raw_rx::usb_raw_rx,
         ])
         .run(tauri::generate_context!())
