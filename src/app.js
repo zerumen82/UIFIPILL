@@ -4091,6 +4091,10 @@ window.startAicHunter = function (bssid, ssid, channel) {
     const maxAttempts = (typeof window._aicHuntMaxAttempts === 'number' && window._aicHuntMaxAttempts > 0) ? window._aicHuntMaxAttempts : 8;
     let pauseMs = (typeof window._aicHuntPauseMs === 'number' && window._aicHuntPauseMs >= 0) ? window._aicHuntPauseMs : 5000;
     let attempt = 0;
+    // Intentos que SÍ produjeron material (.22000 con hash). Sin esto el cierre
+    // decía «sin material crackeable» aunque se hubiera capturado EAPOL
+    // (medido 2026-12-07: vodafone/TP-Link capturaron y el mensaje mentía).
+    let materialAttempts = 0;
     try {
       while (!window._aicHuntStopRequested && window._autoHunt) {
         // Cambio de objetivo durante la pausa/captura: no seguir contra el anterior.
@@ -4102,13 +4106,19 @@ window.startAicHunter = function (bssid, ssid, channel) {
         if (window._aicCancelRequested || window._aicHuntStopRequested) break;
         attempt++;
         if (attempt > maxAttempts) {
-          log('[cazador-aic] ' + maxAttempts + ' intentos sin material crackeable; se para (no es fallo silencioso). La red no da M1+M2 ni PMKID.', 'warn');
+          if (materialAttempts > 0) {
+            log('[cazador-aic] ' + maxAttempts + ' intentos: material capturado en ' + materialAttempts +
+                ' (EAPOL/.22000) pero el plan no encontró la clave; se para. No es «sin material»: hay hash guardado.', 'warn');
+          } else {
+            log('[cazador-aic] ' + maxAttempts + ' intentos sin material crackeable; se para (no es fallo silencioso). La red no da M1+M2 ni PMKID.', 'warn');
+          }
           break;
         }
         log('[cazador-aic] intento #' + attempt + '/' + maxAttempts + '…', 'info');
         let r = null;
         try { r = await window.runAicHandshake({ bssid, ssid, channel }); }
         catch (e) { log('[cazador-aic] ' + e, 'warn'); }
+        if (r && ((r.hash_count || 0) > 0 || r.crack_delegated)) materialAttempts++;
         if (window._aicHuntStopRequested || !window._autoHunt) break;
         if (r && r.success) { log('[cazador-aic] ✅ material crackeable obtenido; se para.', 'ok'); break; }
         // pausa interrumpible entre intentos, con backoff suave (no martillar rebinds)
@@ -4579,19 +4589,6 @@ window.simpleStop = async function () {
 
 // El gatillo EAPOL (dos antenas) se eliminó por completo en 1.0.12: UI, JS y
 // backend (wpa2_trigger.rs + comandos). El flujo de ataque no lo usaba.
-
-// Cierre específico del plan: resumen en tarjeta avanzada (si visible)
-listen('attack-completed', (event) => {
-  try {
-    const d = event.payload || event || {};
-    if (d.id === 'crack_plan') {
-      const out = $('ultra-plan-out');
-      if (out) out.textContent = d.stdout || (d.success ? 'CRACKED' : 'Sin resultado');
-      if (d.success) log('[plan] ¡Clave encontrada! (ver .cracked)', 'ok');
-      else log('[plan] Plan terminado sin clave.', 'warn');
-    }
-  } catch {}
-});
 
 // ── E0-16: Plan de candidatas (ultra simple) ───────────────────────────
 function ultraFillFromTarget() {

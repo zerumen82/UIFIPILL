@@ -25,7 +25,7 @@
 > **1.0.84:** revisión integral código+documentación (`memory.md` §1, 2026-12-06
 > cont. revisión): verde `npm run lint` 91/79 + `npx vite build` +
 > `cargo build --release` 0 warnings + `cargo test --lib` **72 passed / 9 ignored**
-> + `cargo test --bin aic_fw` **18** + `test-ia` 24 (hoy **25**); **130 comandos** registrados (hoy **133**, ver nota 2026-12-07);
+> + `cargo test --bin aic_fw` **18** + `test-ia` 24 (hoy **25**); **130 comandos** registrados (hoy **134**, ver nota 2026-12-07);
 > `package-lock.json` stale 1.0.80→1.0.84; docs sincronizados (`AGENTS`,
 > `README`, `spec/00..04`, `memory.md`); `spec/02 E0-18` refleja `iaConfirm`
 > AUTO (decisión 2026-11-27); `E0-24`/`wifi_probe_trigger`/`trigger_handshake`/
@@ -131,7 +131,7 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
 ## Reglas del proyecto
 1. **Verificación obligatoria tras tocar código**: `npm run lint` + `npx vite build`
    + `cd src-tauri && cargo build --release` (**0 warnings**) + `cargo test --lib`
-   (72 passed / 9 ignored rev. 2026-12-06 — los `lab_*` exigen HW; verificación obligatoria `cargo test --lib`, no `cargo test` completo: `tests/pcap_convert_headless.rs` roto conocido). Entorno: el runner corta a
+   (77 passed / 9 ignored rev. 2026-12-08 — los `lab_*` exigen HW; verificación obligatoria `cargo test --lib`, no `cargo test` completo: `tests/pcap_convert_headless.rs` roto conocido). Entorno: el runner corta a
    ~30 s y mata el árbol de procesos → builds largos con `schtasks /create + /run`
    y sondeo del log.
 2. **Sin fakes/stubs**: ningún comando devuelve éxito simulado. Éxito = evidencia

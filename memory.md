@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 41 E0-36 + versión 1.0.85 + commit/push + instalable**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -5932,3 +5932,11 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 - Version **1.0.84 → 1.0.85** en `package.json`, `package-lock.json` (2), `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.lock` (bloque `uifipill`).
 - Docs: badge + nombre del instalador en `README.md`, nota superior de `AGENTS.md` («version 1.0.85»), indice de `memory.md` apunta a esta entrada. `spec/02` E0-36 y `spec/03` D-18 ya actualizados en cont. 41.
 - Verificacion final: `npm run lint` 94/83, `npx vite build`, `cargo build --release` 0 warnings, `cargo test --lib` 77/9, `test-ia` 25. NSIS `UIFIPILL_1.0.85_x64-setup.exe` generado.
+
+## 2026-12-08 (cont. 43) - REVISION DOCS + TESTADO + fix honesto del cazador AIC
+- Peticion del usuario: «revisa documentacion y testado del codigo»; tras el informe eligio «todo lo anterior + commit y push» (aprobacion explicita para commitear y pushear).
+- **Verificado hoy (evidencia ejecutada)**: `npm run lint` OK (94 invokes / 83 onclicks), `npx vite build` OK, `cargo build --release` **0 warnings**, `cargo test --lib` **77 passed / 9 ignored**, `cargo test --bin aic_fw` **18 passed**, `node scripts/test-ia.js` **25 PASS / 0 FAIL**; **134 comandos** en `generate_handler!`; `master` = `origin/master` (`1199d79`) antes del commit.
+- **`src/app.js` (cambio que ya estaba sin commitear y se incluye)**: `startAicHunter` cuenta `materialAttempts` y, al agotar intentos, ya no dice «sin material crackeable» si hubo `.22000`/EAPOL aunque no se sacara clave; usa `hash_count`/`crack_delegated` reales de `runAicHandshake` (el delegado solo se marca cuando `hash_count>0`). Ademas se elimina un listener `attack-completed` duplicado para `crack_plan` (copia exacta que duplicaba el log y la escritura de `#ultra-plan-out`); quedan 4 listeners con propositos distintos.
+- **Docs sincronizadas**: `spec/00` referencia **77 passed**; `AGENTS.md` reglas **77/9 rev. 2026-12-08** y contador **134**; `spec/03` ultima revision **2026-12-08**; indice de `memory.md` apunta a cont. 42/43.
+- **Instalador/estado**: `UIFIPILL_1.0.85_x64-setup.exe` presente (07-12 23:07); app instalada `FileVersion/ProductVersion 1.0.85` (07-12 23:04).
+- **Pendiente honesto**: sin hardware/RF/UAC en esta revision, no se declara PASS de D-15/D-17/D-18; `cargo test` completo sigue roto por `pcap_convert_headless.rs` (no es gate); `clippy` ~33 warnings no bloqueantes. No se añade test JS para la rama `materialAttempts`.

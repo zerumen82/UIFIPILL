@@ -31,7 +31,7 @@ Una historia está HECHA solo si **todo** esto es verde y referenciado en
 - [ ] `npm run lint` sin errores.
 - [ ] `npx vite build` OK (dist/ regenerado).
 - [ ] `cd src-tauri && cargo build --release` con **0 warnings**.
-- [ ] `cargo test --lib` completo verde (referencia actual: **72 passed /
+- [ ] `cargo test --lib` completo verde (referencia actual: **77 passed /
       9 ignored**; los `lab_*` exigen hardware y se ignoran fuera de lab).
       Nota: `cargo test` completo (no `--lib`) actualmente falla por
       `tests/pcap_convert_headless.rs` (import/API `uifipill_lib::crack`); la

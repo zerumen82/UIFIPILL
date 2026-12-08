@@ -1,7 +1,7 @@
 # spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
-> historia. Última revisión: 2026-12-06.
+> historia. Última revisión: 2026-12-08.
 
 ## Deudas abiertas (bloqueantes o con riesgo)
 
