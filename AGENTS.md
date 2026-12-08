@@ -5,9 +5,10 @@
 > `cargo build --release` 0 warnings + `cargo test` completo (**77 lib + 2
 > integración, 0 fallos**; el test headless pcap→22000 se reescribió contra la
 > API pública con un pcap sintético DLT105) + `cargo test --bin aic_fw` 18 +
-> `test-ia` 25; **134 comandos** registrados. `cargo clippy` baja de 34 a **3
-> warnings** (`too_many_arguments` en `crack_plan.rs:766`, `client_scan.rs:405`
-> y `usb_raw.rs:871 aic_handshake`; exigen refactor de firma/API). Sin
+> `test-ia` 25; **134 comandos** registrados. `cargo clippy --release --lib`
+> **0 warnings** (34→0: `--fix` + arreglos manuales; los 3 `too_many_arguments`
+> se cerraron con `StageCtx` en `crack_plan.rs` y `#[allow]` justificado en la
+> firma del comando `aic_handshake`/`emit_progress`). Sin
 > hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas.
 
 > **NOTA 2026-12-07 (versión 1.0.85 — E0-35 + E0-36 + revisión de bugs/fakes):** verde `npm run lint`
@@ -44,8 +45,9 @@
 > **Tests:** `cargo test` completo **verde**: `cargo test --lib` 77 passed / 9
 > ignored + `tests/pcap_convert_headless.rs` 2 passed (reescrito 2026-12-08
 > contra la API pública real: pcap sintético DLT105 con beacon + M1/PMKID).
-> `cargo clippy` **3 warnings** (`too_many_arguments` en firmas de comandos);
-> no bloqueantes y sin refactor de API.
+> `cargo clippy --release --lib` **0 warnings** (34→0; los 3
+> `too_many_arguments` resueltos con `StageCtx` + `#[allow]` justificado en la
+> firma del comando Tauri `aic_handshake`; sin cambio de API).
 > **1.0.82** histórico:
 > **1.0.82 (cont. 30-34, commit `483376d`):** E0-33 registro de etapas agotadas
 > (`crack_ledger.rs`, override `UIFIPILL_LEDGER_PATH`) + crack delegado al plan

@@ -763,16 +763,19 @@ fn emit_progress(app: &AppHandle, attack_id: &str, msg: &str) {
     let _ = app.emit("attack-progress", serde_json::json!({ "id": attack_id, "type": "stdout", "data": msg }));
 }
 
-async fn run_stage(
-    app: &AppHandle,
-    attack_id: &str,
-    stage: &PlanStage,
-    hash_file: &str,
-    ssid: &str,
-    bssid: &str,
-    external_generator: Option<&str>,
-    cancel: &std::sync::Arc<AtomicBool>,
-) -> Result<(bool, String), String> {
+struct StageCtx<'a> {
+    app: &'a AppHandle,
+    attack_id: &'a str,
+    stage: &'a PlanStage,
+    hash_file: &'a str,
+    ssid: &'a str,
+    bssid: &'a str,
+    external_generator: Option<&'a str>,
+    cancel: &'a std::sync::Arc<AtomicBool>,
+}
+
+async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
+    let StageCtx { app, attack_id, stage, hash_file, ssid, bssid, external_generator, cancel } = ctx;
     if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
     // hashcat se lanza con current_dir(tools/): una ruta relativa como
     // "./captura.22000" no existe allí → "No hashes loaded". Resolverla
@@ -1023,7 +1026,11 @@ pub async fn crack_plan_run_bg(
                     lines.push(msg);
                     continue;
                 }
-                match run_stage(&app2, &attack_id, st, &hash_file, &ssid, &bssid, external_generator.as_deref(), &cancel).await {
+                match run_stage(StageCtx {
+                    app: &app2, attack_id: &attack_id, stage: st, hash_file: &hash_file,
+                    ssid: &ssid, bssid: &bssid, external_generator: external_generator.as_deref(),
+                    cancel: &cancel,
+                }).await {
                     Ok((true, msg)) => {
                         let line = format!("[plan] OK {} — {}", st.label, msg);
                         emit_progress(&app2, &attack_id, &format!("{}\n", line));

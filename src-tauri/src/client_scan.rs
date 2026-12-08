@@ -402,6 +402,9 @@ struct ClientsProgress {
     message: String,
 }
 
+// Firma cohesiva de emisión de progreso: agruparla en un struct solo añadiría
+// ruido en las 7 ramas que emiten (canal fallido, vacío, AIC, done...).
+#[allow(clippy::too_many_arguments)]
 fn emit_progress(
     app: &tauri::AppHandle,
     phase: &str,

@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado)**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -5955,3 +5955,12 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 - Verificacion final: `npm run lint` 94/83, `npx vite build` OK, `cargo build --release` **0 warnings**, `cargo test` completo **77 lib + 2 integracion / 0 fallos**, `cargo test --bin aic_fw` **18**, `test-ia` **25 PASS**; **134 comandos**.
 - NSIS `UIFIPILL_1.0.86_x64-setup.exe` generado (71.067.872 B; `uifipill.exe` ProductVersion **1.0.86**, 2026-12-08 11:59). **No instalado en esta sesion** (no se pidio; la app instalada sigue 1.0.85).
 - Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas. Quedan 3 warnings `too_many_arguments` sin refactor de API.
+
+## 2026-12-08 (cont. 46) - clippy 3 -> 0 (cierre de `too_many_arguments`)
+- Peticion: «commit y push. sube numero de version y continua».
+- **`crack_plan.rs`**: `run_stage` (8 args) refactorizada a `struct StageCtx<'a>` + `run_stage(ctx)`; el llamador construye el struct. Comportamiento identico (test verde).
+- **`client_scan.rs`**: `emit_progress` (8 args) conserva firma cohesiva con `#[allow(clippy::too_many_arguments)]` + comentario (agrupar en struct solo duplicaria ruido en las 7 ramas que emiten).
+- **`usb_raw.rs`**: `aic_handshake` es `#[command]` Tauri; sus nombres de parametro son el contrato con `invoke()` del frontend (`src/app.js`), asi que se añade `#[allow(...)]` justificado en vez de cambiar la API.
+- Resultado: `cargo clippy --release --lib` **0 warnings** (34→3→0). `cargo build --release` **0 warnings**. `cargo test` completo **77 lib + 2 integracion**, 0 fallos.
+- Docs: nota superior de `AGENTS.md` y bloque «Tests» actualizados a clippy 0; indice de `memory.md` apunta a cont. 46.
+- Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas. Sin bump de version (1.0.86 ya generado).

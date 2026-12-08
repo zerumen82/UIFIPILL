@@ -867,6 +867,9 @@ pub struct AicHandshakeResult {
     pub hash_count: usize,
 }
 
+// Firma del comando Tauri: los nombres de los parámetros son el contrato con
+// `invoke('aic_handshake', {...})` en src/app.js; agruparlos rompería el cableado.
+#[allow(clippy::too_many_arguments)]
 #[command]
 pub async fn aic_handshake(
     bssid: String,
