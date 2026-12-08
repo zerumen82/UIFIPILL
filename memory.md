@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado)**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-07, orden cronológico; última entrada: **2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134)**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -5964,3 +5964,19 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 - Resultado: `cargo clippy --release --lib` **0 warnings** (34→3→0). `cargo build --release` **0 warnings**. `cargo test` completo **77 lib + 2 integracion**, 0 fallos.
 - Docs: nota superior de `AGENTS.md` y bloque «Tests» actualizados a clippy 0; indice de `memory.md` apunta a cont. 46.
 - Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas. Sin bump de version (1.0.86 ya generado).
+
+## 2026-12-08 (cont. 47) - clippy --all-targets limpio + app instalada 1.0.86
+- Peticion: «continua arreglandolo».
+- `cargo clippy --all-targets --release`: **0 warnings** (incluye tests de integracion; antes solo se miraba `--lib`).
+- Revision de marcadores `TODO/FIXME/XXX/HACK/unimplemented!` con `git grep` sobre codigo: ninguno real (solo texto en scripts/comentarios, sin stubs).
+- Coherencia de version 1.0.86 verificada en `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`.
+- Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas.
+
+## 2026-12-08 (cont. 48) - corrección de dato falso: 133 comandos (docs decían 134)
+- Peticion: «continua arreglandolo».
+- **Evidencia**: `src-tauri/src/lib.rs` registra en `generate_handler!` **133** entradas únicas; `git grep '#[command]' src-tauri/src` da tambien **133** declaraciones. En `1199d79` (1.0.85) habia 130 registrados, asi que el «134» de los docs nunca tuvo respaldo (probable cuenta manual erronea).
+- **Docs corregidos** (solo afirmaciones vigentes, no bitacora historica): nota superior 1.0.86, nota 1.0.85, parentetico «hoy 133» de la nota 1.0.84, tabla `Key commands` de `AGENTS.md` y `spec/01-ARQUITECTURA.md`.
+- `cargo clippy --all-targets --release` (tests incluidos): **0 warnings**.
+- `git grep TODO|FIXME|XXX|HACK|unimplemented!|todo!` en codigo: sin stubs reales (solo texto en scripts/comentarios).
+- Coherencia de version 1.0.86 en `package.json`, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`; app instalada **1.0.86** (`/S`, currentUser).
+- Sin hardware/RF/UAC: D-15/D-17/D-18 siguen abiertas.

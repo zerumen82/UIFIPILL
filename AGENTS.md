@@ -5,7 +5,7 @@
 > `cargo build --release` 0 warnings + `cargo test` completo (**77 lib + 2
 > integración, 0 fallos**; el test headless pcap→22000 se reescribió contra la
 > API pública con un pcap sintético DLT105) + `cargo test --bin aic_fw` 18 +
-> `test-ia` 25; **134 comandos** registrados. `cargo clippy --release --lib`
+> `test-ia` 25; **133 comandos** registrados. `cargo clippy --release --lib`
 > **0 warnings** (34→0: `--fix` + arreglos manuales; los 3 `too_many_arguments`
 > se cerraron con `StageCtx` en `crack_plan.rs` y `#[allow]` justificado en la
 > firma del comando `aic_handshake`/`emit_progress`). Sin
@@ -14,7 +14,7 @@
 > **NOTA 2026-12-07 (versión 1.0.85 — E0-35 + E0-36 + revisión de bugs/fakes):** verde `npm run lint`
 > (audit-wiring **94 invokes / 83 onclicks**) + `npx vite build` +
 > `cargo build --release` 0 warnings + `cargo test --lib` **77 passed / 9
-> ignored** + `test-ia` **25**; **134 comandos** registrados. Nueva columna
+> ignored** + `test-ia` **25**; **133 comandos** registrados. Nueva columna
 > «Clientes» por red (recuento pasivo automático tras cada escaneo; ruta monitor
 > si existe, si no AIC por WinUSB; `–` = sin medir; es una cota inferior).
 > **E0-36 (honestidad del recuento):** un canal que la radio NO sintonizó ya no
@@ -36,7 +36,7 @@
 > **1.0.84:** revisión integral código+documentación (`memory.md` §1, 2026-12-06
 > cont. revisión): verde `npm run lint` 91/79 + `npx vite build` +
 > `cargo build --release` 0 warnings + `cargo test --lib` **72 passed / 9 ignored**
-> + `cargo test --bin aic_fw` **18** + `test-ia` 24 (hoy **25**); **130 comandos** registrados (hoy **134**, ver nota 2026-12-07);
+> + `cargo test --bin aic_fw` **18** + `test-ia` 24 (hoy **25**); **130 comandos** registrados (hoy **133**, ver nota 2026-12-07);
 > `package-lock.json` stale 1.0.80→1.0.84; docs sincronizados (`AGENTS`,
 > `README`, `spec/00..04`, `memory.md`); `spec/02 E0-18` refleja `iaConfirm`
 > AUTO (decisión 2026-11-27); `E0-24`/`wifi_probe_trigger`/`trigger_handshake`/
@@ -293,10 +293,11 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe` (instalador NSIS
-  recompilado y reinstalado 2026-10-01 — `uifipill.exe` 15,7 MB; master con
-  commits sin push + trabajo 10-01/10-05 **aún sin commitear** — re-verificar
-  tras el próximo build; ver `spec/03-PENDIENTES.md`).
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.86**
+  (reinstalada `/S` currentUser 2026-12-08 desde
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.86_x64-setup.exe`;
+  ProductVersion verificado). Árbol de git limpio y sincronizado con
+  `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
 en 3 mediciones, VirtualHere = licencia de pago). Ruta Windows nativa: TX crudo WinUSB (decisión cerrada 2026-09-25).
 
@@ -346,7 +347,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 ## Key commands (Rust, `src-tauri/src/`)
 | file | purpose |
 |---|---|
-| `lib.rs` | registers all invoke handlers (**134 comandos** registrados; `npm run lint`/audit-wiring reporta **94 invokes** UI) |
+| `lib.rs` | registers all invoke handlers (**133 comandos** registrados; `npm run lint`/audit-wiring reporta **94 invokes** UI) |
 | `commands.rs` | scan_wifi, scan_airodump (airodump-ng), pmkid_capture/convert/crack, capture_handshake/crack_handshake, wps_pin_bruteforce, wps_pbc_attack (reaver-wps -S), wps_pixiedust (reaver-wps -K 1), deauth/disassoc/fakeauth/arp_replay/chopchop/cafe-latte/interactive/fragment_inject (aireplay-ng), beacon_flood (mdk3), rogue_ap (airbase-ng), injection_test (aireplay-ng), list/kill/cancel_attack, pmkid_capture_bg/capture_handshake_bg/scan_airodump_bg/wps_pin_bruteforce_bg |
 | `monitor_mode.rs` | activate_monitor, restore_managed, set_monitor_channel, monitor_status (NPcap FFI) |
 | `wifi_adapter.rs` | detect_adapters, set_monitor_mode, set_managed_mode |
