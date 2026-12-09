@@ -87,6 +87,19 @@ fn radiotap_channel(p: &[u8]) -> Option<u16> {
     None
 }
 
+/// Guardas comunes de una MAC candidata a cliente: ni ceros, ni broadcast, ni
+/// multicast, ni otra BSS del mismo router (mismo OUI+prefijo del AP).
+fn sta_is_client(sta: &[u8], ap: &[u8; 6]) -> bool {
+    if sta.len() != 6 { return false; }
+    if sta.iter().all(|x| *x == 0) || sta.iter().all(|x| *x == 0xff) { return false; }
+    // Multicast/broadcast NO son clientes (p. ej. 33:33:xx = IPv6).
+    if sta[0] & 0x01 != 0 { return false; }
+    // Otra BSS del MISMO router (mismo OUI+prefijo, solo cambia el último byte)
+    // no es un cliente: p. ej. sagemcomDEF0 vs _Plus.
+    if sta[..5] == ap[..5] { return false; }
+    true
+}
+
 /// Clasifica una trama 802.11 respecto a un AP concreto.
 /// Devuelve `(es_data, MAC del STA)` o `None` si la trama no prueba un cliente
 /// de ese AP. Mismas reglas medidas en 2026-11-26 (ver comentarios de abajo).
@@ -97,10 +110,28 @@ fn sta_of_frame<'a>(w: &'a [u8], ap: &[u8; 6]) -> Option<(bool, &'a [u8])> {
     let a1 = &w[4..10];
     let a2 = &w[10..16];
     let a3 = &w[16..22];
-    // (Re)Association Request del STA al AP también prueba cliente real,
-    // aunque aún no haya enviado datos (aca de asociarse).
-    if ftype == 0 && (fsub == 0 || fsub == 2) && a1 == ap && a2 != ap {
-        return Some((false, a2));
+    // Control: HE Trigger (2) / BlockAckReq (8) / BlockAck (9). En 5 GHz
+    // (11n/ac/ax) casi todo el unicast viaja en A-MPDU y el `rx_frame` de
+    // `aic_fw` NO lo decodifica: lo único que llega son beacons, probe
+    // responses y BlockAck. Un BlockAck entre el AP y una STA prueba que esa
+    // STA está asociada y transmitiendo; antes se ignoraba → "0 clientes" con
+    // el AP con tráfico (medido 2026-12-09: 2928 BlockAck de cc:b1:1a:0b:f8:b4
+    // y 0 data unicast). En control NO hay ToDS/FromDS: se decide por addr1/2.
+    if ftype == 1 {
+        if !matches!(fsub, 2 | 8 | 9) { return None; }
+        let sta: &'a [u8] = if a1 == ap && a2 != ap {
+            a2
+        } else if a2 == ap && a1 != ap {
+            a1
+        } else {
+            return None;
+        };
+        return sta_is_client(sta, ap).then_some((false, sta));
+    }
+    // (Re)Association Request / Authentication del STA al AP también prueba
+    // cliente real, aunque aún no haya enviado datos (acaba de asociarse).
+    if ftype == 0 && matches!(fsub, 0 | 2 | 11) && a1 == ap && a2 != ap {
+        return sta_is_client(a2, ap).then_some((false, a2));
     }
     // FIX 2026-11-26: un móvil CONECTADO pero en idle envía frames
     // Null (subtype 4) / QoS Null (subtype 12) para power-save (PS-Poll),
@@ -124,13 +155,7 @@ fn sta_of_frame<'a>(w: &'a [u8], ap: &[u8; 6]) -> Option<(bool, &'a [u8])> {
     } else {
         if a2 == ap && a1 != ap { a1 } else { return None; }
     };
-    if sta.iter().all(|x| *x == 0) || sta.iter().all(|x| *x == 0xff) { return None; }
-    // Multicast/broadcast NO son clientes (p. ej. 33:33:xx = IPv6).
-    if (sta[0] & 0x01) != 0 { return None; }
-    // Otra BSS del MISMO router (mismo OUI+prefijo, solo cambia el
-    // último byte) no es un cliente: p. ej. sagemcomDEF0 vs _Plus.
-    if sta[..5] == ap[..5] { return None; }
-    Some((true, sta))
+    if sta_is_client(sta, ap) { Some((true, sta)) } else { None }
 }
 
 /// Extrae MACs de tramas Data/QoS cuyo BSSID aparece en addr1/addr2/addr3.
@@ -771,6 +796,52 @@ mod tests {
         }
         assert_eq!(probe_count_from_pcap(&pcap, &ap), 4);
         // Un PROBE-REQ NO debe contarse como cliente asociado.
+        assert!(clients_from_pcap(&pcap, &ap).is_empty());
+    }
+
+    // Medido 2026-12-09 (vodafoneDEB0_5G CH48): el AP tenía un cliente activo
+    // (2928 BlockAck de cc:b1:1a:0b:f8:b4) y la app reportaba "0 clientes"
+    // porque solo contaba tramas Data: en 5 GHz el unicast va en A-MPDU y el
+    // rx_frame de aic_fw no lo decodifica. Un BlockAck AP↔STA sí prueba cliente.
+    #[test]
+    fn blockack_proves_client_even_without_data_frames() {
+        let ap = [0xac, 0x3b, 0x77, 0x87, 0xde, 0xb7];
+        let sta = [0xcc, 0xb1, 0x1a, 0x0b, 0xf8, 0xb4];
+        let other_a = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
+        let other_b = [0x02, 0x11, 0x22, 0x33, 0x44, 0x66];
+        let build = |a1: &[u8; 6], a2: &[u8; 6], n: usize| -> Vec<u8> {
+            let mut pcap = pcap_header(105);
+            for _ in 0..n {
+                let mut frame = vec![0u8; 32];
+                frame[0] = 0x94; // BlockAck: type 1 (control), subtype 9
+                frame[4..10].copy_from_slice(a1);
+                frame[10..16].copy_from_slice(a2);
+                pcap.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+                pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                pcap.extend_from_slice(&frame);
+            }
+            pcap
+        };
+        // AP -> STA (a1=STA, a2=AP): el cliente es a1.
+        assert_eq!(clients_from_pcap(&build(&sta, &ap, 4), &ap), vec!["CC:B1:1A:0B:F8:B4".to_string()]);
+        // STA -> AP (a1=AP, a2=STA): el cliente es a2.
+        assert_eq!(clients_from_pcap(&build(&ap, &sta, 4), &ap), vec!["CC:B1:1A:0B:F8:B4".to_string()]);
+        // BlockAck entre otras dos MACs del canal: no es cliente de este AP.
+        assert!(clients_from_pcap(&build(&other_a, &other_b, 6), &ap).is_empty());
+        // Un beacon (a1=broadcast, a2=a3=AP) tampoco es un cliente.
+        let mut pcap = pcap_header(105);
+        for _ in 0..5 {
+            let mut frame = vec![0u8; 40];
+            frame[0] = 0x80; // Beacon
+            frame[4..10].copy_from_slice(&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+            frame[10..16].copy_from_slice(&ap);
+            frame[16..22].copy_from_slice(&ap);
+            pcap.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+            pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+            pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+            pcap.extend_from_slice(&frame);
+        }
         assert!(clients_from_pcap(&pcap, &ap).is_empty());
     }
 

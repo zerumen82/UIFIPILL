@@ -678,6 +678,43 @@ fn is_group(addr: [u8; 6]) -> bool {
     addr[0] & 0x01 != 0
 }
 
+/// MAC del cliente de `bssid` que prueba esta trama, si la prueba.
+/// - **Data**: como siempre (a1/a2/a3 con el BSSID y el otro extremo unicast).
+/// - **Control** (HE Trigger=2, BlockAckReq=8, BlockAck=9): prueba que el otro
+///   extremo está asociado y transmitiendo. Medido 2026-12-09: en 5 GHz
+///   (11n/ac/ax) el unicast va en A-MPDU, `rx_frame` no lo decodifica y lo
+///   único que llega de un cliente activo son sus BlockAck → "candidates=0"
+///   aunque el AP tenga tráfico real.
+/// - **Gestión** (assoc req=0, reassoc req=2, auth=11 del STA al AP).
+fn peer_candidate(fc: u16, a1: [u8; 6], a2: [u8; 6], a3: [u8; 6], bssid: [u8; 6]) -> Option<[u8; 6]> {
+    let ftype = (fc >> 2) & 3;
+    let fsub = (fc >> 4) & 0xf;
+    let peer = |x: [u8; 6]| if x == bssid || is_group(x) { None } else { Some(x) };
+    match (ftype, fsub) {
+        (2, _) => {
+            if a1 == bssid { peer(a2) }
+            else if a2 == bssid { peer(a1) }
+            else if a3 == bssid { peer(a1).or_else(|| peer(a2)) }
+            else { None }
+        }
+        (1, 2) | (1, 8) | (1, 9) => {
+            if a1 == bssid { peer(a2) } else if a2 == bssid { peer(a1) } else { None }
+        }
+        (0, 0) | (0, 2) | (0, 11) => {
+            if a1 == bssid { peer(a2) } else { None }
+        }
+        _ => None,
+    }
+}
+
+fn print_candidates(cands: &[([u8; 6], u32)]) {
+    if cands.is_empty() { return; }
+    let list = cands.iter().take(8)
+        .map(|(m, n)| format!("{}({n})", mac_str(m)))
+        .collect::<Vec<_>>().join(" ");
+    println!("AIC_DEAUTH_CLIENT candidatos: {list}");
+}
+
 fn open_mon_pcap(path: Option<&str>) -> Option<std::fs::File> {
     let path = path?;
     use std::io::Write as _;
@@ -1369,21 +1406,8 @@ fn main() {
                         }
                     }
                 }
-                if (rf.fc & 0x0c) != 0x08 {
-                    continue; // solo data para candidatos
-                }
-                *seen += 1;
-                let other = if rf.a1 == bssid && !is_group(rf.a2) {
-                    Some(rf.a2)
-                } else if rf.a2 == bssid && !is_group(rf.a1) {
-                    Some(rf.a1)
-                } else if rf.a3 == bssid && !is_group(rf.a1) && rf.a1 != bssid {
-                    Some(rf.a1)
-                } else if rf.a3 == bssid && !is_group(rf.a2) && rf.a2 != bssid {
-                    Some(rf.a2)
-                } else {
-                    None
-                };
+                if (rf.fc & 0x0c) == 0x08 { *seen += 1; }
+                let other = peer_candidate(rf.fc, rf.a1, rf.a2, rf.a3, bssid);
                 if let Some(m) = other {
                     if let Some(e) = cands.iter_mut().find(|(c, _)| *c == m) {
                         e.1 += 1;
@@ -1395,6 +1419,7 @@ fn main() {
         };
         scan_for(&h, &mut db, &mut pcap, &mut cands, &mut seen, &mut ap_frames, &mut rsn_ie, scan_secs);
         println!("AIC_DEAUTH_CLIENT data_frames={seen} ap_frames={ap_frames} candidates={}", cands.len());
+        print_candidates(&cands);
         if let Some(c) = rsn_ie.as_deref().and_then(rsn_caps) {
             println!("AIC_DEAUTH_CLIENT rsn_caps=0x{c:04x} mfpc={} mfpr={}",
                 (c & 0x0080) != 0, (c & 0x0040) != 0);
@@ -1424,6 +1449,7 @@ fn main() {
             }
             scan_for(&h, &mut db, &mut pcap, &mut cands, &mut seen, &mut ap_frames, &mut rsn_ie, 6);
             println!("AIC_DEAUTH_CLIENT tras broadcast: data_frames={seen} ap_frames={ap_frames} candidates={}", cands.len());
+            print_candidates(&cands);
         }
         // 1c) clientless: sin clientes, asociarse como cliente falso para provocar
         //     el EAPOL M1 (PMKID) sin depender de un cliente real.
@@ -2335,7 +2361,7 @@ mod tests {
         build_aic_deauth_frame, build_aic_probe_req, build_aic_action_frame, parse_mac,
         TXU_CNTRL_MGMT, TXU_CNTRL_MGMT_ROBUST, AIC_HWQ_VO, AIC_TXSTATUS_FIXED_RATE,
         AIC_TXSTATUS_NEED_CFM, AIC_RATE_6M_20MHZ, parse_aic_tx_cfm, MON_M,
-        rsn_caps, rsn_akms, eapol_key_kind, target_m1_m2_observed,
+        rsn_caps, rsn_akms, eapol_key_kind, target_m1_m2_observed, peer_candidate,
     };
 
     #[test]
@@ -2354,6 +2380,33 @@ mod tests {
     #[test]
     fn d80_rom_uses_its_only_bulk_out_endpoint() {
         assert_eq!(preferred_bulk_out(None, None, Some((0x01, 512))), (0x01, 512));
+    }
+
+    // Medido 2026-12-09 (vodafoneDEB0_5G CH48): el AP tenía un cliente activo y
+    // aun así `candidates=0`, porque solo se contaban tramas Data y en 5 GHz el
+    // unicast viaja en A-MPDU (no decodificado): de ese cliente solo llegaban
+    // sus 2928 BlockAck.
+    #[test]
+    fn control_and_mgmt_frames_prove_client() {
+        let ap: [u8; 6] = [0xac, 0x3b, 0x77, 0x87, 0xde, 0xb7];
+        let sta: [u8; 6] = [0xcc, 0xb1, 0x1a, 0x0b, 0xf8, 0xb4];
+        let bc: [u8; 6] = [0xff; 6];
+        const BLOCK_ACK: u16 = 0x0094; // type 1 (control), subtype 9
+        // BlockAck del AP a la STA (a1=STA, a2=AP) -> cliente a1.
+        assert_eq!(peer_candidate(BLOCK_ACK, sta, ap, ap, ap), Some(sta));
+        // BlockAck de la STA al AP (a1=AP, a2=STA) -> cliente a2.
+        assert_eq!(peer_candidate(BLOCK_ACK, ap, sta, ap, ap), Some(sta));
+        // BlockAck entre otras dos MACs del canal -> no es cliente del AP.
+        assert_eq!(peer_candidate(BLOCK_ACK, [2, 1, 2, 3, 4, 5], [2, 1, 2, 3, 4, 6], [0; 6], ap), None);
+        // Auth (0x00b0) y assoc request (0x0000) del STA al AP.
+        assert_eq!(peer_candidate(0x00b0, ap, sta, ap, ap), Some(sta));
+        assert_eq!(peer_candidate(0x0000, ap, sta, ap, ap), Some(sta));
+        // Beacon (0x0080) no prueba cliente.
+        assert_eq!(peer_candidate(0x0080, bc, ap, ap, ap), None);
+        // Data broadcast re-emitida por el AP (a1=ff, a2=AP): no inventa cliente.
+        assert_eq!(peer_candidate(0x0208, bc, ap, sta, ap), None);
+        // Data ToDS del STA al AP (a1=AP, a2=STA): sí.
+        assert_eq!(peer_candidate(0x0108, ap, sta, bc, ap), Some(sta));
     }
 
     #[test]

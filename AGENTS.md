@@ -1,5 +1,16 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-09 (versión 1.0.90 — detección de clientes por control/gestión; checkpoint):**
+> verde `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
+> `cargo test --lib` **82 passed / 9 ignored**, `cargo test --bin aic_fw` **19 passed**,
+> `test:ia` 25 PASS; **134 comandos**; NSIS `UIFIPILL_1.0.90_x64-setup.exe` + reinstall
+> `/S` (ProductVersion 1.0.90 verificado). Nuevo `aic_fw::peer_candidate()` +
+> `client_scan::sta_is_client()`: **control** (HE Trigger/BlockAckReq/BlockAck) y
+> **gestión** (auth/(re)assoc req) prueban cliente, no solo las tramas Data. Motivo
+> medido (cont.64): un AP con cliente activo solo entregaba 2928 BlockAck y 0 data
+> unicast (A-MPDU no parseada) → `candidates=0` y deauth a ciegas. Límite: el M2
+> dentro de un A-MPDU sigue sin decodificarse (pendiente (b), requiere hardware).
+>
 > **NOTA 2026-12-09 (versión 1.0.89 — BOM del `.result` + caché del cazador + diagnósticos; checkpoint):**
 > verde `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
 > `cargo test --lib` **81 passed / 9 ignored**, `test:ia` 25 PASS; **134 comandos**;
@@ -343,9 +354,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.89**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.90**
   (reinstalada `/S` currentUser 2026-12-09 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.89_x64-setup.exe`;
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.90_x64-setup.exe`;
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
