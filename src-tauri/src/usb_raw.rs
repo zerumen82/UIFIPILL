@@ -933,7 +933,9 @@ pub async fn aic_handshake(
     let (reuse, prev_valid) = aic_cache_state(meta_file, &pcap_m, &hash22000, &meta);
     if reuse {
         let out = std::fs::read_to_string(log).unwrap_or_default();
-        return finish(&pcap_m, &hash_m, ssid.as_str(), out, alt_pcap, alt_hash, prev_valid).await;
+        let mut r = finish(&pcap_m, &hash_m, ssid.as_str(), out, alt_pcap, alt_hash, prev_valid).await;
+        r.message = format!("♻️ Captura reutilizada (mismo objetivo, <90 s y con material válido; no se re-capturó). {}", r.message);
+        return r;
     }
 
     let _ = std::fs::remove_file(result_file);
@@ -970,16 +972,16 @@ pub async fn aic_handshake(
     // captura. `.exists()` no basta (medido: ap_frames=0, pcap=24B, result=0).
     let pcap_len = std::fs::metadata(&pcap).map(|m| m.len()).unwrap_or(0);
     if !std::path::Path::new(&pcap).exists() || pcap_len <= 24 {
-        let res = std::fs::read_to_string(result_file).unwrap_or_default();
-        let code = std::fs::read_to_string(format!("{result_file}.code")).unwrap_or_default();
+        let res = read_result_text(result_file).unwrap_or_default();
+        let code = read_result_text(&format!("{result_file}.code")).unwrap_or_default();
         let tail: Vec<String> = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default()
             .lines().rev().take(12).map(|s| s.to_string()).collect();
         let keep = restore_prev_22000(&hash22000, &prev_valid);
         return fail(format!("❌ pcap vacío ({pcap_len} B, sin paquetes) (result='{}' code='{}'). Últimas líneas:\n{}\nLog: {log}\n{log_text}{keep}",
             res.trim(), code.trim(), tail.into_iter().rev().collect::<Vec<_>>().join("\n")));
     }
-    let result_code = std::fs::read_to_string(result_file).ok()
-        .and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string()))
+    let result_code = read_result_text(result_file)
+        .and_then(|s| s.strip_prefix("result=").map(|v| v.trim().to_string()))
         .and_then(|v| v.parse::<i32>().ok());
     let mut out = finish(&pcap, &hash22000, ssid.as_str(), log_text, alt_pcap, alt_hash, prev_valid).await;
     if result_code == Some(2) {
@@ -999,10 +1001,23 @@ fn aic_capture_fresh(pcap: &str) -> bool {
     })
 }
 
+/// Lee un fichero de resultado del script quitando el BOM UTF-8 y espacios.
+/// PowerShell 5.1 (`Set-Content -Encoding utf8`) escribe BOM (EF BB BF): sin
+/// quitarlo, `strip_prefix("result=")` fallaba y TODA captura se reportaba como
+/// `result=None` (medido 2026-12-09), ocultando también `result=2`.
+fn read_result_text(path: &str) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+        .map(|s| s.trim_start_matches('\u{feff}').trim().to_string())
+}
+
 fn aic_cache_state(meta_file: &str, pcap: &str, hash: &str, expected_meta: &str) -> (bool, Option<String>) {
     let same_target = std::fs::read_to_string(meta_file).ok().as_deref() == Some(expected_meta);
     if !same_target { return (false, None); }
-    (aic_capture_fresh(pcap), read_prev_22000(hash))
+    // Solo se reutiliza una captura que YA produjo material crackeable. Reusar
+    // una captura fallida hacía que el cazador "intentara" N veces sin capturar
+    // (medido 2026-12-09: intentos #1–#4 idénticos, mismo pcap).
+    let prev = read_prev_22000(hash);
+    (prev.is_some() && aic_capture_fresh(pcap), prev)
 }
 
 fn hlog_get(log: &str, key: &str) -> u32 {
@@ -1043,6 +1058,25 @@ fn restore_prev_22000(path: &str, prev: &Option<String>) -> String {
         }
         None => String::new(),
     }
+}
+
+/// Motivo real de una captura sin material, a partir del log de `aic_fw`:
+/// sin clientes del AP no hay M2; si la asociación clientless se rechaza,
+/// tampoco hay M1/PMKID. Antes quedaba solo en el `.out` (la UI decía
+/// "pcap sin hash" sin explicar nada).
+fn aic_capture_diagnostics(log_text: &str) -> String {
+    if !log_text.contains("AIC_DEAUTH_CLIENT") { return String::new(); }
+    let mut diag = String::new();
+    if log_text.contains("candidates=") && hlog_get(log_text, "candidates=") == 0 {
+        diag += "No se detectó ningún cliente de este AP en la ventana de escaneo (candidates=0): sin cliente real no puede haber M2/M4; solo un PMKID en M1 serviría. ";
+    }
+    if log_text.contains("clientless_result") && log_text.contains("assoc=") && hlog_get(log_text, "assoc=") == 0 {
+        diag += "La asociación falsa (clientless) fue rechazada por el AP (assoc=0): sin M1/PMKID. ";
+    }
+    if log_text.contains("using forced client") {
+        diag += "Se usó el cliente forzado indicado; si no estaba asociado, no habrá M2. ";
+    }
+    diag
 }
 
 // Convierte el/los pcap a .22000 y los fusiona. NO lanza hashcat (E0-33): el
@@ -1114,8 +1148,12 @@ async fn finish(
         } else {
             String::new()
         };
+        // Diagnóstico del scan real de aic_fw: sin clientes del AP no hay M2
+        // posible, y si el AP rechaza la asociación falsa tampoco hay M1/PMKID.
+        // Antes esto quedaba solo en el .out y la UI decía "pcap sin hash".
+        let diag = aic_capture_diagnostics(&log_text);
         return AicHandshakeResult { success: false,
-            message: format!("❌ pcap sin hash crackeable. {partial}{}{alt_msg}{keep}", conv.messages.join("; "),
+            message: format!("❌ pcap sin hash crackeable. {partial}{diag}{}{alt_msg}{keep}", conv.messages.join("; "),
                 keep = restore_prev_22000(hash22000, &prev_valid)),
             pcap: pcap.to_string(), hash22000: hash22000.to_string(), cracked: String::new(),
             output: log_text, crack_delegated: false, hash_count: 0 };
@@ -1236,15 +1274,15 @@ pub async fn aic_mon_capture(
     // `result=2` lo escribe el script SOLO si no consiguió devolver el AIC al
     // driver vendor: la captura puede ser buena, pero la antena se queda en
     // WinUSB. Eso NO puede reportarse como éxito (B1 de la revisión 2026-12-07).
-    let result_code = std::fs::read_to_string(&result_file).ok()
-        .and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string()))
+    let result_code = read_result_text(&result_file)
+        .and_then(|s| s.strip_prefix("result=").map(|v| v.trim().to_string()))
         .and_then(|v| v.parse::<i32>().ok());
     let restored_vendor = result_code == Some(0)
         || (result_code != Some(2) && log_text.contains("Vendor restored:"));
     let pcap_len = std::fs::metadata(&pcap).map(|m| m.len()).unwrap_or(0);
     if pcap_len <= 24 {
-        let res = std::fs::read_to_string(&result_file).unwrap_or_default();
-        let code = std::fs::read_to_string(format!("{result_file}.code")).unwrap_or_default();
+        let res = read_result_text(&result_file).unwrap_or_default();
+        let code = read_result_text(&format!("{result_file}.code")).unwrap_or_default();
         return fail(format!(
             "❌ pcap vacío ({pcap_len} B) (result='{}' code='{}'). Log: {log}\n{log_text}",
             res.trim(), code.trim()));
@@ -1544,6 +1582,57 @@ mod tests {
         assert!(!reuse_missing);
         assert_eq!(prev_same.as_deref(), Some(good));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn result_text_strips_utf8_bom() {
+        let dir = std::env::temp_dir().join(format!("uifipill_bom_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("r.result");
+        // Bytes reales medidos (2026-12-09): BOM UTF-8 + "result=0\r\n".
+        std::fs::write(&f, [0xEF, 0xBB, 0xBF, b'r', b'e', b's', b'u', b'l', b't', b'=', b'0', b'\r', b'\n']).unwrap();
+        assert_eq!(read_result_text(f.to_str().unwrap()).as_deref(), Some("result=0"));
+        std::fs::write(&f, "  result=2 \n").unwrap();
+        assert_eq!(read_result_text(f.to_str().unwrap()).as_deref(), Some("result=2"));
+        assert_eq!(read_result_text("C:\\no\\existe\\x.result"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn aic_cache_does_not_reuse_failed_capture() {
+        let dir = std::env::temp_dir().join(format!("uifipill_aic_cache_empty_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = dir.join("capture.meta");
+        let pcap = dir.join("capture.pcap");
+        let hash = dir.join("capture.pcap.22000");
+        let target = "bssid=00:11:22:33:44:55\nfreq=5180\n";
+        std::fs::write(&meta, target).unwrap();
+        std::fs::write(&pcap, [0u8; 25]).unwrap();
+        fn as_str(p: &std::path::Path) -> &str { p.to_str().unwrap() }
+        // Captura fresca pero SIN material: NO se reutiliza (antes sí, y el
+        // cazador "intentaba" N veces reprocesando el mismo pcap fallido).
+        std::fs::write(&hash, "Escrito: x\n").unwrap();
+        let (reuse_empty, prev_empty) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
+        assert!(!reuse_empty);
+        assert!(prev_empty.is_none());
+        // Con material válido sí se reutiliza.
+        std::fs::write(&hash, "WPA*02*mic*aa*bb*ssid*nonce*frame*00\n").unwrap();
+        let (reuse_ok, prev_ok) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
+        assert!(reuse_ok);
+        assert!(prev_ok.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diagnostics_explain_missing_material() {
+        let log = "AIC_DEAUTH_CLIENT data_frames=29 ap_frames=176 candidates=0\n\
+                   AIC_DEAUTH_CLIENT clientless_result assoc=0 eapol=0 m1=0\n";
+        let d = aic_capture_diagnostics(log);
+        assert!(d.contains("candidates=0"));
+        assert!(d.contains("asociación falsa"));
+        assert!(!aic_capture_diagnostics("AIC_DEAUTH_CLIENT candidates=2\n").contains("candidates=0"));
+        assert!(aic_capture_diagnostics("AIC_DEAUTH_CLIENT using forced client aa:bb:cc:dd:ee:ff\n").contains("cliente forzado"));
+        assert!(aic_capture_diagnostics("otra cosa").is_empty());
     }
 
     #[test]

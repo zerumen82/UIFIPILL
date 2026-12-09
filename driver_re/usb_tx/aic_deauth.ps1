@@ -30,6 +30,12 @@ $ErrorActionPreference = 'Stop'
 
 function Log([string]$m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') $m" | Out-File $LogPath -Append -Encoding utf8 }
 
+# Resultado sin BOM (PowerShell 5.1 `Set-Content -Encoding utf8` mete EF BB BF;
+# el parser de la app leía result=None en TODAS las capturas, 2026-12-09).
+function Write-Ascii([string]$Path, [string]$Text) {
+    [IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.ASCIIEncoding))
+}
+
 # ---- re-elevacion UAC (padre no-admin vuelve sin stdout) ----
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -49,7 +55,7 @@ if (-not $UsbInf)     { $UsbInf = Join-Path $scriptDir 'aic_winusb_pkg\aic8800_w
 if (-not $VendorInfPath) { $VendorInfPath = Join-Path $env:windir "INF\$VendorInf" }
 
 Set-Content $LogPath "=== AIC8800D80 aic_deauth E0-32 $Bssid/$Freq client=$Client ===" -Encoding utf8
-Set-Content $ResultPath 'result=pending' -Encoding utf8
+Write-Ascii $ResultPath 'result=pending'
 
 $usbCat = [System.IO.Path]::ChangeExtension($UsbInf, '.cat')
 
@@ -139,7 +145,7 @@ try {
     $out | ForEach-Object { Log "$_" }
     ($out | Out-String) | Out-File ($ResultPath + '.out') -Encoding utf8
     # Exit code REAL del exe (sin $LASTEXITCODE que se pisa con cmdlets nativos).
-    Set-Content ($ResultPath + '.code') "$LASTEXITCODE" -Encoding utf8
+    Write-Ascii ($ResultPath + '.code') "$LASTEXITCODE"
     $resultCode = if ($LASTEXITCODE -eq 0) { 0 } else { 1 }
 
     # Si el exe no genero pcap (device ocupado por otra captura AIC en curso),
@@ -154,7 +160,7 @@ try {
             $out2 = & $Exe @args 2>&1
             $out2 | ForEach-Object { Log "$_" }
             ($out2 | Out-String) | Out-File ($ResultPath + '.retry.out') -Encoding utf8
-            Set-Content ($ResultPath + '.code') "$LASTEXITCODE" -Encoding utf8
+            Write-Ascii ($ResultPath + '.code') "$LASTEXITCODE"
             $out = @($out) + @($out2)
         }
     }
@@ -206,7 +212,7 @@ finally {
         }
         if (-not $restored) { $resultCode=2; Log "CRITICAL: vendor no restaurado: $(Get-Binding)" } else { Log "Vendor restored: $(Get-Binding)" }
     }
-    Set-Content $ResultPath "result=$resultCode" -Encoding utf8
+    Write-Ascii $ResultPath "result=$resultCode"
     Log "=== END result=$resultCode ==="
 }
 
