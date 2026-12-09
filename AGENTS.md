@@ -1,5 +1,18 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-09 (versión 1.0.89 — BOM del `.result` + caché del cazador + diagnósticos; checkpoint):**
+> verde `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
+> `cargo test --lib` **81 passed / 9 ignored**, `test:ia` 25 PASS; **134 comandos**;
+> NSIS `UIFIPILL_1.0.89_x64-setup.exe` (71.105.239 B) regenerado + reinstall `/S`
+> (ProductVersion 1.0.89 verificado); commit/push `8550b21`. Cambios (cont.63):
+> `read_result_text()` quita el BOM que hacía `result=None` en TODAS las capturas
+> (y `Write-Ascii` sin BOM en `aic_deauth.ps1`); `aic_cache_state` solo reutiliza
+> pcap con material válido (antes el cazador «intentaba» 8 veces sobre 1 captura);
+> `aic_capture_diagnostics()` expone `candidates=0`/`assoc=0` en el mensaje.
+> Cont.64: medido por qué no se detectan clientes (2928 BlockAck de un cliente real
+> `cc:b1:1a:0b:f8:b4` y **0 data unicast**: `rx_frame` no parsea A-MPDU y los
+> detectores solo miran tipo Data). Fix propuesto pendiente de aprobación.
+>
 > **NOTA 2026-12-09 (versión 1.0.88 — revocación D-19 + limpieza; checkpoint):** verde
 > `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
 > `test-ia` 25 PASS; **134 comandos**; NSIS `UIFIPILL_1.0.88_x64-setup.exe`
@@ -330,9 +343,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.88**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.89**
   (reinstalada `/S` currentUser 2026-12-09 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.88_x64-setup.exe`;
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.89_x64-setup.exe`;
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
