@@ -128,6 +128,10 @@ const SCANU_START_REQ: u16 = first_msg(TASK_SCANU);
 const VIF_STA: u8 = 0;
 const VIF_MON: u8 = 4;
 const RX_HRL: usize = 60;
+// Buffer de un URB RX. El driver vendor usa URBs agregados de hasta
+// `AICWF_USB_AGGR_MAX_PKT_SIZE` = 2048*10 = 20480 B (`aicwf_usb.h`, sin
+// CONFIG_PLATFORM_HI); con 16384 los URBs llenos se truncaban.
+const RX_URB_BUF: usize = 32768;
 
 const STA_M: [u8; 6] = [0x00, 0x1D, 0x43, 0x10, 0x0E, 0x69];
 const MON_M: [u8; 6] = [0x00, 0x1D, 0x43, 0x10, 0x0E, 0x6A];
@@ -595,46 +599,52 @@ fn pcap_pkt_header(len: usize) -> [u8; 16] {
 fn monitor_listen(h: &DeviceHandle<Context>, v: u8, freq: u16, secs: u64, pcap: &mut Option<std::fs::File>) -> usize {
     let band: u8 = if freq > 3000 { 1 } else { 0 };
     println!("monitor vif={v} freq={freq} band={band}: listening {secs}s...");
-    let mut db = vec![0u8; 16384];
+    let mut db = vec![0u8; RX_URB_BUF];
     let dl = Instant::now() + Duration::from_secs(secs);
     let (mut t, mut mg, mut da, mut ct, mut ep) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let mut bss: Vec<[u8; 6]> = Vec::new();
     let mut sh = 0usize;
+    let (mut urbs, mut max_per_urb, mut cfg, mut short, mut truncated) = (0u32, 0usize, 0u32, 0u32, 0u32);
     while Instant::now() < dl {
         let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
             Ok(n) => n,
             Err(_) => continue,
         };
-        if n < 4 || (db[2] & 0x10) == 0x10 { continue; }
-        let pl = u16::from_le_bytes([db[0], db[1]]) as usize;
-        if n < RX_HRL || pl < 24 { continue; }
-        let en = (RX_HRL + pl).min(n);
-        let f = &db[RX_HRL..en];
-        if f.len() < 24 { continue; }
-        if let Some(pf) = pcap.as_mut() {
-            use std::io::Write as _;
-            let _ = pf.write_all(&pcap_pkt_header(f.len()));
-            let _ = pf.write_all(f);
+        urbs += 1;
+        let mut per_urb = 0usize;
+        let mut it = rx_frames(&db, n);
+        for (rf, f) in it.by_ref() {
+            per_urb += 1;
+            if let Some(pf) = pcap.as_mut() {
+                use std::io::Write as _;
+                let _ = pf.write_all(&pcap_pkt_header(f.len()));
+                let _ = pf.write_all(f);
+            }
+            let fc = rf.fc;
+            let ft = (fc >> 2) & 3;
+            let st = (fc >> 4) & 0xf;
+            let ri = rf.rssi;
+            t += 1;
+            match ft { 0 => mg += 1, 1 => ct += 1, 2 => da += 1, _ => {} }
+            if ft == 2 && f.windows(2).take(44).any(|w| w == [0x88, 0x8e]) { ep += 1; }
+            let bssid = rf.a3;
+            if ft == 0 && (st == 8 || st == 5) && !bss.contains(&bssid) {
+                bss.push(bssid);
+            }
+            if sh < 12 {
+                sh += 1;
+                let ssid = if ft == 0 && (st == 8 || st == 5) { parse_beac(f).0 } else { String::new() };
+                println!("  #{t}: fc=0x{fc:04x} t={ft}/{st} len={} rssi={ri} a1={} a2={} a3={} ssid={:?}",
+                    rf.len, mac_str(&rf.a1), mac_str(&rf.a2), mac_str(&rf.a3), ssid);
+            }
         }
-        let fc = u16::from_le_bytes([f[0], f[1]]);
-        let ft = (fc >> 2) & 3;
-        let st = (fc >> 4) & 0xf;
-        let ri = { let r = db[14] as i8; if r != -128 && r != 0 { r } else { db[18] as i8 } };
-        t += 1;
-        match ft { 0 => mg += 1, 1 => ct += 1, 2 => da += 1, _ => {} }
-        if ft == 2 && f.windows(2).take(44).any(|w| w == [0x88, 0x8e]) { ep += 1; }
-        let bssid: [u8; 6] = f[16..22].try_into().unwrap_or([0; 6]);
-        if ft == 0 && (st == 8 || st == 5) && !bss.contains(&bssid) {
-            bss.push(bssid);
-        }
-        if sh < 12 {
-            sh += 1;
-            let ssid = if ft == 0 && (st == 8 || st == 5) { parse_beac(f).0 } else { String::new() };
-            println!("  #{t}: fc=0x{fc:04x} t={ft}/{st} len={pl} rssi={ri} a1={} a2={} a3={} ssid={:?}",
-                mac_str(&f[4..10]), mac_str(&f[10..16]), mac_str(&f[16..22]), ssid);
-        }
+        cfg += it.cfg;
+        short += it.short;
+        truncated += it.truncated;
+        max_per_urb = max_per_urb.max(per_urb);
     }
     println!("\nmonitor: total={t} mgmt={mg} data={da} ctrl={ct} eapol={ep}");
+    println!("AIC_RX_URBS urbs={urbs} max_per_urb={max_per_urb} cfg={cfg} short={short} truncated={truncated}");
     println!("BSSIDs seen ({}):", bss.len());
     for b in &bss { println!("  {}", mac_str(b)); }
     println!("monitor: channel {freq} MHz frames={t}");
@@ -647,31 +657,90 @@ struct RxFrame {
     a2: [u8; 6],
     a3: [u8; 6],
     len: usize,
+    rssi: i8,
 }
 
-fn rx_frame(db: &[u8], n: usize) -> Option<(RxFrame, &[u8])> {
-    if n < 4 || (db[2] & 0x10) == 0x10 {
-        return None;
+/// Recorre TODAS las tramas de un URB RX, en paridad con
+/// `aicwf_process_rxframes` (`aicwf_txrxif.c`, rama CONFIG_USB_RX_AGGR): un URB
+/// agregado lleva varias tramas USB, cada una con cabecera de 4 B
+/// (`u16 pkt_len`, `u8 type`, `u8 flags`) seguida del payload.
+/// - Data (`type & USB_TYPE_CFG == 0`): avance `pkt_len + RX_HWHRD_LEN` (sin
+///   redondeo en la rama USB agregada).
+/// - Config/CMD_RSP/PRINT (`type & 0x10`): avance `4 + roundup(pkt_len, 4)`.
+///
+/// Termina cuando `pkt_len == 0` (padding final del URB) o cuando el siguiente
+/// paquete no cabe entero en lo recibido (`truncated`). Antes se parseaba solo
+/// la primera trama de cada URB y se perdía el resto.
+struct RxFrames<'a> {
+    db: &'a [u8],
+    off: usize,
+    n: usize,
+    cfg: u32,
+    /// Tramas 802.11 de menos de 24 B (ACK/CTS): se saltan, no son datos.
+    short: u32,
+    truncated: u32,
+}
+
+impl<'a> RxFrames<'a> {
+    fn new(db: &'a [u8], n: usize) -> Self {
+        Self { db, off: 0, n, cfg: 0, short: 0, truncated: 0 }
     }
-    let pl = u16::from_le_bytes([db[0], db[1]]) as usize;
-    if n < RX_HRL || pl < 24 {
-        return None;
+}
+
+impl<'a> Iterator for RxFrames<'a> {
+    type Item = (RxFrame, &'a [u8]);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if self.off + 2 > self.n {
+                return None;
+            }
+            let pl = u16::from_le_bytes([self.db[self.off], self.db[self.off + 1]]) as usize;
+            if pl == 0 {
+                return None;
+            }
+            if (self.db[self.off + 2] & 0x10) == 0x10 {
+                let adv = 4 + ((pl + 3) & !3);
+                if self.off + adv > self.n {
+                    self.truncated += 1;
+                    return None;
+                }
+                self.cfg += 1;
+                self.off += adv;
+                continue;
+            }
+            let adv = RX_HRL + pl;
+            if self.off + adv > self.n {
+                self.truncated += 1;
+                return None;
+            }
+            let start = self.off;
+            self.off += adv;
+            if pl < 24 {
+                self.short += 1;
+                continue;
+            }
+            let f = &self.db[start + RX_HRL..start + adv];
+            let fc = u16::from_le_bytes([f[0], f[1]]);
+            let r = self.db[start + 14] as i8;
+            let rssi = if r != -128 && r != 0 { r } else { self.db[start + 18] as i8 };
+            return Some((
+                RxFrame {
+                    fc,
+                    a1: f[4..10].try_into().ok()?,
+                    a2: f[10..16].try_into().ok()?,
+                    a3: f[16..22].try_into().ok()?,
+                    len: pl,
+                    rssi,
+                },
+                f,
+            ));
+        }
     }
-    let en = (RX_HRL + pl).min(n);
-    if en < RX_HRL + 24 {
-        return None;
-    }
-    let f = &db[RX_HRL..en];
-    Some((
-        RxFrame {
-            fc: u16::from_le_bytes([f[0], f[1]]),
-            a1: f[4..10].try_into().ok()?,
-            a2: f[10..16].try_into().ok()?,
-            a3: f[16..22].try_into().ok()?,
-            len: pl,
-        },
-        f,
-    ))
+}
+
+fn rx_frames(db: &[u8], n: usize) -> RxFrames<'_> {
+    RxFrames::new(db, n)
 }
 
 fn is_group(addr: [u8; 6]) -> bool {
@@ -681,10 +750,10 @@ fn is_group(addr: [u8; 6]) -> bool {
 /// MAC del cliente de `bssid` que prueba esta trama, si la prueba.
 /// - **Data**: como siempre (a1/a2/a3 con el BSSID y el otro extremo unicast).
 /// - **Control** (HE Trigger=2, BlockAckReq=8, BlockAck=9): prueba que el otro
-///   extremo está asociado y transmitiendo. Medido 2026-12-09: en 5 GHz
-///   (11n/ac/ax) el unicast va en A-MPDU, `rx_frame` no lo decodifica y lo
-///   único que llega de un cliente activo son sus BlockAck → "candidates=0"
-///   aunque el AP tenga tráfico real.
+///   extremo está asociado y transmitiendo (un BlockAck solo existe entre dos
+///   MACs emparejadas). Medido 2026-12-09: en 5 GHz solo llegaban BlockAck del
+///   AP y ningún data unicast → "candidates=0" aunque el AP tuviera tráfico;
+///   la causa del data perdido era la agregación USB en RX (ver `RxFrames`).
 /// - **Gestión** (assoc req=0, reassoc req=2, auth=11 del STA al AP).
 fn peer_candidate(fc: u16, a1: [u8; 6], a2: [u8; 6], a3: [u8; 6], bssid: [u8; 6]) -> Option<[u8; 6]> {
     let ftype = (fc >> 2) & 3;
@@ -1224,7 +1293,7 @@ fn main() {
         ];
         println!("AIC_PROBE bssid={} ssid={:?} freq={freq} frame={}B",
             mac_str(&bssid), ssid, frame.len());
-        let mut db = vec![0u8; 16384];
+        let mut db = vec![0u8; RX_URB_BUF];
         let mut winner = None;
         for (status, label) in variants {
             let pkt = build_aic_data_packet(&frame, vif, 0xFF, status, TXU_CNTRL_MGMT);
@@ -1240,22 +1309,16 @@ fn main() {
                     Ok(n) => n,
                     Err(_) => continue,
                 };
-                if n < 4 || (db[2] & 0x10) == 0x10 { continue; }
-                let pl = u16::from_le_bytes([db[0], db[1]]) as usize;
-                if n < RX_HRL || pl < 24 { continue; }
-                let en = (RX_HRL + pl).min(n);
-                let f = &db[RX_HRL..en];
-                if f.len() < 24 { continue; }
-                let fc = u16::from_le_bytes([f[0], f[1]]);
-                let st = (fc >> 4) & 0xf;
-                let a1: [u8; 6] = f[4..10].try_into().unwrap_or([0; 6]);
-                let a2: [u8; 6] = f[10..16].try_into().unwrap_or([0; 6]);
-                total += 1;
-                if a2 == bssid {
-                    from_ap += 1;
-                    if (fc & 0x0c) == 0 && st == 5 {
-                        probe_rsp += 1;
-                        if a1 == MON_M { to_us += 1; }
+                for (rf, _f) in rx_frames(&db, n) {
+                    let fc = rf.fc;
+                    let st = (fc >> 4) & 0xf;
+                    total += 1;
+                    if rf.a2 == bssid {
+                        from_ap += 1;
+                        if (fc & 0x0c) == 0 && st == 5 {
+                            probe_rsp += 1;
+                            if rf.a1 == MON_M { to_us += 1; }
+                        }
                     }
                 }
             }
@@ -1378,7 +1441,7 @@ fn main() {
 
         // 1) descubrir clientes del AP (data frames con a1/a2 = BSSID) y volcar
         //    al pcap TODA trama del AP (a1/a2/a3) para que el .pcap no quede vacio.
-        let mut db = vec![0u8; 16384];
+        let mut db = vec![0u8; RX_URB_BUF];
         let mut cands: Vec<([u8; 6], u32)> = Vec::new();
         let (mut seen, mut ap_frames) = (0u32, 0u32);
         let mut rsn_ie: Option<Vec<u8>> = None;
@@ -1386,36 +1449,47 @@ fn main() {
                         cands: &mut Vec<([u8; 6], u32)>, seen: &mut u32, ap_frames: &mut u32,
                         rsn: &mut Option<Vec<u8>>, secs: u64| {
             let dl = Instant::now() + Duration::from_secs(secs);
+            let (mut urbs, mut max_per_urb, mut cfg, mut short, mut truncated) = (0u32, 0usize, 0u32, 0u32, 0u32);
             while Instant::now() < dl {
                 let n = match h.read_bulk(ep_in(), db, Duration::from_millis(300)) {
                     Ok(n) => n,
                     Err(_) => continue,
                 };
-                let Some((rf, f)) = rx_frame(db, n) else { continue };
-                if rf.a1 == bssid || rf.a2 == bssid || rf.a3 == bssid {
-                    *ap_frames += 1;
-                    if let Some(pf) = pcap.as_mut() {
-                        use std::io::Write;
-                        let _ = pf.write_all(&pcap_pkt_header(f.len()));
-                        let _ = pf.write_all(f);
+                urbs += 1;
+                let mut per_urb = 0usize;
+                let mut it = rx_frames(db, n);
+                for (rf, f) in it.by_ref() {
+                    per_urb += 1;
+                    if rf.a1 == bssid || rf.a2 == bssid || rf.a3 == bssid {
+                        *ap_frames += 1;
+                        if let Some(pf) = pcap.as_mut() {
+                            use std::io::Write;
+                            let _ = pf.write_all(&pcap_pkt_header(f.len()));
+                            let _ = pf.write_all(f);
+                        }
+                        if rsn.is_none() && (rf.fc & 0x0c) == 0 && rf.a3 == bssid {
+                            let st = (rf.fc >> 4) & 0xf;
+                            if st == 8 || st == 5 {
+                                if let Some(ie) = parse_rsn_ie(f) { *rsn = Some(ie); }
+                            }
+                        }
                     }
-                    if rsn.is_none() && (rf.fc & 0x0c) == 0 && rf.a3 == bssid {
-                        let st = (rf.fc >> 4) & 0xf;
-                        if st == 8 || st == 5 {
-                            if let Some(ie) = parse_rsn_ie(f) { *rsn = Some(ie); }
+                    if (rf.fc & 0x0c) == 0x08 { *seen += 1; }
+                    let other = peer_candidate(rf.fc, rf.a1, rf.a2, rf.a3, bssid);
+                    if let Some(m) = other {
+                        if let Some(e) = cands.iter_mut().find(|(c, _)| *c == m) {
+                            e.1 += 1;
+                        } else {
+                            cands.push((m, 1));
                         }
                     }
                 }
-                if (rf.fc & 0x0c) == 0x08 { *seen += 1; }
-                let other = peer_candidate(rf.fc, rf.a1, rf.a2, rf.a3, bssid);
-                if let Some(m) = other {
-                    if let Some(e) = cands.iter_mut().find(|(c, _)| *c == m) {
-                        e.1 += 1;
-                    } else {
-                        cands.push((m, 1));
-                    }
-                }
+                cfg += it.cfg;
+                short += it.short;
+                truncated += it.truncated;
+                max_per_urb = max_per_urb.max(per_urb);
             }
+            println!("AIC_RX_URBS urbs={urbs} max_per_urb={max_per_urb} cfg={cfg} short={short} truncated={truncated}");
         };
         scan_for(&h, &mut db, &mut pcap, &mut cands, &mut seen, &mut ap_frames, &mut rsn_ie, scan_secs);
         println!("AIC_DEAUTH_CLIENT data_frames={seen} ap_frames={ap_frames} candidates={}", cands.len());
@@ -1480,7 +1554,7 @@ fn main() {
                     Ok(n) => n,
                     Err(_) => continue,
                 };
-                let Some((rf, f)) = rx_frame(&db, n) else { continue };
+                for (rf, f) in rx_frames(&db, n) {
                 let involves = rf.a1 == bssid || rf.a2 == bssid || rf.a1 == sta || rf.a2 == sta;
                 if !involves { continue; }
                 if let Some(pf) = pcap.as_mut() {
@@ -1511,6 +1585,7 @@ fn main() {
                         println!("  [rx] EAPOL type={etype} keyinfo=0x{ki:04x} m1={is_m1}");
                         if is_m1 { m1 += 1; }
                     }
+                }
                 }
             }
             println!("AIC_DEAUTH_CLIENT clientless_result assoc={assoc_ok} eapol={eapol} m1={m1}");
@@ -1576,7 +1651,7 @@ fn main() {
                     Ok(n) => n,
                     Err(_) => continue,
                 };
-                let Some((rf, f)) = rx_frame(db, n) else { continue };
+                for (rf, f) in rx_frames(db, n) {
                 let involves = rf.a1 == client || rf.a2 == client;
                 let involves_ap = rf.a1 == bssid || rf.a2 == bssid || rf.a3 == bssid;
                 if !involves && !involves_ap { continue; }
@@ -1619,6 +1694,7 @@ fn main() {
                         println!("  [rx] EAPOL-Key keyinfo=0x{ki:04x} a1={} a2={} m1={is_m1} m2={is_m2} m3={is_m3}",
                             mac_str(&rf.a1), mac_str(&rf.a2));
                     }
+                }
                 }
             }
         };
@@ -1745,14 +1821,14 @@ fn main() {
             println!("monitor channel {freq} MHz: configuration failed");
             return;
         }
-        let mut db = vec![0u8; 16384];
+        let mut db = vec![0u8; RX_URB_BUF];
         let dl = Instant::now() + Duration::from_secs(secs);
         while Instant::now() < dl {
             let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
                 Ok(n) => n,
                 Err(_) => continue,
             };
-            let Some((rf, f)) = rx_frame(&db, n) else { continue };
+            for (rf, f) in rx_frames(&db, n) {
             if rf.a2 != bssid {
                 continue;
             }
@@ -1802,6 +1878,7 @@ fn main() {
                     return;
                 }
                 i = end;
+            }
             }
         }
         println!("AIC_RSN no RSN IE from {}", mac_str(&bssid));
@@ -1873,7 +1950,7 @@ fn main() {
                 Ok(None) => println!("[tx] {label}: sin CFM"),
                 Err(e) => { println!("[tx] {label}: ERR {e}"); continue; }
             }
-            let mut db = vec![0u8; 16384];
+            let mut db = vec![0u8; RX_URB_BUF];
             let (mut rsp_to_sa, mut rsp_total) = (0u32, 0u32);
             let dl = Instant::now() + Duration::from_secs(3);
             while Instant::now() < dl {
@@ -1881,13 +1958,14 @@ fn main() {
                     Ok(n) => n,
                     Err(_) => continue,
                 };
-                let Some((rf, _)) = rx_frame(&db, n) else { continue };
+                for (rf, _) in rx_frames(&db, n) {
                 let st = (rf.fc >> 4) & 0xf;
                 if (rf.fc & 0x0c) != 0 || st != 5 || rf.a2 != bssid {
                     continue;
                 }
                 rsp_total += 1;
                 if rf.a1 == sa { rsp_to_sa += 1; }
+                }
             }
             println!("AIC_SPOOF_RESULT {label}: probe_resp={rsp_total} to_that_sa={rsp_to_sa}");
             if label.starts_with("spoof") {
@@ -1928,7 +2006,7 @@ fn main() {
             Ok(None) => println!("[tx] vif-MAC SA: sin CFM"),
             Err(e) => println!("[tx] vif-MAC SA: ERR {e}"),
         }
-        let mut db = vec![0u8; 16384];
+        let mut db = vec![0u8; RX_URB_BUF];
         let (mut rsp_to_sa, mut rsp_total) = (0u32, 0u32);
         let dl = Instant::now() + Duration::from_secs(3);
         while Instant::now() < dl {
@@ -1936,13 +2014,14 @@ fn main() {
                 Ok(n) => n,
                 Err(_) => continue,
             };
-            let Some((rf, _)) = rx_frame(&db, n) else { continue };
+            for (rf, _) in rx_frames(&db, n) {
             let st = (rf.fc >> 4) & 0xf;
             if (rf.fc & 0x0c) != 0 || st != 5 || rf.a2 != bssid {
                 continue;
             }
             rsp_total += 1;
             if rf.a1 == fake { rsp_to_sa += 1; }
+            }
         }
         println!("AIC_SPOOFMAC_RESULT probe_resp={rsp_total} to_vif_mac={rsp_to_sa}");
         if rsp_to_sa > 0 {
@@ -1982,7 +2061,7 @@ fn main() {
             Ok(None) => println!("[tx] auth: sin CFM"),
             Err(e) => println!("[tx] auth: ERR {e}"),
         }
-        let mut db = vec![0u8; 16384];
+        let mut db = vec![0u8; RX_URB_BUF];
         let (mut auth_rsp, mut to_sa, mut shown) = (0u32, 0u32, 0u32);
         let dl = Instant::now() + Duration::from_secs(4);
         while Instant::now() < dl {
@@ -1990,7 +2069,7 @@ fn main() {
                 Ok(n) => n,
                 Err(_) => continue,
             };
-            let Some((rf, _)) = rx_frame(&db, n) else { continue };
+            for (rf, _) in rx_frames(&db, n) {
             let st = (rf.fc >> 4) & 0xf;
             if (rf.fc & 0x0c) != 0 || st != 11 || rf.a2 != bssid {
                 continue;
@@ -2001,6 +2080,7 @@ fn main() {
                 shown += 1;
                 println!("  [rx] auth rsp a1={} a2={} len={}",
                     mac_str(&rf.a1), mac_str(&rf.a2), rf.len);
+            }
             }
         }
         println!("AIC_AUTHSPOOF_RESULT auth_rsp={auth_rsp} to_sa={to_sa}");
@@ -2054,7 +2134,7 @@ fn main() {
             }
         }
         println!("AIC_KICK sent={sent} frames en {count} rondas");
-        let mut db = vec![0u8; 16384];
+        let mut db = vec![0u8; RX_URB_BUF];
         let (mut frames, mut data, mut assoc, mut auth, mut probes) = (0u32, 0u32, 0u32, 0u32, 0u32);
         let mut last_seen: Option<Instant> = None;
         let mut max_gap = 0u64;
@@ -2064,7 +2144,7 @@ fn main() {
                 Ok(n) => n,
                 Err(_) => continue,
             };
-            let Some((rf, _)) = rx_frame(&db, n) else { continue };
+            for (rf, _) in rx_frames(&db, n) {
             if !(rf.a1 == client || rf.a2 == client) {
                 continue;
             }
@@ -2088,6 +2168,7 @@ fn main() {
             }
             if ft == 0 && st == 4 && rf.a2 == client {
                 probes += 1;
+            }
             }
         }
         println!("AIC_KICK_RESULT client={} frames={frames} data={data} assoc={assoc} auth={auth} probes={probes} max_gap_ms={max_gap}",
@@ -2128,7 +2209,7 @@ fn main() {
         let f_ap2cli = build_aic_mgmt_frame(0x00C0, client, bssid, bssid, &reason.to_le_bytes());
         let f_cli2ap = build_aic_mgmt_frame(0x00C0, bssid, client, bssid, &reason.to_le_bytes());
         let f_bcast  = build_aic_mgmt_frame(0x00C0, [0xff; 6], bssid, bssid, &reason.to_le_bytes());
-        let mut db = vec![0u8; 16384];
+        let mut db = vec![0u8; RX_URB_BUF];
         let (mut sent, mut data, mut assoc, mut auth, mut probes) = (0u32, 0u32, 0u32, 0u32, 0u32);
         let mut last_seen: Option<Instant> = None;
         let mut max_gap = 0u64;
@@ -2141,7 +2222,7 @@ fn main() {
                     Ok(n) => n,
                     Err(_) => continue,
                 };
-                let Some((rf, _)) = rx_frame(db, n) else { continue };
+                for (rf, _) in rx_frames(db, n) {
                 if !(rf.a1 == client || rf.a2 == client) { continue; }
                 let now = Instant::now();
                 if let Some(prev) = *last_seen {
@@ -2161,6 +2242,7 @@ fn main() {
                     println!("  [rx] {} auth (st=11) -> {}", mac_str(&client), mac_str(&rf.a1));
                 }
                 if ft == 0 && st == 4 && rf.a2 == client { *probes += 1; }
+                }
             }
         };
         let flood_end = Instant::now() + Duration::from_secs(flood_secs);
@@ -2362,6 +2444,7 @@ mod tests {
         TXU_CNTRL_MGMT, TXU_CNTRL_MGMT_ROBUST, AIC_HWQ_VO, AIC_TXSTATUS_FIXED_RATE,
         AIC_TXSTATUS_NEED_CFM, AIC_RATE_6M_20MHZ, parse_aic_tx_cfm, MON_M,
         rsn_caps, rsn_akms, eapol_key_kind, target_m1_m2_observed, peer_candidate,
+        rx_frames, RX_HRL,
     };
 
     #[test]
@@ -2383,9 +2466,9 @@ mod tests {
     }
 
     // Medido 2026-12-09 (vodafoneDEB0_5G CH48): el AP tenía un cliente activo y
-    // aun así `candidates=0`, porque solo se contaban tramas Data y en 5 GHz el
-    // unicast viaja en A-MPDU (no decodificado): de ese cliente solo llegaban
-    // sus 2928 BlockAck.
+    // aun así `candidates=0`, porque solo se contaban tramas Data: de ese
+    // cliente solo llegaban sus 2928 BlockAck (el data unicast se perdía por no
+    // recorrer los URBs agregados, corregido en `RxFrames`).
     #[test]
     fn control_and_mgmt_frames_prove_client() {
         let ap: [u8; 6] = [0xac, 0x3b, 0x77, 0x87, 0xde, 0xb7];
@@ -2407,6 +2490,93 @@ mod tests {
         assert_eq!(peer_candidate(0x0208, bc, ap, sta, ap), None);
         // Data ToDS del STA al AP (a1=AP, a2=STA): sí.
         assert_eq!(peer_candidate(0x0108, ap, sta, bc, ap), Some(sta));
+    }
+
+    // ── RX agregado a nivel USB (`aicwf_process_rxframes`) ──────────────────
+    fn frame_with(fc: u16, a1: [u8; 6], a2: [u8; 6], extra: usize) -> Vec<u8> {
+        let mut f = vec![0u8; 24 + extra];
+        f[0..2].copy_from_slice(&fc.to_le_bytes());
+        f[4..10].copy_from_slice(&a1);
+        f[10..16].copy_from_slice(&a2);
+        f
+    }
+
+    /// Paquete de datos dentro de un URB: cabecera USB 4 B + hw_rxhdr hasta
+    /// `RX_HRL` + trama 802.11.
+    fn rx_data_pkt(urb: &mut Vec<u8>, frame: &[u8]) {
+        urb.extend_from_slice(&(frame.len() as u16).to_le_bytes());
+        urb.push(0x01); // USB_TYPE_DATA
+        urb.push(0);
+        urb.extend_from_slice(&[0u8; RX_HRL - 4]);
+        urb.extend_from_slice(frame);
+    }
+
+    /// Paquete de configuración dentro de un URB: cabecera USB 4 B + payload
+    /// alineado a 4 B (el driver avanza `4 + roundup(len, 4)`).
+    fn rx_cfg_pkt(urb: &mut Vec<u8>, payload: &[u8]) {
+        let mut padded = payload.to_vec();
+        while padded.len() % 4 != 0 { padded.push(0); }
+        urb.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+        urb.push(0x11); // USB_TYPE_CFG_CMD_RSP
+        urb.push(0);
+        urb.extend_from_slice(&padded);
+    }
+
+    #[test]
+    fn rx_walks_every_packet_of_an_aggregated_urb() {
+        let ap: [u8; 6] = [0xac, 0x3b, 0x77, 0x87, 0xde, 0xb7];
+        let sta: [u8; 6] = [0xcc, 0xb1, 0x1a, 0x0b, 0xf8, 0xb4];
+        let f1 = frame_with(0x0108, ap, sta, 40); // data ToDS del STA al AP
+        let f2 = frame_with(0x0094, ap, sta, 4); // BlockAck
+        let f3 = frame_with(0x0080, [0xff; 6], ap, 80); // beacon
+        let mut urb = Vec::new();
+        rx_data_pkt(&mut urb, &f1);
+        rx_data_pkt(&mut urb, &f2);
+        rx_data_pkt(&mut urb, &f3);
+        let got: Vec<_> = rx_frames(&urb, urb.len()).collect();
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[0].0.a2, sta);
+        assert_eq!(got[1].0.fc, 0x0094);
+        assert_eq!(got[2].1, &f3[..]);
+    }
+
+    #[test]
+    fn rx_skips_config_packets_and_counts_them() {
+        let ap: [u8; 6] = [0xac, 0x3b, 0x77, 0x87, 0xde, 0xb7];
+        let sta: [u8; 6] = [0xcc, 0xb1, 0x1a, 0x0b, 0xf8, 0xb4];
+        let mut urb = Vec::new();
+        rx_cfg_pkt(&mut urb, &[0x11; 17]);
+        rx_data_pkt(&mut urb, &frame_with(0x0080, [0xff; 6], ap, 10));
+        rx_cfg_pkt(&mut urb, &[0x22; 8]);
+        rx_data_pkt(&mut urb, &frame_with(0x0108, ap, sta, 10));
+        let mut it = rx_frames(&urb, urb.len());
+        let mut data = 0;
+        while it.next().is_some() { data += 1; }
+        assert_eq!(data, 2);
+        assert_eq!(it.cfg, 2);
+        assert_eq!(it.truncated, 0);
+    }
+
+    #[test]
+    fn rx_stops_at_truncated_tail_instead_of_garbage() {
+        let mut urb = Vec::new();
+        rx_data_pkt(&mut urb, &frame_with(0x0080, [0xff; 6], [0xac; 6], 10));
+        // Cola: la cabecera dice 400 B pero solo quedan 3.
+        urb.extend_from_slice(&400u16.to_le_bytes());
+        urb.push(0x01);
+        urb.push(0);
+        let mut it = rx_frames(&urb, urb.len());
+        assert!(it.next().is_some());
+        assert!(it.next().is_none());
+        assert_eq!(it.truncated, 1);
+    }
+
+    #[test]
+    fn rx_stops_on_zero_padding() {
+        let mut urb = Vec::new();
+        rx_data_pkt(&mut urb, &frame_with(0x0080, [0xff; 6], [0xac; 6], 10));
+        urb.extend_from_slice(&[0u8; 64]); // padding final del URB
+        assert_eq!(rx_frames(&urb, urb.len()).count(), 1);
     }
 
     #[test]

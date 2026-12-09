@@ -1,5 +1,18 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-09 (versión 1.0.91 — RX por URB completo + D-22 cerrada; checkpoint):**
+> verde `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
+> `cargo test --lib` **82 passed / 9 ignored**, `cargo test --bin aic_fw` **23 passed**;
+> **134 comandos**; NSIS `UIFIPILL_1.0.91_x64-setup.exe` (71.080.047 B) + reinstall `/S`
+> (ProductVersion 1.0.91 verificada; `aic_fw.exe` instalado idéntico al del repo).
+> `aic_fw::RxFrames` recorre TODAS las tramas de cada URB RX como el vendor
+> (`pkt_len + RX_HRL` para data, `4 + roundup` para config), `RX_URB_BUF=32768` y
+> diagnóstico `AIC_RX_URBS urbs/max_per_urb/cfg/short/truncated`. Medido al aire
+> (`monmulti 2437,5240 15`, UAC): `max_per_urb=1 cfg=0 truncated=0` en ambos canales;
+> en CH48 sí llegan data uplink de clientes reales → el pcap solo-AP anterior era
+> **cliente no audible**, no un descarte de parseo. D-22 cerrada; el M2 sigue
+> dependiendo de oír al cliente (RF, D-17/D-21).
+>
 > **NOTA 2026-12-09 (versión 1.0.90 — detección de clientes por control/gestión; checkpoint):**
 > verde `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
 > `cargo test --lib` **82 passed / 9 ignored**, `cargo test --bin aic_fw` **19 passed**,
@@ -354,9 +367,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.90**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.91**
   (reinstalada `/S` currentUser 2026-12-09 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.90_x64-setup.exe`;
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.91_x64-setup.exe`;
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
