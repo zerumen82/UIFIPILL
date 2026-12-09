@@ -1,5 +1,14 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-09 (versión 1.0.88 — revocación D-19 + limpieza; checkpoint):** verde
+> `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
+> `test-ia` 25 PASS; **134 comandos**; NSIS `UIFIPILL_1.0.88_x64-setup.exe`
+> (71.105.239 B) regenerado + reinstall `/S` (ProductVersion 1.0.88 verificado);
+> commit/push. Cambios: avisos de propiedad eliminados (cont.60) + mensajes y
+> comentarios obsoletos alineados (cont.61/62). Ver `memory.md` cont.60–62.
+
+> **NOTA 2026-12-08 (sin bump — avisos de propiedad ELIMINADOS):** por orden expresa del usuario (orquestador supremo, informado del incidente D-19 cont.51), `ensureAttackTargetAuthorized` ya no muestra diálogo/`window.confirm` ni checkbox `aic-confirm` antes de atacar: auto-registra/loguea el objetivo y solo bloquea sin BSSID. D-19 REVOCADA en `spec/03` (ver `memory.md` cont.60). Se MANTIENE que seleccionar una red no inicia TX (hace falta pulsar Atacar).
+
 > **NOTA 2026-12-08 (versión 1.0.87 — D-19 + WPS por AIC raw + columna WPS; checkpoint):** verde
 > `npm run lint`, `npx vite build`, `cargo build --release`, `cargo test`, `cargo test --bin aic_fw`, `test-ia`; **134 comandos**; NSIS rebuild + reinstall; commit/push. Ver `memory.md` cont.52–58.
 
@@ -321,9 +330,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.87**
-  (reinstalada `/S` currentUser 2026-12-08 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.87_x64-setup.exe`;
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.88**
+  (reinstalada `/S` currentUser 2026-12-09 desde
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.88_x64-setup.exe`;
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

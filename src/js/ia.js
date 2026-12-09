@@ -237,7 +237,7 @@ window.iaValidateTool = function (name, args) {
 window.iaExecuteTool = async function (name, args) {
   const v = window.iaValidateTool(name, args);
   if (!v.ok) throw new Error(v.error);
-  // D-19 (defensa en profundidad): Modo IA NO puede evitar confirmación por
+  // D-19 (defensa en profundidad): Modo IA NO puede evitar el registro de
   // objetivo. No se confía en el texto del modelo ni en su objetivo inventado.
   const raw = args || {};
   const TX_WITH_TARGET = { aic_handshake: true, aic_deauth: true, deauth_burst: true };
@@ -256,9 +256,9 @@ window.iaExecuteTool = async function (name, args) {
     if (!ssid && window._profile && String(window._profile.bssid || '').toUpperCase() === bssid) ssid = window._profile.ssid || '';
     const channel = parseInt(raw.channel || raw.ch || raw.chNumber, 10) || 0;
     const freq = parseInt(raw.freq || raw.freqMhz || raw.frequency, 10) || (window.channelToFreqMhz && channel ? window.channelToFreqMhz(channel) : 0);
-    if (typeof window.ensureAttackTargetAuthorized !== 'function') throw new Error('confirmación por objetivo no disponible');
+    if (typeof window.ensureAttackTargetAuthorized !== 'function') throw new Error('registro de objetivo no disponible');
     const authorized = await window.ensureAttackTargetAuthorized({ bssid, ssid, channel, freq, source: 'ia.' + name });
-    if (!authorized) throw new Error('bloqueado: falta confirmación explícita por objetivo + autorización');
+    if (!authorized) throw new Error('bloqueado: objetivo sin BSSID válido');
   }
   return await window.__invoke(v.cmd, v.invokeArgs);
 };
