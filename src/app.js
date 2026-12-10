@@ -467,8 +467,13 @@ async function profileTarget(bssid) {
   try {
     const p = await window.__invoke('profile_target', { bssid });
     window._profile = p;
+    // Reset global histórico + contador por clave BSSID.
     window._profileRetryCount = 0;
     window._profileRetryFor = null;
+    if (!window._profileRetryForKeys) window._profileRetryForKeys = Object.create(null);
+    if (!window._profileRetryCountsByKey) window._profileRetryCountsByKey = Object.create(null);
+    window._profileRetryForKeys[String(bssid).toUpperCase()] = 0;
+    window._profileRetryCountsByKey[String(bssid).toUpperCase()] = 0;
     renderProfile(p);
   } catch (e) {
     // «No visible» también ocurre recién restaurada la antena (el driver
@@ -476,23 +481,31 @@ async function profileTarget(bssid) {
     // backoff en ambos casos en vez de declarar el BSSID invisible (cont. 75).
     const retryable = window._aicBusy || /no visible/i.test(String(e));
     const retryKey = String(bssid).toUpperCase();
-    if (window._profileRetryFor !== retryKey) { window._profileRetryFor = retryKey; window._profileRetryCount = 0; }
-    window._profileRetryCount = (window._profileRetryCount || 0) + 1;
-    if (retryable && !window._profileRetry && window._profileRetryCount <= 10) {
-      window._profileRetry = true;
+    if (!window._profileRetryForKeys) window._profileRetryForKeys = Object.create(null);
+    // Reintentos por clave BSSID (máx. 10 por objetivo).
+    if (!window._profileRetryCountsByKey) window._profileRetryCountsByKey = Object.create(null);
+    const keyCount = (window._profileRetryCountsByKey[retryKey] || 0) + 1;
+    window._profileRetryCountsByKey[retryKey] = keyCount;
+    const keyRetryActive = !!window._profileRetryForKeys[retryKey];
+    if (retryable && !keyRetryActive && keyCount <= 10) {
+      window._profileRetryForKeys[retryKey] = 1;
+      window._profileRetry = true; // compat histórico
+      window._profileRetryFor = retryKey; // compat histórico
       log('[perfil] antena aún no visible para netsh (captura pasiva o re-enumerando tras restaurar); reintentando el perfil en unos segundos…', 'info');
       let tries = 0;
       const retry = () => {
         tries++;
         if (window._aicBusy && tries < 40) { setTimeout(retry, 3000); return; }
-        if (window._profileRetryFor === retryKey) window._profileRetry = false;
+        window._profileRetryForKeys[retryKey] = 0;
+        // `_profileRetry` es global histórico: liberarlo si nadie más lo usa.
+        if (window._profileRetryFor === retryKey) { window._profileRetry = false; window._profileRetryFor = null; }
         const cur = String(valOrEmpty(($('attack-bssid') || {}).value)).toUpperCase();
         if (cur === retryKey) window.profileTarget(bssid);
       };
       setTimeout(retry, 3000);
       return;
     }
-    if (retryable && window._profileRetry && window._profileRetryFor === retryKey) return; // ya hay un reintento en curso para este objetivo
+    if (retryable && keyRetryActive) return; // ya hay un reintento en curso para este objetivo
     log(`Perfilador: ${e}`, 'warn');
     if (box) box.style.display = 'none';
     clearRecommendations();

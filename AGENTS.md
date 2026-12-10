@@ -1,5 +1,12 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.103 — auditoría profunda adicional + perfilador por clave BSSID; checkpoint):**
+> verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`, `cargo test --lib` **84 passed**;
+> NSIS `UIFIPILL_1.0.103_x64-setup.exe` (68.929.585 B) + reinstall `/S` (ProductVersion 1.0.103
+> verificada; `aic_fw.exe` idéntico). Auditoría escéptica cont. 87 sin hallazgos restantes
+> salvo arreglo menor: `profileTarget` reintentos por BSSID canonical `_profileRetryForKeys`
+> + `_profileRetryCountsByKey`, sin flag global bloqueante. Verificación cont. 86 alt-band.
+>
 > **NOTA 2026-12-10 (versión 1.0.102 — muestreo AIC honesto por frecuencia + 4 s/canal en automático; checkpoint):**
 > verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`, `cargo test --lib` **84 passed**;
 > NSIS `UIFIPILL_1.0.102_x64-setup.exe` (68.996.593 B) + reinstall `/S` (ProductVersion 1.0.102
@@ -466,9 +473,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.102**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.103**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.102_x64-setup.exe` (68.996.593 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.103_x64-setup.exe` (68.929.585 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
