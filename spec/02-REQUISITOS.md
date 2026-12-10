@@ -384,5 +384,7 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   (incluido el de arranque) se miden clientes y, en orden, WPS pasivo por AIC
   si esa es la radio; el checkbox «medir clientes» lo desactiva todo. El
   cazador AIC usa captura fresca siempre (`forceFresh`) y loguea latido,
-  resumen por intento y pausa (cont. 69).
+  resumen por intento y pausa (cont. 69). **Ajuste cont. 70**: WPS se parsea
+  del mismo pcap de la sesión de clientes (sin segunda sesión WinUSB) y
+  Atacar precancela la auto-medición en vez de rechazarse.
 

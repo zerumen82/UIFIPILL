@@ -1,5 +1,14 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.94 — auto-medición preemptible, sesión única Clientes+WPS; checkpoint):**
+> verde `npm run lint` (95/87/29/134), `npx vite build`, `cargo build --release` 0 warnings,
+> `cargo test --lib` **85 passed / 9 ignored**, `test:ia` 25 PASS; **134 comandos**;
+> NSIS `UIFIPILL_1.0.94_x64-setup.exe` (71.082.830 B) + reinstall `/S` (ProductVersion
+> 1.0.94 verificada; `aic_fw.exe` instalado idéntico al del repo). WPS se parsea del mismo
+> pcap de la sesión de clientes (sin segunda sesión WinUSB) y Atacar precancela la
+> auto-medición en vez de rechazarse; el perfilador reintenta al liberarse la antena.
+> Detalle en `memory.md` cont. 70.
+>
 > **NOTA 2026-12-10 (versión 1.0.93 — cazador AIC con logs + Clientes/WPS automáticos; checkpoint):**
 > verde `npm run lint` (95/87/29/134), `npx vite build`, `cargo build --release` 0 warnings,
 > `cargo test --lib` **85 passed / 9 ignored**, `test:ia` 25 PASS; **134 comandos**;
@@ -395,9 +404,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.93**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.94**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.93_x64-setup.exe` (71.098.008 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.94_x64-setup.exe` (71.082.830 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

@@ -463,6 +463,22 @@ async function profileTarget(bssid) {
     window._profile = p;
     renderProfile(p);
   } catch (e) {
+    // Con la antena en WinUSB (captura pasiva AIC en curso) netsh no ve la
+    // red y el backend responde «no visible en el último scan»: no es un
+    // error del objetivo. Se reintenta al liberarse la antena (cont. 70).
+    if (window._aicBusy && !window._profileRetry) {
+      window._profileRetry = true;
+      log('[perfil] antena ocupada por la captura pasiva (netsh no ve la red ahora); reintentando el perfil al liberarse…', 'info');
+      let tries = 0;
+      const retry = () => {
+        if (window._aicBusy && tries < 40) { tries++; setTimeout(retry, 3000); return; }
+        window._profileRetry = false;
+        const cur = String(valOrEmpty(($('attack-bssid') || {}).value)).toUpperCase();
+        if (cur === String(bssid).toUpperCase()) window.profileTarget(bssid);
+      };
+      setTimeout(retry, 3000);
+      return;
+    }
     log(`Perfilador: ${e}`, 'warn');
     if (box) box.style.display = 'none';
     clearRecommendations();
@@ -1189,6 +1205,11 @@ window.runAicHandshake = async function (opts) {
     // libere el device (el ataque manual y el cazador AIC compiten por la
     // unica radio). Con el cazador pausado por el ataque, esto resuelve la
     // contencion sin "ya hay una captura" en bucle.
+    // Si quien ocupa es la medición automática (clientes/WPS), precancelarla.
+    if (window._autoMeasuring) {
+      log('[aic] medición automática en curso: se cancela para capturar ya…', 'warn');
+      try { window.stopClientsScan(); } catch (e) { /* sin log duplicado */ }
+    }
     log('[aic] otra captura AIC en curso; se espera a que termine (máx 120 s)…', 'warn');
     const waitUntil = Date.now() + 120000;
     while (window._aicBusy && Date.now() < waitUntil) await new Promise((r) => setTimeout(r, 500));
@@ -1972,7 +1993,6 @@ window.doScan = async function (opts = {}) {
       setTimeout(() => {
         Promise.resolve()
           .then(() => window.scanAllClientCounts(false))
-          .then(() => window.autoWpsAfterScan())
           .catch((e) => { try { log('[scan-auto] ' + e, 'warn'); } catch (_) {} });
       }, 250);
     }
@@ -2132,6 +2152,7 @@ window.scanAllClientCounts = async function (manual) {
   window._clientsScanBusy = true;
   window._clientsCancel = false;
   window._aicBusy = true; // una captura a la vez (monitor o rebind AIC)
+  window._autoMeasuring = true; // Atacar la puede precancelar (cont. 70)
   const btn = $('scanClientsBtn');
   const stopBtn = $('scanClientsStopBtn');
   const status = $('clients-scan-status');
@@ -2163,6 +2184,16 @@ window.scanAllClientCounts = async function (manual) {
       window._clientSkips[k] = s.reason || 'sin medir';
     });
     measured.forEach(k => { delete window._clientSkips[k]; });
+    // WPS en la MISMA captura pasiva (ruta AIC: IE WPS de los beacons ya
+    // capturados; sin segunda sesión WinUSB — cont. 70).
+    const wpsList = (r && Array.isArray(r.wps)) ? r.wps : [];
+    if (wpsList.length) {
+      mergeWpsEntries(wpsList);
+      const wok = wpsList.filter(e => e.wps_version && !e.wps_locked).length;
+      log('[wps] ' + wpsList.length + ' router(s) con WPS en la misma captura pasiva (' + wok + ' abierta(s)).', 'ok');
+    } else if (r && r.route === 'aic') {
+      log('[wps] sin IE WPS en la captura pasiva (no medido ≠ sin WPS).', 'info');
+    }
     // Las redes sin entrada quedan «–» (con el motivo en el tooltip).
     renderRowsKeepSelection(lastNets);
     refreshSabClients();
@@ -2178,6 +2209,7 @@ window.scanAllClientCounts = async function (manual) {
     window._clientsScanBusy = false;
     window._clientsCancel = false;
     window._aicBusy = false;
+    window._autoMeasuring = false;
     if (stopBtn) stopBtn.style.display = 'none';
     if (status) status.textContent = '';
     if (btn) { btn.disabled = false; btn.innerHTML = '&#x1F465; Contar clientes'; }
@@ -2185,47 +2217,6 @@ window.scanAllClientCounts = async function (manual) {
 };
 
 window.scanClientsNow = function () { return window.scanAllClientCounts(true); };
-
-// Medición WPS automática tras escanear (decisión usuario 2026-12-10): pasiva
-// por AIC8800D80 (IE WPS en beacons, sin TX) cuando la radio es la AIC; con
-// otra radio se deja el botón WPS (Wash necesita monitor). Rellena la columna
-// WPS vía mergeWpsEntries. Gate: el mismo checkbox «medir clientes».
-window.autoWpsAfterScan = async function () {
-  if (!window._autoClientsEnabled()) return false;
-  if (window._aicBusy || _attackBusy || window._aicHuntActive || window._hunterActive) {
-    log('[wps] medición automática omitida: hay una captura/ataque en curso (el botón WPS sigue disponible).', 'warn');
-    return false;
-  }
-  let rep = null;
-  try { rep = await window.__invoke('detect_adapters'); } catch (e) { rep = null; }
-  const roles = window.uifipillPickRoles(((rep && rep.adapters) || []));
-  if (!window.uifipillIsAic(roles.any)) {
-    log('[wps] auto: no hay AIC8800D80; la columna WPS se rellena con el botón WPS (Wash en monitor).', 'info');
-    return false;
-  }
-  const freqs = [...new Set((lastNets || [])
-    .map(n => window.channelToFreqMhz ? window.channelToFreqMhz(parseInt(n.channel, 10) || 0) : 0)
-    .filter(f => typeof f === 'number' && f > 0))].join(',');
-  if (!freqs) { log('[wps] auto: sin canales del escaneo; se omite.', 'warn'); return false; }
-  window._aicBusy = true;
-  try {
-    log('[wps] midiendo WPS por AIC pasivo (IE WPS en beacons, sin TX)…', 'info');
-    const entries = await window.__invoke('aic_wps_scan', { freqs });
-    const list = Array.isArray(entries) ? entries : [];
-    mergeWpsEntries(list);
-    renderRowsKeepSelection(lastNets);
-    const unlocked = list.filter(e => e.wps_version && !e.wps_locked).length;
-    log('[wps] auto: ' + list.length + ' router(s) con WPS' +
-        (list.length ? ' (' + unlocked + ' abierta(s))' : ' — sin IE WPS en la ventana (no medido ≠ sin WPS)') + '.',
-        list.length ? 'ok' : 'warn');
-    return list.length > 0;
-  } catch (e) {
-    log('[wps] auto error: ' + e, 'error');
-    return false;
-  } finally {
-    window._aicBusy = false;
-  }
-};
 
 // Detiene el recuento al terminar el canal actual (no deja la radio en monitor).
 window.stopClientsScan = function () {
@@ -4431,7 +4422,28 @@ window.simpleAttack = async function () {
   // No lanzar pipeline manual mientras hay una captura AIC en curso: un solo
   // rebind WinUSB + `aic_lock`; si se pulsa Detener, el `aic_fw` ya lanzado no
   // se cancela desde JS sin protocolo backend y `_aicBusy` no se limpia a mano.
-  if (window._aicBusy) {
+  // EXCEPCIÓN (auto-medición de clientes/WPS tras escanear): Atacar la
+  // precancela y espera a que la sesión pasiva termine sola (la captura AIC
+  // en curso no se puede matar desde JS; al terminar restaura el vendor y
+  // aquí seguimos). Antes esto rechazaba el ataque al instante (cont. 70).
+  if (window._aicBusy && window._autoMeasuring) {
+    log('[auto] medición automática de clientes/WPS en curso: se cancela para atacar ya (la sesión pasiva en curso no se puede cortar; se espera a que termine y restaure la antena)…', 'warn');
+    try { window.stopClientsScan(); } catch (e) { /* ya hay log en stopClientsScan */ }
+    const waitStart = Date.now();
+    let lastBeat = 0;
+    while (window._aicBusy && Date.now() - waitStart < 120000) {
+      if (Date.now() - lastBeat >= 10000) {
+        lastBeat = Date.now();
+        log('[auto] esperando a que termine la medición cancelada… ' + Math.round((Date.now() - waitStart) / 1000) + ' s', 'info');
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (window._aicBusy) {
+      log('La medición automática no se liberó en 120 s; pulsa Detener y reintenta el ataque.', 'error');
+      return;
+    }
+    log('[auto] antena liberada; sigue el ataque.', 'ok');
+  } else if (window._aicBusy) {
     log('Hay una captura AIC en curso. Espera a que restaure la antena o pulsa Detener; no se lanza otra en paralelo.', 'warn');
     return;
   }
