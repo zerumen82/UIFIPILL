@@ -1105,6 +1105,14 @@ fn aic_capture_diagnostics(log_text: &str) -> String {
     if log_text.contains("using forced client") {
         diag += "Se usó el cliente forzado indicado; si no estaba asociado, no habrá M2. ";
     }
+    // Deauth sin efecto (medido 2026-12-10, cliente 50:31:23:27:f8:dd): se
+    // enviaron deauths/flood pero el cliente nunca se re-asoció ni soltó M2.
+    if log_text.contains("AIC_DEAUTH_CLIENT_RESULT")
+        && hlog_get(log_text, "sent=") > 0
+        && hlog_get(log_text, "reassoc=") == 0
+        && hlog_get(log_text, "m2_client=") == 0 {
+        diag += "Deauth enviado sin efecto observado (reassoc=0): el cliente no se desconectó (posible PMF del cliente, protección 802.11w, fuera de alcance RF o SA sustituida por el firmware); sin reconexión no hay M2 nuevo. ";
+    }
     diag
 }
 
@@ -1702,6 +1710,10 @@ mod tests {
         assert!(d.contains("asociación falsa"));
         assert!(!aic_capture_diagnostics("AIC_DEAUTH_CLIENT candidates=2\n").contains("candidates=0"));
         assert!(aic_capture_diagnostics("AIC_DEAUTH_CLIENT using forced client aa:bb:cc:dd:ee:ff\n").contains("cliente forzado"));
+        // Deauth enviado sin efecto (log real 2026-12-10, cont. 78).
+        let dead = "AIC_DEAUTH_CLIENT_RESULT client=50:31:23:27:f8:dd mode=fixed tx=0 sent=16 cycles=3 frames_after=157 data_after=133 reassoc=0 probes=1 eapol=4 m1=0 m2=3 m3=1 m1_client=0 m2_client=0 pair_client=0 flood=135\n";
+        let d2 = aic_capture_diagnostics(dead);
+        assert!(d2.contains("sin efecto observado"), "diag={d2}");
         assert!(aic_capture_diagnostics("otra cosa").is_empty());
     }
 

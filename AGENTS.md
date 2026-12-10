@@ -1,5 +1,13 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.99 — auto-medición que se pospone + cazador/Detener coherentes; checkpoint):**
+> verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`, `cargo build --release` 0 warnings,
+> `cargo test --lib` **83 passed / 8 ignored**; NSIS `UIFIPILL_1.0.99_x64-setup.exe` (69.052.687 B)
+> + reinstall `/S` (ProductVersion 1.0.99 verificada; `aic_fw.exe` idéntico). La medición de
+> clientes se pospone hasta antena libre (no se pierde al atacar), re-seleccionar la misma red
+> ya no apaga el cazador AIC, Atacar espera a cualquier captura en curso, y el deauth sin efecto
+> se diagnostica en el mensaje. Detalle cont. 76-78.
+>
 > **NOTA 2026-12-10 (versión 1.0.98 — auto-medición con margen + Detener/cazador coherentes; checkpoint):**
 > verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`; NSIS
 > `UIFIPILL_1.0.98_x64-setup.exe` (69.042.790 B) + reinstall `/S` (ProductVersion 1.0.98
@@ -438,9 +446,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.98**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.99**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.98_x64-setup.exe` (69.042.790 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.99_x64-setup.exe` (69.052.687 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

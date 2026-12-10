@@ -282,7 +282,12 @@ window.selectNetwork = function (bssid, ssid, signal, channel, security) {
   // startHunter aquí; el ataque arranca al pulsar Atacar en `simpleAttack`,
   // `startHunter`, `aicHandshake`, `huntAllNetworks`, etc.
   const prev = window._hunterTarget;
-  const changed = !prev || String(prev.bssid || '').toUpperCase() !== String(bssid).toUpperCase();
+  // «Cambio» también contra el cazador AIC: re-seleccionar la MISMA red no
+  // debe apagar su flag ni pedirle parada (bug medido 2026-12-10 16:21: el
+  // flag caía a false y Atacar rebotaba pese al guard de espera del cazador).
+  const aicPrev = window._aicHuntTarget;
+  const sameB = (x) => !!x && String(x.bssid || '').toUpperCase() === String(bssid).toUpperCase();
+  const changed = !sameB(prev) && !sameB(aicPrev);
   // E0-29 bis (usuario): cazador DIRIGIDO — sigue solo a la última red
   // válida. Al cambiar de objetivo se cortan barrido/auto-crack anteriores.
   // Captura reutilizable: si ya teníamos .22000 del objetivo ANTERIOR, no
@@ -484,6 +489,7 @@ async function profileTarget(bssid) {
       setTimeout(retry, 3000);
       return;
     }
+    if (retryable && window._profileRetry) return; // ya hay un reintento en curso para este objetivo
     log(`Perfilador: ${e}`, 'warn');
     if (box) box.style.display = 'none';
     clearRecommendations();
@@ -2211,30 +2217,41 @@ window.scanAllClientCounts = async function (manual) {
 
 window.scanClientsNow = function () { return window.scanAllClientCounts(true); };
 
-// Programa la medición automática pasiva tras un escaneo (cont. 74): espera
-// 20 s para no pisar el primer ataque del usuario; Atacar la cancela antes
-// de que empiece (simpleAttack limpia el timer) y la precancela si ya va.
-// En modo automático se mide a 2 s/canal (la manual, a 4 s/canal).
-window.scheduleAutoMeasure = function () {
+// Programa la medición automática pasiva tras un escaneo (cont. 74/76):
+// arranca a los ~20 s si la antena está libre; si hay un ataque/captura en
+// curso se POSPONE 10 s (no se pierde) hasta que quede libre — Atacar nunca
+// espera a una medición que aún no ha empezado. En modo automático se mide
+// a 2 s/canal (la manual, a 4 s/canal).
+window.scheduleAutoMeasure = function (delayMs) {
   if (!window._autoClientsEnabled()) {
     log('[clientes] recuento automático desactivado (checkbox «medir clientes»): las columnas Clientes/WPS quedan «–» hasta pulsar «Contar clientes» / «WPS».', 'info');
     return;
   }
   if (window._autoMeasureTimer) clearTimeout(window._autoMeasureTimer);
+  const delay = (typeof delayMs === 'number' && delayMs >= 0) ? delayMs : 20000;
+  if (delay >= 20000) {
+    log('[clientes] medición automática programada en ~20 s tras el escaneo (se pospone sola si estás atacando).', 'info');
+  }
   window._autoMeasureTimer = setTimeout(async () => {
     window._autoMeasureTimer = null;
-    if (window._autoMeasureSkip) {
-      window._autoMeasureSkip = false;
-      log('[auto] medición automática omitida: hay un ataque en curso.', 'info');
+    if (!window._autoClientsEnabled()) return;
+    if (window._aicBusy || _attackBusy || window._hunterActive) {
+      // OJO: _aicHuntActive NO pospone: el cazador en bucle lo mantiene activo
+      // también entre intentos (pausas de 5-30 s con la radio libre), y con
+      // la condición anterior la medición nunca llegaba a correr (cont. 78).
+      // Si el cazador despierta durante la medición, su runAicHandshake ya
+      // espera a _aicBusy (P1) hasta que la sesión pasiva termine.
+      if (!window._autoMeasureDeferredLogged) {
+        window._autoMeasureDeferredLogged = true;
+        log('[auto] medición automática pospuesta hasta que la antena esté libre (ataque/captura en curso)…', 'info');
+      }
+      window.scheduleAutoMeasure(10000);
       return;
     }
-    if (window._aicBusy || _attackBusy || window._aicHuntActive || window._hunterActive) {
-      log('[auto] medición automática omitida: captura/ataque en curso (botón «Contar clientes» disponible).', 'warn');
-      return;
-    }
+    window._autoMeasureDeferredLogged = false;
     log('[clientes] medición automática pasiva en segundo plano (~1 min, 2 s/canal; Atacar la precancela)…', 'info');
     try { await window.scanAllClientCounts(false); } catch (e) { log('[scan-auto] ' + e, 'warn'); }
-  }, 20000);
+  }, delay);
 };
 
 // Detiene el recuento al terminar el canal actual (no deja la radio en monitor).
@@ -4012,14 +4029,8 @@ window.simpleAttack = async function () {
   // B3: un ataque manual rearma el crack delegado aunque antes se pulsara
   // «Detener» (ese flag frena al cazador, no al botón Atacar).
   window._aicCancelRequested = false;
-  // Atacar gana a la medición automática pendiente: si el timer de 20 s aún
-  // no ha disparado, se cancela y la medición ni siquiera empieza (cont. 74).
-  if (window._autoMeasureTimer) {
-    clearTimeout(window._autoMeasureTimer);
-    window._autoMeasureTimer = null;
-    window._autoMeasureSkip = true;
-    log('[auto] medición automática pendiente cancelada por el ataque.', 'info');
-  }
+  // La medición automática pendiente no se cancela aquí: su timer se
+  // pospone solo mientras haya un ataque en curso (cont. 76).
   // NOTA: aquí había `if (!activeNet && ...)` con `activeNet` SIN DECLARAR en
   // todo el repo → ReferenceError en la 1ª línea → el clic no hacía nada y el
   // error ni caía en el try/catch. La validación real (objetivo O material
@@ -4069,29 +4080,27 @@ window.simpleAttack = async function () {
       return;
     }
     log('[auto] antena liberada; sigue el ataque.', 'ok');
-  } else if (window._aicBusy && window._aicHuntActive) {
-    // Cazador AIC en plena captura: Atacar lo pausa (el intento en curso no
-    // se puede matar desde JS; al terminar no habrá más intentos) y espera
-    // a que la antena se libere, en vez de rebotar con «captura en curso».
-    log('[auto] cazador AIC en curso: se pausa para atacar (el intento en curso terminará solo; sin más intentos hasta que acabe este ataque)…', 'warn');
+  } else if (window._aicBusy) {
+    // Cualquier otra captura AIC en curso (cazador u otro panel): se pausa el
+    // cazador si lo hay y se espera a que la captura en vuelo termine sola
+    // (no se puede matar desde JS; al acabar restaura el vendor), en vez de
+    // rebotar al instante. Antes: return inmediato (cont. 75/77).
+    log('[auto] captura AIC en curso: se espera a que termine para atacar (máx 150 s)…', 'warn');
     try { pauseHunterForAttack(); } catch (e) { /* el guard de abajo sigue mandando */ }
     const waitStart = Date.now();
     let lastBeat = 0;
     while (window._aicBusy && Date.now() - waitStart < 150000) {
       if (Date.now() - lastBeat >= 10000) {
         lastBeat = Date.now();
-        log('[auto] esperando a que termine el intento del cazador… ' + Math.round((Date.now() - waitStart) / 1000) + ' s', 'info');
+        log('[auto] esperando a que termine la captura AIC… ' + Math.round((Date.now() - waitStart) / 1000) + ' s', 'info');
       }
       await new Promise((r) => setTimeout(r, 500));
     }
     if (window._aicBusy) {
-      log('El intento del cazador no terminó en 150 s; pulsa Detener y reintenta el ataque.', 'error');
+      log('La captura AIC en curso no terminó en 150 s; pulsa Detener y reintenta el ataque.', 'error');
       return;
     }
-    log('[auto] cazador pausado y antena liberada; sigue el ataque.', 'ok');
-  } else if (window._aicBusy) {
-    log('Hay una captura AIC en curso. Espera a que restaure la antena o pulsa Detener; no se lanza otra en paralelo.', 'warn');
-    return;
+    log('[auto] antena liberada; sigue el ataque.', 'ok');
   }
 
   pauseHunterForAttack();
