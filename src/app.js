@@ -502,11 +502,18 @@ async function profileTarget(bssid) {
     const keyCount = retryable ? ((window._profileRetryCountsByKey[retryKey] || 0) + 1) : 0;
     window._profileRetryCountsByKey[retryKey] = keyCount;
     const keyRetryActive = !!window._profileRetryForKeys[retryKey];
-    if (retryable && !keyRetryActive && keyCount <= 10) {
+    // 1.0.105: tras una sesión AIC la re-enumeración de netsh puede tardar
+    // >30 s (medido 2026-12-10: restaurado 22:36:53, aún ciego a las
+    // 22:37:25 con 10 reintentos agotados). Mientras el fin de captura AIC
+    // sea reciente (<120 s), presupuesto amplio (40 rondas ≈120 s); si no, 10.
+    const recentAicEnd = window._aicLastCaptureEnd && (Date.now() - window._aicLastCaptureEnd < 120000);
+    const maxRounds = recentAicEnd ? 40 : 10;
+    if (retryable && !keyRetryActive && keyCount <= maxRounds) {
       window._profileRetryForKeys[retryKey] = 1;
       window._profileRetry = true; // compat histórico
       window._profileRetryFor = retryKey; // compat histórico
-      log('[perfil] antena aún no visible para netsh (captura pasiva o re-enumerando tras restaurar); reintentando el perfil en unos segundos…', 'info');
+      // 1.0.105: un solo aviso por cadena (antes 10 líneas idénticas).
+      if (keyCount === 1) log('[perfil] antena aún no visible para netsh (captura pasiva o re-enumerando tras restaurar); reintentando el perfil en unos segundos…', 'info');
       let tries = 0;
       const retry = () => {
         tries++;
@@ -1264,7 +1271,16 @@ window.runAicHandshake = async function (opts) {
       // La captura ya terminó: liberar el candado AIC para que otra captura no
       // espere 120 s mientras corre el plan (CPU/GPU, no radio).
       window._aicBusy = false;
-      try { await window.autoCrackHandshake(r.hash22000, ssid, bssid); } catch (e) { log('[aic] plan de crack: ' + e, 'warn'); }
+      try {
+        const pc = await window.autoCrackHandshake(r.hash22000, ssid, bssid);
+        // 1.0.105: propagar el éxito del auto-crack. El backend devuelve
+        // `cracked=""` (no crackea), así que sin esto simpleAttack creía que
+        // faltaba crackear y relanzaba el plan (doble plan medido 23:17).
+        if (pc && pc.success && !r.cracked) {
+          r.cracked = r.hash22000 + '.cracked';
+          log('[aic] crack automático confirmó la clave; marcado cracked (simpleAttack no relanza el plan).', 'ok');
+        }
+      } catch (e) { log('[aic] plan de crack: ' + e, 'warn'); }
     }
     return r || fail('sin respuesta del backend');
   } catch (e) {
@@ -1447,17 +1463,26 @@ async function autoCrackHandshake(hashFile, ssid, bssid) {
     return null;
   }
   if (key) window._autoCrackTried.add(key);
+  // 1.0.105: si esto corre DENTRO de simpleAttack, la orquestación sigue viva
+  // tras el crack (etapa 5 + finally): no soltar su lock ni reanudar cazador aquí.
+  const orchestrating = !!window._simpleOrchestrating;
   log('[auto-crack] plan acotado sobre ' + hashFile, 'info');
   currentAttackId = 'crack_plan';
-  setAttackRunning(true, 'Auto-crack (plan acotado)…');
-  armAttackWatchdog();
+  if (!orchestrating) {
+    setAttackRunning(true, 'Auto-crack (plan acotado)…');
+    armAttackWatchdog();
+  }
   try {
+    // Registrar la espera ANTES de invocar (1.0.105): un plan sobre material
+    // ya crackeado completa en milisegundos y emitía `attack-completed`
+    // antes de que existiera el waiter → espera colgada sin timeout.
+    const doneP = waitForAttack('crack_plan', 5 * 60 * 1000);
     const r = await window.__invoke('crack_plan_run_bg', {
       hashFile, ssid: ssid || '', bssid: bssid || '', externalGenerator: null,
     });
     // Techo de 5 min por handshake: una pasada masiva no puede quedarse
     // horas en un solo AP. Si se agota, se cancela el plan de verdad.
-    const done = await waitForAttack('crack_plan', 5 * 60 * 1000);
+    const done = await doneP;
     if (done && done.timeout) {
       try { await window.__invoke('crack_plan_cancel'); } catch (e) {}
       log('[auto-crack] plan cortado tras 5 min (límite de la pasada automática).', 'warn');
@@ -1479,12 +1504,17 @@ async function autoCrackHandshake(hashFile, ssid, bssid) {
     return p;
   } catch (e) { log('[auto-crack] ' + e, 'error'); return null; }
   finally {
-    if (currentAttackId === 'crack_plan') currentAttackId = null;
-    setAttackRunning(false);
-    // M-12: reanudar la caza dirigida tras analizar el material. Si el usuario
-    // pulsó Detener durante el crack, stopHunter ya dejó _hunterPaused=false
-    // y aquí NO se reanuda nada.
-    resumeHunterIfPaused();
+    // 1.0.105: con orquestación viva manda su finally (etapa 5/lock/cazador);
+    // soltar aquí el lock dejaba la UI desbloqueada y sin watchdog a media
+    // ejecución (medido 2026-12-10 23:17).
+    if (!orchestrating) {
+      if (currentAttackId === 'crack_plan') currentAttackId = null;
+      setAttackRunning(false);
+      // M-12: reanudar la caza dirigida tras analizar el material. Si el usuario
+      // pulsó Detener durante el crack, stopHunter ya dejó _hunterPaused=false
+      // y aquí NO se reanuda nada.
+      resumeHunterIfPaused();
+    }
   }
 }
 
@@ -1827,7 +1857,7 @@ window.maybeAutoHunter = function () {
   // Atacar (el objetivo se registra sin avisos de propiedad).
   try { localStorage.removeItem(HUNTER_KEY); } catch {}
   if (window._hunterActive) stopHunter('arranque sin reanudación automática');
-  log('[cazador] auto-reanudación DESACTIVADA. Elige un objetivo y pulsa Atacar.', 'info');
+  log('[cazador] sin reanudación al abrir (M-09): la caza anterior no se reanuda sola. Elige un objetivo y pulsa Atacar; con auto-caza activada seguirá en bucle tras el ataque.', 'info');
 };
 // Al cerrar la app tampoco debe quedar un objetivo pendiente para el próximo
 // arranque (ni caza en segundo plano esperando un reinicio).
@@ -4108,12 +4138,14 @@ window.startAicHunter = function (bssid, ssid, channel) {
   window._hunterPausedAic = false;
   window._aicHuntTarget = { bssid, ssid, channel };
   log('[cazador-aic] MODO AUTOMÁTICO AIC8800D80: ' + (ssid || '') + ' ' + bssid + ' CH' + channel +
-      ' · ' + band + ' (' + freq + ' MHz). Bucle re-deauth + captura hasta M1+M2/PMKID o «Detener».', 'warn');
+      ' · ' + band + ' (' + freq + ' MHz). Bucle re-deauth + captura hasta M1+M2/PMKID, «Detener» o 3 intentos seguidos sin efecto.', 'warn');
   (async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    // Sin tope por defecto (decisión usuario 2026-12-10): si «automático» está
-    // marcado, el cazador NO finaliza hasta pulsar Detener (o lograr material).
-    // Solo un _aicHuntMaxAttempts explícito >0 pone límite.
+    // Sin tope de intentos por defecto (decisión usuario 2026-12-10): si
+    // «automático» está marcado, el cazador NO finaliza hasta pulsar Detener
+    // (o lograr material, o 3 intentos seguidos con deauth sin efecto —
+    // tope 1.0.105 aprobado por el usuario tras verlo en bucle inútil).
+    // Solo un _aicHuntMaxAttempts explícito >0 pone otro límite.
     // `_aicHuntPauseMs` configura la pausa entre intentos.
     const maxAttempts = (typeof window._aicHuntMaxAttempts === 'number' && window._aicHuntMaxAttempts > 0) ? window._aicHuntMaxAttempts : Infinity;
     let pauseMs = (typeof window._aicHuntPauseMs === 'number' && window._aicHuntPauseMs >= 0) ? window._aicHuntPauseMs : 5000;
@@ -4122,6 +4154,7 @@ window.startAicHunter = function (bssid, ssid, channel) {
     // decía «sin material crackeable» aunque se hubiera capturado EAPOL
     // (medido 2026-12-07: vodafone/TP-Link capturaron y el mensaje mentía).
     let materialAttempts = 0;
+    let noEffectStreak = 0; // 1.0.105: intentos seguidos "deauth sin efecto"
     let waitLogged = false;
     try {
       while (!window._aicHuntStopRequested && window._autoHunt) {
@@ -4172,6 +4205,21 @@ window.startAicHunter = function (bssid, ssid, channel) {
         if (r && ((r.hash_count || 0) > 0 || r.crack_delegated)) materialAttempts++;
         if (window._aicHuntStopRequested || !window._autoHunt) break;
         if (r && r.success) { log('[cazador-aic] ✅ material crackeable obtenido; se para.', 'ok'); break; }
+        // 1.0.105 tope aprobado: 3 intentos seguidos con el diagnóstico
+        // "deauth sin efecto observado" (reassoc=0) paran el bucle en vez de
+        // martillar el mismo deauth inútil hasta Detener (medido: Livebox #1-#7).
+        if (!r || !r.success) {
+          if (/sin efecto observado/i.test(String(r.message || ''))) {
+            noEffectStreak++;
+            log('[cazador-aic] intento sin efecto observado (deauth sin reassoc): ' + noEffectStreak + '/3 seguidos.', 'warn');
+            if (noEffectStreak >= 3) {
+              log('[cazador-aic] 3 intentos seguidos con deauth sin efecto (reassoc=0): bucle parado. Revisa PMF del AP/cliente, canal/banda o cliente presente, o pulsa Atacar para reintentar manualmente.', 'warn');
+              break;
+            }
+          } else {
+            noEffectStreak = 0;
+          }
+        }
         // pausa interrumpible entre intentos, con backoff suave (no martillar rebinds)
         pauseMs = Math.min(30000, pauseMs + 1000);
         if (!window._aicHuntStopRequested && window._autoHunt && attempt < maxAttempts) {
@@ -4598,25 +4646,43 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
       setStage('Probando contraseñas (plan dirigido)…', 65);
       log('[crack] Plan dirigido: keygen (si aplica) → diccionarios (objetivo + rockyou) → híbridos → máscaras (incl. patrón del SSID) → PCFG (visible pero fuera del plan automático: ~15 h orientativo, depende de la GPU) → candidatas detectadas → externo opcional. Se detiene en .cracked real y no repite etapas ya agotadas para este AP.', 'info');
       currentAttackId = 'crack_plan';
+      if (!attackIsBusy()) setAttackRunning(true, 'Probando contraseñas (plan dirigido)…');
       try {
         await window.confirmStep('IA: lanzar crack plan en ' + hashFile + ' para ' + (ssid || bssid || 'objetivo') + ' (acción destructiva) — ¿ejecutar?');
-const r = await window.__invoke('crack_plan_run_bg', { hashFile, ssid: ssid || '', bssid: bssid || '', externalGenerator });
-        log(`[crack] Plan en ejecución (${r.stages} etapas).`, 'info');
-        const done = await waitForAttack('crack_plan');
-        if (done && done.p) {
-          cracked = !!done.p.success;
-          const summary = done.p.stdout || '';
-          if (summary) log(`[crack] resultado:\n${summary}`, cracked ? 'ok' : 'warn');
-          if (cracked) {
-            const m = summary.match(/CRACKED:\s*(.+)/);
-            if (m) log(`✅ CONTRASEÑA ENCONTRADA: ${m[1].trim()}`, 'ok');
-          } else if (!window._simpleStop) {
-            log('Sin coincidencia con las etapas disponibles. Puedes añadir rockyou.txt/reglas, un .txt de candidatas (p.ej. PassGAN/PassGPT) en tools/ o hashcat v8+ (PCFG).', 'warn');
-          }
-        } else if (window._simpleStop) {
-          log('[crack] Plan detenido.', 'warn');
+        // 1.0.105 guarda anti-duplicado: si el auto-crack AIC ya dejó un
+        // `.cracked` matching, el preview lo dice y no se relanza el plan
+        // (doble plan + espera colgada medidos 2026-12-10 23:17).
+        let alreadyCracked = false;
+        try {
+          const prev = await window.__invoke('crack_plan_preview', { hashFile, ssid: ssid || '', bssid: bssid || '', externalGenerator });
+          alreadyCracked = !!(prev && prev.cracked_already);
+        } catch (e) { /* sin preview: se intenta el plan igual */ }
+        if (alreadyCracked) {
+          cracked = true;
+          log('[crack] omitido: ya existe .cracked matching para este .22000 (preview).', 'ok');
         } else {
-          log('[crack] Plan terminó sin resultado claro.', 'warn');
+          // Registrar la espera ANTES de invocar (1.0.105): un plan
+          // ya-crackeado emite attack-completed en ms y el waiter tardío
+          // lo perdía para siempre (waitForAttack sin timeout aquí).
+          const doneP = waitForAttack('crack_plan');
+          const r = await window.__invoke('crack_plan_run_bg', { hashFile, ssid: ssid || '', bssid: bssid || '', externalGenerator });
+          log(`[crack] Plan en ejecución (${r.stages} etapas).`, 'info');
+          const done = await doneP;
+          if (done && done.p) {
+            cracked = !!done.p.success;
+            const summary = done.p.stdout || '';
+            if (summary) log(`[crack] resultado:\n${summary}`, cracked ? 'ok' : 'warn');
+            if (cracked) {
+              const m = summary.match(/CRACKED:\s*(.+)/);
+              if (m) log(`✅ CONTRASEÑA ENCONTRADA: ${m[1].trim()}`, 'ok');
+            } else if (!window._simpleStop) {
+              log('Sin coincidencia con las etapas disponibles. Puedes añadir rockyou.txt/reglas, un .txt de candidatas (p.ej. PassGAN/PassGPT) en tools/ o hashcat v8+ (PCFG).', 'warn');
+            }
+          } else if (window._simpleStop) {
+            log('[crack] Plan detenido.', 'warn');
+          } else {
+            log('[crack] Plan terminó sin resultado claro.', 'warn');
+          }
         }
       } catch (e) { log('[crack] ' + e, 'error'); }
       if (currentAttackId === 'crack_plan') currentAttackId = null;

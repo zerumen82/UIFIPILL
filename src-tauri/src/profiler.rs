@@ -182,7 +182,7 @@ pub(crate) fn find_target(
 pub async fn profile_target(app: AppHandle, bssid: String) -> Result<TargetProfile, String> {
     let raw = netsh_dump(&app).await?;
     let (ssid, auth, cipher, channel, signal) = find_target(&raw, &bssid)
-        .ok_or_else(|| format!("BSSID {} no visible en el último scan. Reescanea.", bssid))?;
+        .ok_or_else(|| format!("BSSID {} no visible en netsh en vivo ahora (antena en WinUSB o re-enumerando tras restaurar); se conserva el último scan. Reescanea solo si persiste.", bssid))?;
 
     let (verdict, title, detail, badges) = verdict_for(&auth, &cipher);
     Ok(TargetProfile {

@@ -6583,3 +6583,23 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 **Release 1.0.104:** version actualizada en `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `README.md`, checkpoint `AGENTS.md`. NSIS `UIFIPILL_1.0.104_x64-setup.exe`, **69.039.047 B**. Instalado `/S`, `ProductVersion=1.0.104`, `aic_fw.exe` SHA256 repo = instalado `84AE7DEDDAB97E3F359CF719EB8EE5C4FCEDDF4DE71EBAB4854CD9AB085B6020`. Commit/push verificar.
 
 **Pendientes honestos:** no re-test hardware AIC/Npcap, UAC, vendor restore, radio RF, cliente asociado, M1+M2, PMKID, deauth, PMF/SAE, canal correcto, renderizado browser real contra `renderRows` real, hardware para F1/F3 TX, `.cracked` generado por hashcat en escenario F11/F18 si no está reproducido por test unitario. Restantes no-F1-F18 no se afirman cerrados sin reproducir. Condición app instalada se verifica `ProductVersion`, no hardware.
+
+## 2026-12-10 (cont. 89) - Revisión del log 22:35-23:21; release 1.0.105
+
+**Método:** revisión a fondo del log pegado por el usuario cruzado con `aic_handshake.log`, pcaps (`aic_mon.pcap` 3928 tramas, `aic_handshake.pcap` 879 tramas, 1 AP, EAPOL en ambos sentidos), `.22000`/`.cracked` y `netsh` actual. Solo lectura; sin TX. Aprobado por el usuario: completo con tope del cazador.
+
+**Confirmado que funcionó:** medición AIC de arranque (29 redes, 17 medidas, 6 con clientes) y `La Fory 3H` E2E (candidates=4, mfpr=false, sent=8, reassoc=1, pair_client=1, .22000 con 1 PMKID + 1 challenge, clave en diccionario). MIWIFI/Livebox honestos: capturas reales, 0 PMKID/handshakes, reassoc=0.
+
+**Bug ALTA corregido (cuelgue tras crackear, 23:17):** `runAicHandshake` hacía el auto-crack pero descartaba el resultado; `simpleAttack` relanzaba el plan y registraba `waitForAttack` DESPUÉS de invocar → un plan ya-crackeado emite `attack-completed` antes del waiter y la espera quedaba colgada sin timeout; el `finally` del auto-crack además soltaba el lock/watchdog en plena orquestación. Detener no desbloqueaba (plan ya terminado, waiter perdido). Fix: espera registrada antes de invocar en auto-crack y etapa 5; `runAicHandshake` propaga el éxito (`r.cracked`) para no duplicar; guarda previa con `crack_plan_preview.cracked_already`; el auto-crack no suelta lock ni reanuda cazador si `_simpleOrchestrating`. Repro JS temporal: contra 1.0.104 la carrera cuelga (TIMEOUT), con el fix resuelve; harness cont.88 sigue verde.
+
+**Perfilador:** `profile_target` hace netsh en vivo (mensaje viejo decía «último scan»): texto honesto nuevo en backend; frontend avisa una sola vez por cadena y el presupuesto sube a 40 rondas mientras `_aicLastCaptureEnd < 120 s` (medido: ciego >32 s tras restaurar).
+
+**Diagnóstico deauth:** `aic_capture_diagnostics` ahora aflora `cliente=`, `candidates=`, `flood=` y confirma PMF obligatorio (`MFPR=1`) cuando el RSN del log lo dice, en vez de solo hipótesis. Test Rust nuevo `diagnostics_surface_mfpr_client_candidates_flood`.
+
+**Cazador:** tope aprobado de 3 intentos seguidos con diagnóstico «sin efecto» (`reassoc=0`): se para con log y no martilla el mismo deauth (medido Livebox #1-#7). Mensaje de arranque aclarado (sin reanudación al abrir ≠ auto-caza off).
+
+**Verificación:** `npm run lint` OK (87 invokes / 86 onclicks / 127 handlers); `npx vite build` OK; `cargo test` completo OK; `cargo test --lib` **90 passed / 8 ignored**; `cargo test --bin aic_fw` **26 passed**; `cargo build --release` **0 warnings**; `cargo clippy --release --lib` **0 warnings**; repro JS cont.89 (5/5) + cont.88 (9/9).
+
+**Release 1.0.105:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.105_x64-setup.exe`, **68.993.372 B**. Instalado `/S`, `ProductVersion=1.0.105`, `aic_fw.exe` SHA256 repo = instalado `84AE7DEDDAB97E3F359CF719EB8EE5C4FCEDDF4DE71EBAB4854CD9AB085B6020`.
+
+**Pendientes honestos:** sin re-test hardware/UAC/RF en esta versión; causa exacta de `reassoc=0` en MIWIFI/Livebox no confirmada desde disco (logs de esos intentos sobrescritos por La Fory); reescanear antes de atacar para traer `.a4` (alt-band) sigue siendo condición de la sesión, no bug confirmado. La clave en texto plano en el log queda como está (no compartir logs).

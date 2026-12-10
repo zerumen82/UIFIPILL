@@ -1081,6 +1081,19 @@ fn hlog_get(log: &str, key: &str) -> u32 {
     v
 }
 
+/// Valor textual de una clave `clave=valor` en el log (p. ej. `client=<MAC>`
+/// de `AIC_DEAUTH_CLIENT_RESULT`). Gana la última aparición (la línea RESULT).
+fn hlog_str(log: &str, key: &str) -> Option<String> {
+    let mut v = None;
+    for tok in log.split(|c: char| c.is_whitespace()) {
+        if let Some(rest) = tok.strip_prefix(key) {
+            let rest = rest.strip_prefix('=').unwrap_or(rest);
+            if !rest.is_empty() { v = Some(rest.to_string()); }
+        }
+    }
+    v
+}
+
 /// Cuenta líneas con material crackeable real (WPA*01 PMKID / WPA*02 EAPOL).
 fn count_wpa_lines(text: &str) -> usize {
     text.lines().filter(|l| {
@@ -1132,6 +1145,19 @@ fn aic_capture_diagnostics(log_text: &str) -> String {
         && hlog_get(log_text, "reassoc=") == 0
         && hlog_get(log_text, "m2_client=") == 0 {
         diag += "Deauth enviado sin efecto observado (reassoc=0): el cliente no se desconectó (posible PMF del cliente, protección 802.11w, fuera de alcance RF o SA sustituida por el firmware); sin reconexión no hay M2 nuevo. ";
+        // 1.0.105: aflorar la evidencia del log (cliente/candidates/flood)
+        // en vez de solo hipótesis genéricas (medido 2026-12-10 23:xx: MIWIFI
+        // y Livebox repetían este mensaje sin decir contra quién ni si hubo flood).
+        let client = hlog_str(log_text, "client=").unwrap_or_else(|| "?".to_string());
+        let candidates = if log_text.contains("candidates=") {
+            hlog_get(log_text, "candidates=").to_string()
+        } else { "?".to_string() };
+        diag += &format!("Detalle del intento: cliente={client} candidates={candidates} flood={}. ", hlog_get(log_text, "flood="));
+    }
+    // 1.0.105: PMF obligatorio confirmado sale del RSN del propio AP
+    // (`mfpr=true` en la línea rsn_caps / aviso MFPR=1 de aic_fw), no es hipótesis.
+    if log_text.contains("mfpr=true") || log_text.contains("MFPR=1") {
+        diag += "PMF obligatorio confirmado en el RSN (MFPR=1): el deauth sin protección se ignora; el 4-way no se puede forzar por deauth. ";
     }
     diag
 }
@@ -1805,7 +1831,30 @@ mod tests {
         let dead = "AIC_DEAUTH_CLIENT_RESULT client=50:31:23:27:f8:dd mode=fixed tx=0 sent=16 cycles=3 frames_after=157 data_after=133 reassoc=0 probes=1 eapol=4 m1=0 m2=3 m3=1 m1_client=0 m2_client=0 pair_client=0 flood=135\n";
         let d2 = aic_capture_diagnostics(dead);
         assert!(d2.contains("sin efecto observado"), "diag={d2}");
+        assert!(d2.contains("cliente=50:31:23:27:f8:dd"), "diag={d2}");
+        assert!(d2.contains("flood=135"), "diag={d2}");
         assert!(aic_capture_diagnostics("otra cosa").is_empty());
+    }
+
+    #[test]
+    fn diagnostics_surface_mfpr_client_candidates_flood() {
+        // 1.0.105: con este log el mensaje debe decir PMF confirmado y el
+        // detalle del intento, no solo hipótesis genéricas.
+        let log = "AIC_DEAUTH_CLIENT data_frames=200 ap_frames=300 candidates=6\n\
+                   AIC_DEAUTH_CLIENT rsn_caps=0x004c mfpc=true mfpr=true\n\
+                   AIC_DEAUTH_CLIENT_RESULT client=44:ef:26:8d:06:c6 mode=fixed tx=0 sent=8 cycles=3 frames_after=500 data_after=400 reassoc=0 probes=0 eapol=0 m1=0 m2=0 m3=0 m1_client=0 m2_client=0 pair_client=0 flood=0\n";
+        let d = aic_capture_diagnostics(log);
+        assert!(d.contains("sin efecto observado"), "diag={d}");
+        assert!(d.contains("MFPR=1"), "diag={d}");
+        assert!(d.contains("cliente=44:ef:26:8d:06:c6"), "diag={d}");
+        assert!(d.contains("candidates=6"), "diag={d}");
+        assert!(d.contains("flood=0"), "diag={d}");
+        // Sin MFPR en el log no se afirma PMF obligatorio.
+        assert!(!aic_capture_diagnostics(dead_log_no_pmf()).contains("MFPR=1"));
+    }
+
+    fn dead_log_no_pmf() -> &'static str {
+        "AIC_DEAUTH_CLIENT rsn_caps=0x000c mfpc=false mfpr=false\nAIC_DEAUTH_CLIENT_RESULT client=aa:bb:cc:dd:ee:ff mode=fixed tx=0 sent=8 cycles=1 frames_after=9 data_after=9 reassoc=0 probes=0 eapol=0 m1=0 m2=0 m3=0 m1_client=0 m2_client=0 pair_client=0 flood=42\n"
     }
 
     #[test]
