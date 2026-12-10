@@ -450,15 +450,21 @@ const BADGE_LABELS = {
 
 async function profileTarget(bssid) {
   const box = document.getElementById('target-verdict');
+  const retryKey = String(bssid || '').toUpperCase();
+  const reqSeq = (window._profileReqSeq || 0) + 1; // F5 cont.88: token monotónico
+  window._profileReqSeq = reqSeq;
+  const currentBssid = () => String(valOrEmpty(($('attack-bssid') || {}).value)).toUpperCase();
+  const curMismatch = () => { const cur = currentBssid(); return !!cur && cur !== retryKey; }; // no pisar B con A tardío
   if (!bssid) {
     if (box) box.style.display = 'none';
+    window._profile = null;
     clearRecommendations();
     return;
   }
   // Al cambiar de objetivo se ocultan las recomendaciones/veredicto del anterior
   // hasta que llegue el perfil nuevo (evita recs de otra red a mitad de cambio).
   const stale = !window._profile ||
-    (window._profile.bssid || '').toUpperCase() !== bssid.toUpperCase();
+    (window._profile.bssid || '').toUpperCase() !== retryKey;
   if (stale) {
     window._profile = null;
     clearRecommendations();
@@ -466,25 +472,34 @@ async function profileTarget(bssid) {
   }
   try {
     const p = await window.__invoke('profile_target', { bssid });
+    // F5 cont.88: solo la respuesta más reciente Y del BSSID seleccionado
+    // puede tocar _profile, recomendaciones, veredicto u ocultación.
+    if (reqSeq !== window._profileReqSeq || curMismatch()) return;
+    const cur = currentBssid();
+    if (cur && cur !== retryKey) return;
+    // No dejar que una respuesta de A sobrescriba B; si `cur` vacío, la
+    // respuesta sigue siendo la petición válida más reciente.
     window._profile = p;
     // Reset global histórico + contador por clave BSSID.
     window._profileRetryCount = 0;
     window._profileRetryFor = null;
     if (!window._profileRetryForKeys) window._profileRetryForKeys = Object.create(null);
     if (!window._profileRetryCountsByKey) window._profileRetryCountsByKey = Object.create(null);
-    window._profileRetryForKeys[String(bssid).toUpperCase()] = 0;
-    window._profileRetryCountsByKey[String(bssid).toUpperCase()] = 0;
+    window._profileRetryForKeys[retryKey] = 0;
+    window._profileRetryCountsByKey[retryKey] = 0;
     renderProfile(p);
   } catch (e) {
+    // Un rechazo viejo no puede borrar/ocultar el perfil de otro objetivo.
+    if (reqSeq !== window._profileReqSeq || curMismatch()) return;
+    const cur = currentBssid();
+    if (cur && cur !== retryKey) return;
     // «No visible» también ocurre recién restaurada la antena (el driver
     // tarda unos segundos en re-enumerar para netsh): reintentar con
     // backoff en ambos casos en vez de declarar el BSSID invisible (cont. 75).
     const retryable = window._aicBusy || /no visible/i.test(String(e));
-    const retryKey = String(bssid).toUpperCase();
     if (!window._profileRetryForKeys) window._profileRetryForKeys = Object.create(null);
-    // Reintentos por clave BSSID (máx. 10 por objetivo).
     if (!window._profileRetryCountsByKey) window._profileRetryCountsByKey = Object.create(null);
-    const keyCount = (window._profileRetryCountsByKey[retryKey] || 0) + 1;
+    const keyCount = retryable ? ((window._profileRetryCountsByKey[retryKey] || 0) + 1) : 0;
     window._profileRetryCountsByKey[retryKey] = keyCount;
     const keyRetryActive = !!window._profileRetryForKeys[retryKey];
     if (retryable && !keyRetryActive && keyCount <= 10) {
@@ -495,12 +510,12 @@ async function profileTarget(bssid) {
       let tries = 0;
       const retry = () => {
         tries++;
+        const curRetry = String(valOrEmpty(($('attack-bssid') || {}).value)).toUpperCase();
+        if (curRetry !== retryKey) { window._profileRetryForKeys[retryKey] = 0; return; }
         if (window._aicBusy && tries < 40) { setTimeout(retry, 3000); return; }
         window._profileRetryForKeys[retryKey] = 0;
-        // `_profileRetry` es global histórico: liberarlo si nadie más lo usa.
         if (window._profileRetryFor === retryKey) { window._profileRetry = false; window._profileRetryFor = null; }
-        const cur = String(valOrEmpty(($('attack-bssid') || {}).value)).toUpperCase();
-        if (cur === retryKey) window.profileTarget(bssid);
+        if (curRetry === retryKey) window.profileTarget(bssid);
       };
       setTimeout(retry, 3000);
       return;
@@ -1059,6 +1074,8 @@ const HUNTER_KEY = 'uifipill_hunter_target';
 window._hunterActive = false;
 window._hunterRunning = false;
 window._hunterTimer = null;
+window._hunterResumeTimer = null; // F3 cont.88: reanudación pendiente cancelable
+window._hunterResumeGen = 0;      // F3 cont.88: invalida reanudaciones antiguas
 window._hunterCycle = 0;
 window._hunterTarget = null;
 // Token de generación: invalida ciclos en vuelo cuando cambia el objetivo o se
@@ -1302,7 +1319,22 @@ function hunterStatus(txt) {
 function saveHunterTarget(bssid, ssid, channel) {
   try { localStorage.setItem(HUNTER_KEY, JSON.stringify({ bssid, ssid, channel })); } catch {}
 }
+function clearScheduledResume() {
+  if (window._hunterResumeTimer !== null && window._hunterResumeTimer !== undefined) {
+    clearTimeout(window._hunterResumeTimer);
+    window._hunterResumeTimer = null;
+  }
+  window._hunterResumeGen = (window._hunterResumeGen || 0) + 1; // invalida cadenas pendientes
+}
+function hunterStopBlocked() {
+  return !!(window._simpleStop || window._hunterStopRequested || window._aicHuntStopRequested || window._aicCancelRequested);
+}
 function stopHunter(reason, silent, keepAic) {
+  // F3 cont.88: limpiar pausas y reanudaciones incluso si no había cazador activo.
+  clearScheduledResume();
+  window._hunterPaused = false;
+  window._hunterPausedAic = false;
+  window._aicHuntPausedAic = false;
   if (!window._hunterActive && !window._hunterRunning) {
     // no tocar el cazador Npcap, pero igual parar el bucle AIC si estaba
     if (!keepAic && window._aicHuntActive) { try { window.stopAicHunter(); } catch (e) {} }
@@ -1324,10 +1356,13 @@ window.stopAicHunter = function () {
   // `aic_fw.exe` elevado ya lanzado desde aqui sin protocolo de cancelacion
   // real del backend; no se limpia `_aicBusy` a mano para no simular que el
   // device ya se libero. `aic_lock` + `finally` restaura vendor en el script.
+  clearScheduledResume();
   window._aicCancelRequested = true;
   window._aicHuntStopRequested = true;
   window._aicHuntActive = false;
   window._aicHuntPausedAic = false;
+  window._hunterPaused = false;       // F3 cont.88
+  window._hunterPausedAic = false;    // F3 cont.88
 };
 // Pausa temporal mientras hay un ataque manual: NO es un "Detener" del usuario.
 function pauseHunterForAttack() {
@@ -1349,30 +1384,53 @@ function pauseHunterForAttack() {
 }
 function resumeHunterIfPaused() {
   if (!window._hunterPaused) return;
+  clearScheduledResume();
+  const resumeToken = window._hunterResumeGen;
+  const stopped = () => resumeToken !== window._hunterResumeGen || !!(
+    window._simpleStop || window._hunterStopRequested || window._aicHuntStopRequested || window._aicCancelRequested
+  ); // F3 cont.88
+  const scheduleResume = (startFn, delayMs) => {
+    if (window._hunterResumeTimer !== null && window._hunterResumeTimer !== undefined) clearTimeout(window._hunterResumeTimer);
+    window._hunterResumeTimer = setTimeout(() => {
+      window._hunterResumeTimer = null;
+      if (stopped()) return;
+      if (_attackBusy) { scheduleResume(startFn, 3000); return; } // F4 cont.88: otro ataque; no perder pausa
+      startFn();
+    }, delayMs);
+  };
   const wasAic = window._hunterPausedAic;
   if (wasAic) {
     const t = window._aicHuntTarget;
     if (!t || !t.bssid || !window._autoHunt) { window._hunterPaused = false; window._hunterPausedAic = false; return; }
+    // `pauseHunterForAttack` puso stop-requested; esto es pausa temporal, no Detener.
+    window._aicHuntStopRequested = false;
+    window._aicCancelRequested = false;
     // Si la radio se ocupó entre el fin del ataque y este reanude (p. ej. la
-    // medición automática), reintentar en vez de perder el cazador (cont. 83).
+    // medición automática), reintentar en vez de perder el cazador (cont. 83),
+    // pero SOLO mientras no se pida Detener (F3 cont.88).
     let tries = 0;
     const tryResume = () => {
+      if (stopped()) return; // incluye cancelado/reprogramado + Detener
       if (window._aicHuntActive) return; // ya reanudado por otra vía
-      if (window._aicBusy && tries < 40) { tries++; setTimeout(tryResume, 3000); return; }
+      if (window._aicBusy && tries < 40) { tries++; scheduleResume(tryResume, 3000); return; }
       window._hunterPaused = false;
       window._hunterPausedAic = false;
       log('[cazador-aic] reanudando tras el ataque contra ' + t.bssid + '…', 'info');
-      setTimeout(() => window.startAicHunter(t.bssid, t.ssid, t.channel), 1200);
+      scheduleResume(() => {
+        if (stopped() || window._aicHuntActive) return;
+        window.startAicHunter(t.bssid, t.ssid, t.channel);
+      }, 1200);
     };
-    tryResume();
-    return;
+    tryResume(); return;
   }
   window._hunterPaused = false;
   window._hunterPausedAic = false;
   const t = window._hunterTarget;
   if (!t || !t.bssid) return;
+  // Npcap pausado por ataque: `_hunterStopRequested` no es Detener del usuario.
+  window._hunterStopRequested = false;
   log('[cazador] reanudando tras el ataque contra ' + t.bssid + '…', 'info');
-  setTimeout(() => startHunter(t.bssid, t.ssid, t.channel), 1200);
+  scheduleResume(() => startHunter(t.bssid, t.ssid, t.channel), 1200);
 }
 // E0-29 (decisión del usuario): tras capturar un handshake se lanza SOLO el
 // plan de crack acotado (M-10: wordlists/reglas + máscaras ≤10^8), sin
@@ -1526,6 +1584,7 @@ listen('attack-completed', (event) => {
 function startHunter(bssid, ssid, channel) {
   if (!bssid) { log('[cazador] sin objetivo: no arranca.', 'warn'); return; }
   if (window._aicHuntActive) return; // el cazador AIC en bucle ya esta activo
+  if (hunterStopBlocked()) { log('[cazador] no reanudar tras Detener.', 'info'); return; } // F3 cont.88
   if (attackIsBusy() || window._simpleOrchestrating) {
     log('[cazador] no arranca: hay un ataque en curso (evitando TX solapado).', 'warn');
     return;
@@ -1537,6 +1596,7 @@ function startHunter(bssid, ssid, channel) {
   })).then((authorized) => {
     if (!authorized) return;
     if (window._aicHuntActive) return;
+    if (hunterStopBlocked()) return; // F3 cont.88
     if (attackIsBusy() || window._simpleOrchestrating) {
       log('[cazador] no arranca tras registrar el objetivo: hay un ataque en curso.', 'warn');
       return;
@@ -1981,11 +2041,7 @@ window.doScan = async function (opts = {}) {
     // E0-35: no heredar contadores de redes que ya no están en este escaneo.
     // OJO: con 0 redes NO se borran (es el caso transitorio de arriba; se
     // podan al fusionar la siguiente medición o al llegar un scan con redes).
-    if (nets.length > 0) {
-      const keep = new Set(nets.map(n => String(n.bssid || '').toUpperCase()));
-      Object.keys(window._clientCounts || {}).forEach(k => { if (!keep.has(k)) delete window._clientCounts[k]; });
-      Object.keys(window._clientSkips || {}).forEach(k => { if (!keep.has(k)) delete window._clientSkips[k]; });
-    }
+    if (nets.length > 0) pruneClientStateToNets(nets);
     if (nets.length > 0) renderRows(nets);
     if (nets.length === 0) {
       // P2: tras una captura AIC el dongle vuelve a vendor, pero Windows tarda
@@ -1993,7 +2049,7 @@ window.doScan = async function (opts = {}) {
       // reintentar netsh antes de saltar al scan USB crudo (RT3070, que aqui no
       // tiene chip y da exit 1 = ruido enganoso).
       const sinceCap = window._aicLastCaptureEnd ? (Date.now() - window._aicLastCaptureEnd) : 1e9;
-      const huntActive = !!(window._aicHuntActive || window._aicHuntPaused);
+      const huntActive = !!(window._aicHuntActive || window._hunterPaused); // F7 cont.88: no `_aicHuntPaused`
       if (sinceCap < 120000 || huntActive) {
         log('[scan] re-enumeracion WiFi tras captura/cazador AIC; esperando y reintentando netsh…', 'info');
         const retryUntil = Date.now() + 30000;
@@ -2003,7 +2059,8 @@ window.doScan = async function (opts = {}) {
             const rr = await window.__invoke('scan_wifi');
             const rn = (rr && rr.networks) || [];
             if (rn.length) {
-              lastNets = [...rn]; syncTargetList(); renderRows(rn);
+              lastNets = [...rn]; syncTargetList(); renderRowsKeepSelection(rn);
+              pruneClientStateToNets(rn); // F8 cont.88: no arrastrar claves viejas tras reintento
               renderHeader(`${ms} ms · ${rn.length} redes encontradas`);
               $('status-txt').textContent = 'Listo'; $('count-pill').style.display = 'inline';
               window.scheduleAutoMeasure();
@@ -2059,7 +2116,16 @@ function renderHeader(text) {
 }
 
 function renderRows(nets) {
-  $('net-tbody').innerHTML = rowsHtml(nets);
+  const tbody = $('net-tbody');
+  if (!tbody) return;
+  const sel = valOrEmpty(($('attack-bssid') || {}).value);
+  const selUpper = String(sel || '').toUpperCase();
+  tbody.innerHTML = rowsHtml(nets);
+  if (!selUpper) return;
+  // F14 cont.88: re-render no pierde la fila seleccionada.
+  document.querySelectorAll('#net-tbody tr').forEach(tr => {
+    if (String(tr.dataset.bssid || '').toUpperCase() === selUpper) tr.classList.add('selected');
+  });
 }
 
 // Event delegation for row clicks (evita escapes rotos en onclick)
@@ -2111,6 +2177,7 @@ window._autoClientsEnabled = function () {
   chk.checked = saved === null ? true : saved === '1';
   chk.addEventListener('change', () => {
     try { localStorage.setItem('uifipill.autoClients', chk.checked ? '1' : '0'); } catch (e) { /* sin storage */ }
+    if (!chk.checked) clearAutoMeasureTimer(); // F13 cont.88
     log('[clientes] recuento automático ' + (chk.checked ? 'activado' : 'desactivado')
       + ' (el botón «Contar clientes» sigue disponible).', 'info');
   });
@@ -2138,10 +2205,20 @@ function renderRowsKeepSelection(nets) {
   renderRows(nets);
   const sel = valOrEmpty(($('attack-bssid') || {}).value);
   if (!sel) return;
-  try {
-    const row = document.querySelector(`#net-tbody tr[data-bssid="${CSS.escape(sel)}"]`);
-    if (row) row.classList.add('selected');
-  } catch (e) { /* sin fila */ }
+  const selUpper = String(sel).toUpperCase();
+  document.querySelectorAll('#net-tbody tr').forEach(tr => {
+    if (String(tr.dataset.bssid || '').toUpperCase() === selUpper) tr.classList.add('selected');
+  });
+}
+
+// F8/F9 cont.88: podar claves de redes que ya no están en el escaneo,
+// incluido `_clientSkips`, no solo contadores medidos.
+function pruneClientStateToNets(nets) {
+  const keep = new Set((nets || []).map(n => String((n && n.bssid) || '').toUpperCase()).filter(Boolean));
+  window._clientCounts = window._clientCounts || {};
+  window._clientSkips = window._clientSkips || {};
+  Object.keys(window._clientCounts).forEach(k => { if (!keep.has(k)) delete window._clientCounts[k]; });
+  Object.keys(window._clientSkips).forEach(k => { if (!keep.has(k)) delete window._clientSkips[k]; });
 }
 
 // Añade «👥 N» al pie de la red seleccionada SIN acumular texto (B6).
@@ -2207,7 +2284,7 @@ window.scanAllClientCounts = async function (manual) {
       + (ifaceGuid ? 'monitor Npcap' : 'AIC por WinUSB (UAC)') + ')…', 'info');
     // Si Atacar precanceló durante el detect_adapters previo, el backend
     // resetea su flag CLIENTS_CANCEL al entrar: re-emitir la cancelación.
-    if (window._clientsCancel) { try { window.__invoke('clients_scan_cancel'); } catch (e) {} }
+    if (window._clientsCancel) { try { Promise.resolve(window.__invoke('clients_scan_cancel')).catch(() => {}); } catch (e) {} }
     const r = await window.__invoke('scan_clients_all', { bssids, channels, ifaceGuid, secondsPerFreq: null });
     // Fin de sesión AIC real (o éxito de ruta monitor): marcar para que el
     // próximo doScan reintente netsh mientras re-enumera (cont. 83).
@@ -2233,7 +2310,10 @@ window.scanAllClientCounts = async function (manual) {
     // motivo de skip) no conserva el contador anterior: si no, un AP que
     // pasa a skipped seguiría mostrando el número viejo como fresco.
     scannedKeys.forEach(k => {
-      if (!measured.has(k)) delete window._clientCounts[k];
+      if (!measured.has(k)) {
+        delete window._clientCounts[k];
+        delete window._clientSkips[k]; // F9 cont.88: no conservar motivo obsoleto
+      }
     });
     if (measured.size > 0) window._clientsMeasuredAt = Date.now();
     // Detalle por red CON clientes en el log (la columna se pinta igual;
@@ -2288,6 +2368,9 @@ window.scanAllClientCounts = async function (manual) {
       : (r && r.cancelled ? '◔ clientes: parcial (detenido)' : '✗ clientes: sin medir (ver log)');
     return !!(r && r.success);
   } catch (e) {
+    // F6 cont.88: una sesión intentada puede haber restaurado vendor; no
+    // dejar `_aicLastCaptureEnd` atrás por un rechazo de transporte.
+    window._aicLastCaptureEnd = Date.now();
     window._clientsLastStatus = '✗ clientes: error (ver log)';
     log('[clientes] ' + e, 'error');
     return false;
@@ -2315,13 +2398,20 @@ function setClientsStatus(txt) {
   const el = $('clients-scan-status');
   if (el) el.textContent = txt || '';
 }
+function clearAutoMeasureTimer() {
+  if (window._autoMeasureTimer !== null && window._autoMeasureTimer !== undefined) {
+    clearTimeout(window._autoMeasureTimer);
+    window._autoMeasureTimer = null;
+  }
+}
 window.scheduleAutoMeasure = function (delayMs) {
+  // F13 cont.88: limpiar SIEMPRE, incluso si el checkbox ya está desactivado.
+  clearAutoMeasureTimer();
   if (!window._autoClientsEnabled()) {
     log('[clientes] recuento automático desactivado (checkbox «medir clientes»): las columnas Clientes/WPS quedan «–» hasta pulsar «Contar clientes» / «WPS».', 'info');
     setClientsStatus('clientes: automático desactivado');
     return;
   }
-  if (window._autoMeasureTimer) clearTimeout(window._autoMeasureTimer);
   // Medición reciente (<90 s) Y sin redes actuales sin contar: no repetir el
   // gasto de radio en cada rescan. Si hay redes nuevas sin contar, sí medir.
   if (delayMs === undefined && window._clientsMeasuredAt && Date.now() - window._clientsMeasuredAt < 90000) {
@@ -2340,6 +2430,7 @@ window.scheduleAutoMeasure = function (delayMs) {
   window._autoMeasureTimer = setTimeout(async () => {
     window._autoMeasureTimer = null;
     if (!window._autoClientsEnabled()) return;
+    if (window._simpleStop || window._autoStop) return; // F2 cont.88: Detener cancela lo pendiente
     if (window._aicBusy || _attackBusy || window._hunterActive) {
       // OJO: _aicHuntActive NO pospone: el cazador en bucle lo mantiene activo
       // también entre intentos (pausas de 5-30 s con la radio libre), y con
@@ -2364,7 +2455,7 @@ window.scheduleAutoMeasure = function (delayMs) {
 window.stopClientsScan = function () {
   if (!window._clientsScanBusy) return false;
   window._clientsCancel = true;
-  try { window.__invoke('clients_scan_cancel'); } catch (e) { /* se corta igual */ }
+  try { Promise.resolve(window.__invoke('clients_scan_cancel')).catch(() => { /* se corta igual */ }); } catch (e) { /* se corta igual */ }
   log('[clientes] cancelación pedida: se detiene al terminar el canal actual.', 'warn');
   return true;
 };
@@ -3012,6 +3103,7 @@ function renderWashRows(entries) {
   const tb = $('wash-tbody');
   const cnt = $('wash-count');
   if (!tb) return;
+  const selectedBssid = valOrEmpty(document.querySelector('#wash-tbody tr.selected')?.dataset?.bssid || ''); // F14 cont.88
   if (cnt) cnt.style.display = 'none';
   if (!entries) {
     tb.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state">' +
@@ -3043,6 +3135,12 @@ function renderWashRows(entries) {
       '<td class="td-ssid">' + esc(e.essid || '(sin ESSID)') + '</td>' +
       '</tr>';
   }).join('');
+  if (selectedBssid) {
+    const wanted = String(selectedBssid).toUpperCase();
+    tb.querySelectorAll('tr').forEach(tr => {
+      if (String(tr.dataset.bssid || '').toUpperCase() === wanted) tr.classList.add('selected');
+    });
+  }
   if (cnt) {
     cnt.textContent = `${entries.length} AP${entries.length === 1 ? '' : 's'} WPS`;
     cnt.style.display = 'inline';
@@ -3104,7 +3202,7 @@ function mergeWpsEntries(entries) {
     }
   }
   renderWashRows(list);
-  try { renderRows(lastNets); } catch (e) {}
+  try { renderRowsKeepSelection(lastNets); } catch (e) {} // F14 cont.88
 }
 
 window.doWashScan = async function () {
@@ -3995,6 +4093,8 @@ window._aicHuntActive = false;
 window._aicHuntStopRequested = false;
 window.startAicHunter = function (bssid, ssid, channel) {
   if (window._aicHuntActive) return false; // ya cazando AIC hacia este objetivo
+  // F3 cont.88: no rearmar por reanudación vieja tras Detener.
+  if (window._aicHuntStopRequested || window._aicCancelRequested || window._simpleStop || window._hunterStopRequested) return false;
   const freq = window.channelToFreqMhz(channel);
   if (!freq) return false;
   const band = freq >= 4900 ? '5 GHz' : '2.4 GHz';
@@ -4088,6 +4188,7 @@ window.startAicHunter = function (bssid, ssid, channel) {
 
 window.maybeStartAutoHunt = async function (bssid, ssid, channel) {
   if (!window._autoHunt || !bssid) return false;
+  if (window._simpleStop) return false; // F3 cont.88: Detener del usuario no se pisa
   if (window._hunterActive && !window._aicHuntActive) return false; // cazador Npcap ya activo; AIC no bloquea
   // Ya hay una captura AIC en curso (atacar + auto-caza en el mismo instante):
   // dos rebinds WinUSB a la vez se pisan y el pcap queda sin generar.
@@ -4114,6 +4215,13 @@ window.maybeStartAutoHunt = async function (bssid, ssid, channel) {
       const any = roles.any;
       if (window.uifipillIsAic(any) && ssid && window.channelToFreqMhz(channel)) {
         window._aicHuntLast = { bssid, t: Date.now() };
+        // `pauseHunterForAttack` puso stop-requested para pausar; aquí reanudar
+        // no es Detener. `_simpleStop` ya se comprobó arriba.
+        window._hunterStopRequested = false;
+        window._aicHuntStopRequested = false;
+        window._aicCancelRequested = false;
+        window._hunterPaused = false;
+        window._hunterPausedAic = false;
         // Modo automatico: bucle; si no, una sola pasada.
         if (window._autoHunt) { return window.startAicHunter(bssid, ssid, channel); }
         log('[auto-caza] AIC8800D80 sin monitor: caza integrada = handshake 1 paso ' +
@@ -4125,6 +4233,11 @@ window.maybeStartAutoHunt = async function (bssid, ssid, channel) {
           '): no se puede capturar EAPOL pasivo. Con AIC8800D80 hace falta SSID y canal.', 'warn');
       return false;
     }
+    // `pauseHunterForAttack` puso stop-requested para pausar; no es Detener.
+    window._hunterStopRequested = false;
+    window._aicHuntStopRequested = false;
+    window._hunterPaused = false;
+    window._hunterPausedAic = false;
     startHunter(bssid, ssid || '', channel || 0);
     return true;
   } catch (e) { log('[auto-caza] no se pudo iniciar: ' + e, 'warn'); return false; }
@@ -4213,7 +4326,12 @@ window.simpleAttack = async function () {
   // E0-20 fase 1 + D-19: registro de objetivo (sin avisos) + gate PMF antes de TX.
   // El registro definitivo ocurre tras resolver `bssid`, no con clic en red.
 
-  if (!claimAttack('simple_attack')) return;
+  if (!claimAttack('simple_attack')) {
+    // F4 cont.88: pauseHunterForAttack ya pudo pausar el cazador; no dejar
+    // `_hunterPaused` colgado si no llegamos al `try/finally`.
+    try { resumeHunterIfPaused(); } catch (e) { /* reanudación best-effort */ }
+    return;
+  }
   window._simpleOrchestrating = true;
   setAttackRunning(true, 'Preparando ataque…');
   window._simpleStop = false;
@@ -4570,6 +4688,8 @@ window.simplePwnagotchiKit = async function () {
 
 window.simpleStop = async function () {
   window._huntAllStop = true; // E0-29: corta también la caza masiva
+  clearAutoMeasureTimer(); // F2 cont.88: no empezar mediciones pendientes tras Detener
+  try { if (window.stopClientsScan) window.stopClientsScan(); } catch (e) { /* no bloquear el resto */ } // F2 cont.88
   const hadAicHunter = !!window._aicHuntActive;
   stopHunter('Detener');
   if (hadAicHunter) {
@@ -5451,6 +5571,7 @@ window.usbRawScan = async function () {
       };
     });
     lastNets = Object.values(byBssid).sort((a, b) => (b.signal || 0) - (a.signal || 0));
+    pruneClientStateToNets(lastNets); // F8 cont.88
     if (typeof syncTargetList === 'function') syncTargetList();
     if (typeof renderRows === 'function') renderRows(lastNets);
     if (typeof renderHeader === 'function') renderHeader(lastNets.length + ' red(es) · scan USB crudo');

@@ -48,6 +48,14 @@ fn read_cracked(hash_file: &str) -> Option<String> {
     txt.lines().map(str::trim).find(|l| !l.is_empty()).map(|s| s.to_string())
 }
 
+/// F11/F12 cont.88: buscar una línea matching en todo `.cracked`, no aceptar
+/// la primera no vacía si es obsoleta; `cracked_already` exige matching actual.
+fn read_cracked_matching(hash_file: &str) -> Option<String> {
+    let p = cracked_path(hash_file);
+    let txt = std::fs::read_to_string(p).ok()?;
+    txt.lines().map(str::trim).find(|l| !l.is_empty() && cracked_matches_hash(hash_file, l)).map(|s| s.to_string())
+}
+
 fn hashcat_prog() -> Result<String, String> {
     let (found, hc, _) = resolve_tool("hashcat.exe");
     if found || Path::new("hashcat.exe").exists() {
@@ -358,7 +366,7 @@ fn current_year() -> i32 {
 }
 
 pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: Option<&str>) -> CrackPlan {
-    let cracked_already = read_cracked(hash_file).is_some();
+    let cracked_already = read_cracked_matching(hash_file).is_some();
     let hc_ok = hashcat_prog().is_ok();
     let mut stages: Vec<PlanStage> = Vec::new();
 
@@ -780,7 +788,7 @@ fn ensure_hashcat_ran(code: i32, stdout: &str, stderr: &str) -> Result<(), Strin
 /// ¿La línea del `.cracked` corresponde a una línea del `.22000` actual?
 /// Formato hashcat: `<hash>:<password>`; el hash WPA*01/02 no contiene ':'.
 fn cracked_matches_hash(hash_file: &str, cracked_line: &str) -> bool {
-    let Some(hash_part) = cracked_line.split(':').next() else { return false };
+    let hash_part = cracked_line.split(':').next().unwrap_or("").trim();
     let Ok(txt) = std::fs::read_to_string(hash_file) else { return false };
     txt.lines().any(|l| l.trim() == hash_part)
 }
@@ -812,7 +820,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
         std::env::current_dir().unwrap_or_default().join(hash_file).to_string_lossy().into_owned()
     };
     let hash_file = hash_file_abs.as_str();
-    if let Some(pw) = read_cracked(hash_file) { return Ok((true, format!("Ya crackeado: {}", pw))); }
+    if let Some(pw) = read_cracked_matching(hash_file) { return Ok((true, format!("Ya crackeado: {}", pw))); }
 
     let cracked_out = format!("{}.cracked", hash_file);
     match stage.kind.as_str() {
@@ -840,7 +848,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             let _ = std::fs::remove_file(&tmp);
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada por keygen.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada por keygen.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Keygen agotado sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -852,7 +860,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada por máscara.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada por máscara.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Máscara agotada sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -863,7 +871,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada en diccionario.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada en diccionario.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario agotado sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -880,7 +888,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada en diccionario.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada en diccionario.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario agotado sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -895,7 +903,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con regla.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con regla.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario+regla agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -908,7 +916,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if se.contains("Unknown option") || (se.contains("-a") && se.contains("4")) || se.contains("Invalid attack mode") {
                 return Err("hashcat no soporta -a 4 (PCFG) en esta instalación (etapa omitida).".into());
             }
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con PCFG.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con PCFG.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("PCFG agotado sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -934,7 +942,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con el diccionario del objetivo.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con el diccionario del objetivo.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario del objetivo agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -946,7 +954,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con híbrido wordlist+dígitos.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con híbrido wordlist+dígitos.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Híbrido wordlist+dígitos agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -958,7 +966,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con wordlist externa.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con wordlist externa.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Wordlist externa agotada (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -973,7 +981,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if se.contains("Unknown option") || se.contains("Invalid attack mode") || se.contains("No such file or directory") && se.contains("feed") {
                 return Err("hashcat no soporta este feed -a 8 en esta instalación (etapa omitida).".into());
             }
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con feed externo.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con feed externo.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Feed externo agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -988,7 +996,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if se.contains("Unknown option") || se.contains("--slow-candidates") {
                 return Err("hashcat no soporta --slow-candidates: exporta las candidatas a .txt (PassGAN/PassGPT) o usa un feed -a 8 (etapa omitida).".into());
             }
-            if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada por generador externo.".into())); }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada por generador externo.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Generador externo agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
@@ -1026,10 +1034,9 @@ pub async fn crack_plan_run_bg(
     // .cracked de OTRO material en la misma ruta (p. ej. clave rotada y
     // recaptura): si su hash no está en el .22000 actual, se borra; si no,
     // el plan lo daría por crackeado sin probar nada (cont. 72).
-    if let Some(line) = read_cracked(&hash_file) {
-        if !cracked_matches_hash(&hash_file, &line) {
-            let _ = std::fs::remove_file(cracked_path(&hash_file));
-        }
+    let cracked_file = cracked_path(&hash_file);
+    if cracked_file.exists() && read_cracked_matching(&hash_file).is_none() {
+        let _ = std::fs::remove_file(cracked_file); // `.cracked` ajeno/obsoleto/malformado
     }
     let attack_id = "crack_plan".to_string();
     let cancel = std::sync::Arc::new(AtomicBool::new(false));
@@ -1048,7 +1055,7 @@ pub async fn crack_plan_run_bg(
         let mut lines: Vec<String> = Vec::new();
         if plan.cracked_already {
             cracked = true;
-            lines.push(format!("Ya crackeado: {}", read_cracked(&hash_file).unwrap_or_default()));
+            lines.push(format!("Ya crackeado: {}", read_cracked_matching(&hash_file).unwrap_or_default()));
         } else {
             let started = std::time::Instant::now();
             for (st_idx, st) in plan.stages.iter().enumerate() {
@@ -1113,7 +1120,7 @@ pub async fn crack_plan_run_bg(
                 }
             }
         }
-        let pw = read_cracked(&hash_file);
+        let pw = read_cracked_matching(&hash_file);
         let summary = if cracked {
             format!("CRACKED: {}\nEtapa: {}\n\n{}", pw.clone().unwrap_or_default(), won_stage.clone().unwrap_or_else(|| "previo".into()), lines.join("\n"))
         } else if cancel.load(Ordering::Relaxed) {
@@ -1476,6 +1483,37 @@ mod tests {
     // Los tests que fijan UIFIPILL_LEDGER_PATH tocan una variable de proceso:
     // deben turnarse o se pisan entre sí (los tests corren en paralelo).
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn matching_cracked_line_after_stale_lines_counts_as_already() { // F11 cont.88
+        let dir = std::env::temp_dir().join(format!("uifipill_cracked_multi_plan_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let hash = dir.join("h.22000");
+        let valid_hash = "WPA*01*pmkid*aa*bb*ssid";
+        std::fs::write(&hash, format!("{valid_hash}\n")).unwrap();
+        std::fs::write(cracked_path(hash.to_str().unwrap()), "WPA*02*otra*bb*ssid*nonce*frame*00:vieja\nWPA*01*pmkid*aa*bb*ssid:secreta\n").unwrap();
+        let hs = hash.to_string_lossy().into_owned();
+        assert!(read_cracked_matching(&hs).unwrap().starts_with(&format!("{valid_hash}:"))); // matching se conserva
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cracked_already_requires_matching_current_hash() { // F12 cont.88
+        let dir = std::env::temp_dir().join(format!("uifipill_cracked_already_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let hash = dir.join("h.22000");
+        let valid_hash = "WPA*02*mic*112233445566*aabbccddeeff*4d69*nonce*eframe*00";
+        std::fs::write(&hash, format!("{valid_hash}\n")).unwrap();
+        let hs = hash.to_string_lossy().into_owned();
+        let cp = cracked_path(&hs);
+        std::fs::write(&cp, "WPA*02*otra*bb*ssid*nonce*frame*00:vieja\nWPA*02*mic*112233445566*aabbccddeeff*4d69*nonce*eframe*00:secreta\n").unwrap();
+        let p = build_plan(&hs, "Red", "AA:BB:CC:DD:EE:FF", None);
+        assert!(p.cracked_already); // no basta first-non-empty; hay matching más abajo
+        std::fs::write(&cp, "WPA*02*otra*bb*ssid*nonce*frame*00:vieja\n").unwrap();
+        let p2 = build_plan(&hs, "Red", "AA:BB:CC:DD:EE:FF", None);
+        assert!(!p2.cracked_already); // `.cracked` ajeno no cuenta
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn mask_keyspace_basic() {

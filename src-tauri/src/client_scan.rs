@@ -198,6 +198,31 @@ pub struct ChannelScanStats {
     pub off_channel: usize,
 }
 
+/// BSSIDs realmente vistos en beacon/probe-response en la frecuencia pedida.
+/// `sampled` por frecuencia no implica `sampled` por BSSID (F1 cont.88).
+fn seen_aps_from_pcap(bytes: &[u8], aps: &[[u8; 6]], freq: Option<u16>) -> Vec<String> {
+    let mut out = Vec::new();
+    let _ = walk_pcap(bytes, |w, chan| {
+        if let (Some(want), Some(got)) = (freq, chan) {
+            if got != want { return; }
+        }
+        let fc = u16::from_le_bytes([w[0], w[1]]);
+        if (fc >> 2) & 3 != 0 { return; }
+        let fsub = (fc >> 4) & 15;
+        if fsub != 5 && fsub != 8 { return; } // probe-response / beacon
+        let a2 = &w[10..16];
+        let a3 = &w[16..22];
+        let key = if aps.iter().any(|a| a.as_slice() == a2) {
+            mac_str(a2)
+        } else if aps.iter().any(|a| a.as_slice() == a3) {
+            mac_str(a3)
+        } else { return; };
+        let key = key.to_uppercase();
+        if !out.contains(&key) { out.push(key); }
+    });
+    out
+}
+
 /// Recuento de clientes para VARIOS BSSID en una sola pasada del pcap
 /// (E0-35: columna «Clientes» de la tabla de escaneo). El canal de cada AP ya
 /// lo elige el llamador; aqui solo se atribuye cada trama a su BSSID.
@@ -464,15 +489,15 @@ fn emit_progress(
 /// Redes no medidas con su motivo (E0-36). Sin esto la UI solo podia decir «–».
 fn build_skipped(
     pairs: &[([u8; 6], u16, String)],
-    sampled: &[u16],
+    sampled_bssids: &[String],
     reason: &std::collections::HashMap<u16, String>,
     max_freqs: usize,
 ) -> Vec<SkippedBssid> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (_, f, key) in pairs {
-        if sampled.contains(f) { continue; }
         let k = key.to_uppercase();
+        if sampled_bssids.iter().any(|x| x.eq_ignore_ascii_case(&k)) { continue; }
         if !seen.insert(k.clone()) { continue; }
         let r = reason.get(f).cloned()
             .unwrap_or_else(|| format!("canal {f} MHz no muestreado (limite de {max_freqs} canales)"));
@@ -532,6 +557,9 @@ pub async fn scan_clients_all(
         std::collections::HashMap::new();
     let mut freq_reason: std::collections::HashMap<u16, String> = std::collections::HashMap::new();
     let mut sampled: Vec<u16> = Vec::new();
+    // F1 cont.88: `sampled` por frecuencia NO implica que cada BSSID del
+    // canal haya sido visto/muestreado. `sampled_bssids` es la clave real.
+    let mut sampled_bssids: Vec<String> = Vec::new();
     let mut packets = 0u64;
     let mut route = String::new();
     let mut aic_ok = true;
@@ -590,6 +618,10 @@ pub async fn scan_clients_all(
                             packets += st.frames_on_freq as u64;
                             merge_counts(&mut acc, st.per_bssid);
                             sampled.push(*f);
+                            let mut seen = seen_aps_from_pcap(&bytes, &aps, Some(*f));
+                            for k in seen.drain(..) {
+                                if !sampled_bssids.contains(&k) { sampled_bssids.push(k); }
+                            }
                             pcaps.push(cap.output_file.clone());
                             pcap_path = cap.output_file;
                             emit_progress(&app, "channel-done", "monitor", Some(ch), Some(*f), done, total,
@@ -651,6 +683,8 @@ pub async fn scan_clients_all(
                             wps_seen_found.iter().map(|s| s.as_str()).collect();
                         for (_, f, key) in &pairs {
                             if seen.contains(key.as_str()) {
+                                let k = key.to_uppercase();
+                                if !sampled_bssids.contains(&k) { sampled_bssids.push(k); }
                                 if !sampled.contains(f) { sampled.push(*f); }
                             } else {
                                 freq_reason.entry(*f).or_insert_with(|| {
@@ -684,7 +718,7 @@ pub async fn scan_clients_all(
     }
 
     if sampled.is_empty() && route.is_empty() {
-        let skipped = build_skipped(&pairs, &sampled, &freq_reason, max_freqs);
+        let skipped = build_skipped(&pairs, &sampled_bssids, &freq_reason, max_freqs);
         let msg = format!("❌ no se pudo medir clientes (ninguna vía). {}", notes.join(" | "));
         return ScanClientsAllResult {
             success: false, message: msg, route: "none".into(), seconds_per_freq: secs,
@@ -693,17 +727,19 @@ pub async fn scan_clients_all(
         };
     }
 
-    // Orden determinista y solo redes cuyo canal SÍ se muestreo.
+    // Orden determinista y solo redes cuyo BSSID SÍ se muestreo.
     sampled.sort_unstable();
+    sampled_bssids.sort_unstable();
     let mut per_network: Vec<BssidClientList> = Vec::new();
-    for (_, f, key) in &pairs {
-        if !sampled.contains(f) { continue; }
+    for (_, _f, key) in &pairs {
+        let k = key.to_uppercase();
+        if !sampled_bssids.contains(&k) { continue; }
         if per_network.iter().any(|x| x.bssid.eq_ignore_ascii_case(key)) { continue; }
         let mut clients: Vec<String> = acc.get(key).map(|s| s.iter().cloned().collect()).unwrap_or_default();
         clients.sort();
-        per_network.push(BssidClientList { bssid: key.to_uppercase(), clients });
+        per_network.push(BssidClientList { bssid: k, clients });
     }
-    let skipped = build_skipped(&pairs, &sampled, &freq_reason, max_freqs);
+    let skipped = build_skipped(&pairs, &sampled_bssids, &freq_reason, max_freqs);
 
     let with_clients = per_network.iter().filter(|x| !x.clients.is_empty()).count();
     let mut msg = if cancelled {
@@ -751,6 +787,23 @@ mod tests {
         v.extend_from_slice(&freq.to_le_bytes());
         v.extend_from_slice(&0u16.to_le_bytes());
         v
+    }
+
+    // F1 cont.88: `sampled` por frecuencia NO implica que todos los BSSID del
+    // canal estén medidos. Con A visto en CH1/F, B sigue skipped si B no se vio.
+    #[test]
+    fn shared_channel_only_marks_seen_bssids_as_sampled() {
+        let ap_a = [0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0x01];
+        let ap_b = [0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0x02];
+        let f = 2412u16;
+        let ka = mac_str(&ap_a).to_uppercase();
+        let kb = mac_str(&ap_b).to_uppercase();
+        let pairs = vec![(ap_a, f, ka.clone()), (ap_b, f, kb.clone())];
+        let sampled_bssids = vec![ka.clone()];
+        let reason = std::collections::HashMap::new();
+        let skipped = build_skipped(&pairs, &sampled_bssids, &reason, 8);
+        assert!(!skipped.iter().any(|x| x.bssid == ka), "A sí fue visto");
+        assert!(skipped.iter().any(|x| x.bssid == kb), "B NO puede contar como 0 porque A emitió en el mismo canal: {skipped:?}");
     }
 
     #[test]

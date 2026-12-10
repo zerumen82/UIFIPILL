@@ -1027,10 +1027,21 @@ fn aic_capture_fresh(pcap: &str) -> bool {
 /// ¿La línea del `.cracked` (`<hash22000>:<password>`) corresponde a una
 /// línea del `.22000` indicado? El hash WPA*01/02 no contiene ':'.
 fn cracked_line_matches(hash22000: &str, cracked_line: &str) -> bool {
-    let Some(hash_part) = cracked_line.split(':').next() else { return false };
+    let hash_part = cracked_line.split(':').next().unwrap_or("").trim();
     std::fs::read_to_string(hash22000)
         .map(|t| t.lines().any(|l| l.trim() == hash_part))
         .unwrap_or(false)
+}
+
+/// Busca una línea matching en TODAS las líneas no vacías de `.cracked`, no
+/// solo la primera (F11 cont.88). `.cracked` puede contener entradas viejas +
+/// la clave válida actual; se conserva la válida y se descartan las ajenas.
+fn find_matching_cracked_line(hash22000: &str, cracked_path: &str) -> Option<String> {
+    let cracked = std::fs::read_to_string(cracked_path).ok()?;
+    cracked.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && cracked_line_matches(hash22000, l))
+        .map(|s| s.to_string())
 }
 
 fn read_result_text(path: &str) -> Option<String> {
@@ -1160,6 +1171,7 @@ async fn finish(
         alt_msg = format!(" Banda alternativa {}: {}.", alt_pcap, conv2.messages.join("; "));
     }
     let total = count_wpa_lines(&std::fs::read_to_string(hash22000).unwrap_or_default());
+    let cracked_path = format!("{hash22000}.cracked");
 
     if total == 0 {
         // Distinguir "no hay nada" de "hay EAPOL parcial": un EAPOL suelto
@@ -1198,9 +1210,20 @@ async fn finish(
         // posible, y si el AP rechaza la asociación falsa tampoco hay M1/PMKID.
         // Antes esto quedaba solo en el .out y la UI decía "pcap sin hash".
         let diag = aic_capture_diagnostics(&log_text);
+        let keep = restore_prev_22000(hash22000, &prev_valid);
+        // F18 cont.88: captura nueva sin material + `.22000` previo restaurado +
+        // `.cracked` matching (en cualquier línea no vacía) = ya crackeado,
+        // no `total==0` falso. `.cracked` obsoleto se elimina si no hay matching.
+        if let Some(line) = find_matching_cracked_line(hash22000, &cracked_path) {
+            let restored_total = count_wpa_lines(&std::fs::read_to_string(hash22000).unwrap_or_default());
+            return AicHandshakeResult { success: true,
+                message: format!("✅ Handshake ya crackeado antes (captura nueva sin material; .22000 previo restaurado): {line}{keep}"),
+                pcap: pcap.to_string(), hash22000: hash22000.to_string(), cracked: line,
+                output: log_text, crack_delegated: true, hash_count: restored_total };
+        }
+        if std::path::Path::new(&cracked_path).exists() { let _ = std::fs::remove_file(&cracked_path); }
         return AicHandshakeResult { success: false,
-            message: format!("❌ pcap sin hash crackeable. {partial}{diag}{}{alt_msg}{keep}", conv.messages.join("; "),
-                keep = restore_prev_22000(hash22000, &prev_valid)),
+            message: format!("❌ pcap sin hash crackeable. {partial}{diag}{}{alt_msg}{keep}", conv.messages.join("; ")),
             pcap: pcap.to_string(), hash22000: hash22000.to_string(), cracked: String::new(),
             output: log_text, crack_delegated: false, hash_count: 0 };
     }
@@ -1209,18 +1232,13 @@ async fn finish(
     // (`crack_plan_run_bg`) desde la UI: keygens, wordlists, reglas, máscaras y
     // registro persistente de etapas agotadas. Antes se gastaba una pasada de
     // `rockyou` suelto y el .22000 nunca entraba en el plan.
-    let cracked_path = format!("{hash22000}.cracked");
-    let mut ya_crackeado = std::fs::read_to_string(&cracked_path).unwrap_or_default()
-        .lines().map(str::trim).find(|l| !l.is_empty()).map(|s| s.to_string());
-    // El `.cracked` puede ser de OTRO material en la misma ruta compartida
-    // (medido 2026-12-10: intento WIFI2 declaró «ya crackeado» con el hash
-    // de La Fory de una sesión anterior). Solo cuenta si su hash está en el
-    // .22000 actual; si no, es obsoleto: se borra y no hay éxito falso.
-    if let Some(line) = &ya_crackeado {
-        if !cracked_line_matches(hash22000, line) {
-            let _ = std::fs::remove_file(&cracked_path);
-            ya_crackeado = None;
-        }
+    // `cracked_path` se definió antes del bloque `total==0`.
+    // F11 cont.88: no perder una línea matching por delante de entradas viejas.
+    // El `.cracked` puede ser de OTRO material en la misma ruta compartida;
+    // solo cuenta una línea cuyo hash esté en el `.22000` actual.
+    let ya_crackeado = find_matching_cracked_line(hash22000, &cracked_path);
+    if ya_crackeado.is_none() && std::path::Path::new(&cracked_path).exists() {
+        let _ = std::fs::remove_file(&cracked_path); // obsoleto, no hay matching actual
     }
     let (success, message) = match &ya_crackeado {
         Some(pw) => (true, format!("✅ Handshake ya crackeado antes: {} (hash={hash22000})", pw)),
@@ -1721,6 +1739,46 @@ mod tests {
         let h = hash.to_str().unwrap();
         assert!(cracked_line_matches(h, "WPA*02*aaa*bb*ssid*nonce*frame*00:secreta"));
         assert!(!cracked_line_matches(h, "WPA*02*otra*bb*ssid*nonce*frame*00:vieja"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // F18 cont.88: `.cracked` matching + `.22000` previo restaurado + `total==0`
+    // NO puede salir como `pcap sin hash`; es handshake ya crackeado.
+    #[test]
+    fn total_zero_restored_previous_with_matching_cracked_is_already_cracked() {
+        let dir = std::env::temp_dir().join(format!("uifipill_f18_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pcap = dir.join("x.pcap").to_string_lossy().into_owned();
+        let hash = dir.join("x.pcap.22000").to_string_lossy().into_owned();
+        let alt_pcap = dir.join("x_alt.pcap").to_string_lossy().into_owned();
+        let alt_hash = dir.join("x_alt.pcap.22000").to_string_lossy().into_owned();
+        let good = "WPA*01*pmkid*aa*bb*ssid";
+        let good_full = good.to_string() + "\n";
+        let cracked_path = format!("{hash}.cracked");
+        std::fs::write(&cracked_path, format!("WPA*02*otra*bb*ssid*nonce*frame*00:vieja\n{good}:secreta\n")).unwrap();
+        let _ = std::fs::remove_file(&hash);
+        let r = tauri::async_runtime::block_on(finish(
+            &pcap, &hash, "ssid", String::new(), alt_pcap, alt_hash, Some(good_full.clone()),
+        ));
+        assert!(r.success, "{}", r.message);
+        assert!(r.cracked.starts_with(&format!("{good}:")), "cracked={}", r.cracked);
+        assert!(r.hash_count >= 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn matching_cracked_line_is_found_after_stale_lines() {
+        let dir = std::env::temp_dir().join(format!("uifipill_cracked_multi_usb_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hash = dir.join("x.22000");
+        let cracked = dir.join("x.22000.cracked");
+        let valid_hash = "WPA*02*aaa*bb*ssid*nonce*frame*00";
+        std::fs::write(&hash, format!("{valid_hash}\n")).unwrap();
+        std::fs::write(&cracked, "WPA*02*otra*bb*ssid*nonce*frame*00:vieja\n\nWPA*01*no*x\nWPA*02*aaa*bb*ssid*nonce*frame*00:secreta\n").unwrap();
+        let h = hash.to_str().unwrap();
+        let got = find_matching_cracked_line(h, cracked.to_str().unwrap()).expect("matching second line");
+        assert!(got.starts_with(&format!("{valid_hash}:")));
+        assert!(got.ends_with("secreta"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
