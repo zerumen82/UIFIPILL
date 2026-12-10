@@ -598,7 +598,7 @@ function recBtn(label, onclick, title) {
     `onclick="${onclick}"${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
 }
 const REC_WASH = () => recBtn('&#x1F9FC; Comprobar si tiene WPS', 'recWash()',
-  'wash escanea APs con WPS; netsh no expone WPS. Requiere modo medido (monitor) para ver frames.');
+  'Detección de WPS (wash en monitor o AIC pasivo); netsh no lo expone. El ataque WPS no tiene ruta nativa en Windows');
 const REC_AUTO = () => recBtn('&#x26A1; Ataque completo', 'autoAttack()',
   'Pipeline automático: perfil → modo monitor → captura → convertir → crack → keygen (solo pasos que apliquen).');
 const REC_PMKID = () => recBtn('&#x1F4F7; Capturar contrase&ntilde;a', "quickAttack('pmkid')",
@@ -677,10 +677,8 @@ window.recKeygen = function () {
   return r;
 };
 window.recWash = function () {
-  const r = window.doCmd('wash_scan', window.doWashScan);
-  jumpSection('sec-wps');
-  setTimeout(() => $('wash-results')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
-  return r;
+  log('[wps] detección (wash/AIC pasivo); el ataque WPS PIN/PBC/Pixie no tiene ruta nativa en Windows y se retiró de la UI.', 'warn');
+  return window.doCmd('wps_scan', window.doWpsScanAny);
 };
 // 2026-12-03: arranque automático + reintentos. El usuario NO debe pulsar
 // «Escanear»: se escanea solo al abrir y se reintenta con backoff; si sigue a
@@ -809,7 +807,7 @@ function renderHero() {
   const crackBtn = heroBtn('&#x1F512; Crackear', "doCmd('pmkid_crack', crackPmkid)",
     'atk-btn--red', 'hashcat contra el .22000 capturado');
   const washBtn = heroBtn('&#x1F9FC; Comprobar WPS', 'recWash()',
-    'atk-btn--blue', 'wash necesita modo monitor; si sale abierto, el PIN es la vía');
+    'atk-btn--blue', 'Detección wash/AIC pasiva. El ataque WPS no tiene ruta nativa en Windows');
   const verifyBtn = antOk ? '' :
     heroBtn('&#x1F50D; Verificar antena', 'usbRawStatus()', '');
   switch (v) {
@@ -945,7 +943,7 @@ function rowsHtml(nets) {
   if (!nets.length) {
     return `
       <tr class="empty-row">
-        <td colspan="8">
+        <td colspan="7">
           <div class="empty-state">
             <span class="ei">&#128247;</span>
             <p>No se encontraron redes en este escaneo.</p>
@@ -967,7 +965,6 @@ function rowsHtml(nets) {
       <td class="td-num" style="color:${sigColor(n.signal)};text-align:right">${n.signal}%</td>
       <td class="td-num" style="color:var(--muted);text-align:right">${n.channel ?? '–'}</td>
       ${clientCountCell(n.bssid)}
-      ${wpsCell(n)}
       <td><span class="sec-badge"
                style="background:${secColor(n.security)}22;color:${secColor(n.security)};
                       border:1px solid ${secColor(n.security)}55;padding:3px 10px;
@@ -983,27 +980,6 @@ function rowsHtml(nets) {
 // no WPS. Sólo datos reales de `wash_scan` (`WashEntry`) o campos WPS que traiga
 // el scan. No se infiere WPS desde WPA2/WPA3. Se conserva por BSSID canónico.
 window._wpsInfo = window._wpsInfo || Object.create(null);
-function wpsCell(n) {
-  const key = String(n?.bssid || '').toUpperCase();
-  const info = key ? (window._wpsInfo[key] || {}) : {};
-  const versionRaw = n?.wps_version || info.wps_version || n?.wps || info.wps || '';
-  const version = versionRaw === true ? '' : String(versionRaw || '').trim();
-  const known = !!(n?.wps_known || info.wps_known || version || n?.wps_version || info.wps_version || n?.wps_locked || info.wps_locked);
-  if (!known) {
-    // Visto en la captura pasiva SIN IE WPS: es un «sin WPS» MEDIDO, no un «no medido».
-    if (info.wps_seen || n?.wps_seen) {
-      return `<td class="td-wps" style="color:var(--muted)" title="Medido: beacon visto en la captura pasiva sin IE WPS">sin WPS</td>`;
-    }
-    return `<td class="td-wps" style="color:var(--muted)" title="No medido: lanza Wash scan en monitor/canal correcto; no equivale a no WPS">–</td>`;
-  }
-  const locked = !!(n?.wps_locked ?? info.wps_locked);
-  const versionTxt = version ? ' ' + version : '';
-  const lockTxt = locked ? 'LOCKED' : 'no LOCKED';
-  return `<td class="td-wps" title="WPS activado${escAttr(versionTxt)} · ${locked ? 'LOCKED' : 'no LOCKED'} (AIC raw / Wash scan)">` +
-    `<span style="color:var(--green);font-weight:700">WPS activado${esc(versionTxt)}</span>` +
-    `<span style="display:block;font-size:10px;color:${locked ? 'var(--red)' : 'var(--muted)'}">${lockTxt}</span></td>`;
-}
-window.wpsCell = wpsCell;
 
 // E0-35/E0-36: celda «Clientes» de la tabla. Sin medición = «–» (nunca un 0
 // falso), con el motivo real en el tooltip si el backend lo conoce.

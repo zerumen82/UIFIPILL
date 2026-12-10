@@ -67,7 +67,7 @@
                 &#x1F465; Contar clientes
               </button>
               <button class="scan-btn" id="scanWpsBtn" onclick="doCmd('wps_scan', doWpsScanAny)" style="background:#5a4a2b"
-                      title="WPS: AIC raw WinUSB si hay AIC8800D80; si no, Wash + monitor. – no significa no WPS.">
+                      title="Detección WPS (AIC raw WinUSB si hay AIC8800D80; si no, Wash + monitor): el resultado va al log. El ataque WPS no tiene ruta nativa en Windows.">
                 &#x1F511; WPS
               </button>
               <button class="scan-btn" id="scanClientsStopBtn" onclick="stopClientsScan()" style="background:#7a2b2b;display:none"
@@ -116,14 +116,13 @@
                   <th class="th-num th-signal" style="text-align:right">% Señal</th>
                   <th class="th-num th-channel" style="text-align:right">Canal</th>
                   <th class="th-num th-clients" style="text-align:right" title="Clientes vistos en una captura pasiva (cota inferior; un cliente dormido puede no verse)">Clientes</th>
-                  <th class="th-wps" title="WPS detectado por AIC raw / Wash; – = no medido, no equivale a no WPS">WPS</th>
                   <th class="th-security">Seguridad</th>
                   <th class="th-bssid">BSSID</th>
                 </tr>
               </thead>
               <tbody id="net-tbody">
                 <tr class="empty-row">
-                  <td colspan="8">
+                  <td colspan="7">
                     <div class="empty-state">
                       <span class="ei">&#128245;</span>
                       <p>Haz clic en <strong>Escanear</strong> para listar las redes</p>
@@ -289,7 +288,6 @@
               <button class="atk-chip" onclick="jumpSection('sec-flow')" title="Siempre visible: el camino corto (TX USB crudo WinUSB, captura Npcap, convertir, crack)">1 · Flujo</button>
               <button class="atk-chip" onclick="jumpSection('sec-crack')" title="Inspector .22000 + constructor hashcat">2 · Crack<span class="na-tag" id="na-sec-crack" title="No aplica a esta red según su perfil">no aplica</span></button>
               <button class="atk-chip" onclick="jumpSection('sec-wpa3')" title="Auditoría WPA3, rogue WPA2, Wacker">3 · WPA3<span class="na-tag" id="na-sec-wpa3" title="No aplica a esta red según su perfil">no aplica</span></button>
-              <button class="atk-chip" onclick="jumpSection('sec-wps')" title="wash, WPS PIN, PBC, Pixie Dust">4 · WPS</button>
               <button class="atk-chip" onclick="jumpSection('sec-inject')" title="aireplay-ng: deauth, inyección, ataques clásicos">5 · Inyecci&oacute;n<span class="na-tag" id="na-sec-inject" title="No aplica a esta red según su perfil">no aplica</span></button>
               <button class="atk-chip" onclick="jumpSection('sec-dos')" title="Beacon flood">6 · DoS</button>
               <button class="atk-chip" onclick="jumpSection('sec-evil')" title="Kit Evil Twin + verificación de candidato">7 · Evil Twin</button>
@@ -869,158 +867,6 @@
             </details>
 
             <!-- ══════════════════ WPS ══════════════════ -->
-            <details class="atk-section" id="sec-wps">
-              <summary class="section-title">4 &#183; &#x1F511; WPS <span style="font-size:10px;font-weight:600;color:var(--gray);border:1px solid var(--gray);border-radius:99px;padding:2px 10px;vertical-align:middle">wash OK &#183; ataques activos requieren TX</span></summary>
-              <div class="wizard">
-
-                <!-- Wash scan -->
-                <div class="wiz-step wiz-step--blue">
-                  <div class="wiz-head">
-                    <span class="wiz-n wiz-n--blue">&#x1F9FC;</span>
-                    <div>
-                      <h3 class="wiz-title">Wash scan (WPS)</h3>
-                      <p class="wiz-desc">Enumera APs con WPS y locked — wash.exe nativo.</p>
-                    </div>
-                  </div>
-                  <div class="atk-fields">
-                    <div class="field-row">
-                      <label>Interface:</label>
-                      <input id="wash-iface" type="text" placeholder="auto (\Device\NPF_WIFI_{GUID})">
-                    </div>
-                    <div class="field-row">
-                      <label>Canal:</label>
-                      <input id="wash-chan" type="number" min="1" max="165" placeholder="auto">
-                    </div>
-                  </div>
-                  <div class="wiz-btns">
-                    <button class="atk-btn atk-btn--blue" onclick="doCmd('wash_scan', doWashScan)">Escanear WPS</button>
-                  </div>
-
-                  <!-- Resultados wash: tabla visual + clic = usar como objetivo -->
-                  <div id="wash-results" style="max-height:230px;overflow-y:auto;margin-top:10px;border:1px solid var(--border);border-radius:8px;padding:2px 4px 6px">
-                    <table class="tbl">
-                      <thead>
-                        <tr>
-                          <th class="th-bssid">BSSID</th>
-                          <th class="th-num" style="text-align:right">CH</th>
-                          <th>WPS</th>
-                          <th>Lck</th>
-                          <th class="th-ssid">ESSID</th>
-                        </tr>
-                      </thead>
-                      <tbody id="wash-tbody">
-                        <tr class="empty-row">
-                          <td colspan="5">
-                            <div class="empty-state">
-                              <span class="ei">&#129534;</span>
-                              <p>Pulsa <strong>Escanear WPS</strong> · clic en una fila = usar como objetivo</p>
-                            </div>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                    <span id="wash-count" class="count-pill" style="display:none;margin:4px 6px 0"></span>
-                  </div>
-                </div>
-
-                <!-- WPS PIN bruteforce -->
-                <div class="wiz-step wiz-step--orange">
-                  <div class="wiz-head">
-                    <span class="wiz-n wiz-n--orange">&#x1F511;</span>
-                    <div>
-                      <h3 class="wiz-title">WPS PIN bruteforce</h3>
-                      <p class="wiz-desc">reaver.exe por defecto; bully.exe solo si existe (opcional). WSL2 (Linux) como alternativa si la interfaz no soporta inyección en Windows. Fija canal: reaver Win no cambia solo. Npcap + RTL8812AU/AR9271.</p>
-                    </div>
-                  </div>
-                  <div class="atk-fields">
-                    <div class="field-row">
-<label>Tool:</label>
-                        <select id="wps-tool"><option value="auto">auto (reaver, bully si existe)</option><option value="reaver">reaver.exe</option><option value="bully">bully.exe (opcional)</option><option value="wsl">wsl (WSL2)</option></select>
-                    </div>
-                    <div class="field-row">
-                      <label>Interface:</label>
-                      <input id="wps-iface" type="text" placeholder="auto (\Device\NPF_WIFI_{GUID})">
-                    </div>
-                    <div class="field-row">
-                      <label>Canal:</label>
-                      <input id="wps-chan" type="number" min="1" max="165" placeholder="auto">
-                    </div>
-                    <div class="field-row">
-                      <label>Objetivo:</label>
-                      <span id="wps-target-txt" style="flex:1;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">— sin seleccionar —</span>
-                    </div>
-                  </div>
-                  <div class="wiz-btns">
-                    <button class="atk-btn atk-btn--orange" onclick="doCmd('wps_pin_bruteforce', wpsBrute)">&#x25B6; Iniciar WPS PIN</button>
-
-                  </div>
-                  <!-- Resultado real (solo si el stdout trae PIN/PSK; nada inventado) -->
-                  <div id="wps-result" style="display:none;margin-top:10px;padding:8px 12px;border:1px solid var(--green);border-radius:8px;background:rgba(60,200,120,.07)">
-                    <div style="font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);margin-bottom:3px">Resultado WPS (stdout de reaver/bully)</div>
-                    <div id="wps-result-pin" style="font-family:monospace;font-size:13px;color:var(--green)"></div>
-                    <div id="wps-result-psk" style="font-family:monospace;font-size:13px;color:var(--green)"></div>
-                  </div>
-                </div>
-
-                <!-- WPS PBC -->
-                <div class="wiz-step wiz-step--orange">
-                  <div class="wiz-head">
-                    <span class="wiz-n wiz-n--orange">&#x1F511;</span>
-                    <div>
-                      <h3 class="wiz-title">WPS PBC</h3>
-                      <p class="wiz-desc">Ataque por Push-Button Configuration (PBC) — reaver-wps -S</p>
-                    </div>
-                  </div>
-                  <div class="atk-fields">
-                    <div class="field-row">
-                      <label>BSSID AP:</label>
-                      <input id="wpspbc-bssid" type="text" placeholder="AA:BB:CC:DD:EE:FF">
-                    </div>
-                    <div class="field-row">
-                      <label>Interface:</label>
-                      <input id="wpspbc-iface" type="text" placeholder="auto (\Device\NPF_WIFI_{GUID})">
-                    </div>
-                    <div class="field-row">
-                      <label>Canal:</label>
-                      <input id="wpspbc-chan" type="number" min="1" max="165" placeholder="auto">
-                    </div>
-                  </div>
-                  <div class="wiz-btns">
-                    <button class="atk-btn atk-btn--orange" onclick="doCmd('wps_pbc_attack', doWpsPbc)">WPS PBC</button>
-                    <button class="atk-btn atk-stop" style="background:var(--gray)" onclick="cancelCurrentAttack()">&#x25A0; Cancelar</button>
-                  </div>
-                </div>
-
-                <!-- WPS Pixie Dust -->
-                <div class="wiz-step wiz-step--orange">
-                  <div class="wiz-head">
-                    <span class="wiz-n wiz-n--orange">&#x26A1;</span>
-                    <div>
-                      <h3 class="wiz-title">WPS Pixie Dust</h3>
-                      <p class="wiz-desc">Ataque Pixie Dust (-K 1) sobre el E-Hash — obtiene el PIN WPS en segundos en chips vulnerables</p>
-                    </div>
-                  </div>
-                  <div class="atk-fields">
-                    <div class="field-row">
-                      <label>BSSID AP:</label>
-                      <input id="pixie-bssid" type="text" placeholder="AA:BB:CC:DD:EE:FF">
-                    </div>
-                    <div class="field-row">
-                      <label>Interface:</label>
-                      <input id="pixie-iface" type="text" placeholder="auto (\Device\NPF_WIFI_{GUID})">
-                    </div>
-                    <div class="field-row">
-                      <label>Canal:</label>
-                      <input id="pixie-chan" type="number" min="1" max="165" placeholder="auto">
-                    </div>
-                  </div>
-                  <div class="wiz-btns">
-                    <button class="atk-btn atk-btn--orange" onclick="doCmd('wps_pixiedust', doWpsPixieDust)">&#x26A1; Pixie Dust</button>
-                    <button class="atk-btn atk-stop" style="background:var(--gray)" onclick="cancelCurrentAttack()">&#x25A0; Cancelar</button>
-                  </div>
-                </div>
-              </div>
-            </details>
 
             <!-- ══════════════════ INYECCIÓN AIREPLAY-NG ══════════════════ -->
             <details class="atk-section" id="sec-inject">

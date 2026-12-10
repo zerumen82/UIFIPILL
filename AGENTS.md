@@ -1,5 +1,12 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.97 — WPS fuera de la UI; clientes reales verificados; checkpoint):**
+> verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`; NSIS
+> `UIFIPILL_1.0.97_x64-setup.exe` (69.020.454 B) + reinstall `/S` (ProductVersion 1.0.97
+> verificada; `aic_fw.exe` idéntico). Fuera la columna WPS y la sección de ataques WPS
+> PIN/PBC/Pixie (sin ruta nativa, D-04); se queda el botón de detección (wash/AIC, al log).
+> Clientes por red verificados reales sobre el pcap pasivo (cont. 73).
+>
 > **NOTA 2026-12-10 (versión 1.0.96 — Modo IA eliminado + auditoría de ataques; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / **127 handlers**, sin test:ia),
 > `npx vite build`, `cargo build --release` 0 warnings, `cargo clippy --lib` limpio,
@@ -423,9 +430,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.96**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.97**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.96_x64-setup.exe` (68.996.068 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.97_x64-setup.exe` (69.020.454 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
