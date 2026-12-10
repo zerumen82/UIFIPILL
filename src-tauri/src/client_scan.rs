@@ -642,9 +642,27 @@ pub async fn scan_clients_all(
                     packets += st.frames_on_freq as u64;
                     if st.frames_on_freq > 0 {
                         merge_counts(&mut acc, st.per_bssid);
-                        sampled = freqs.clone();
+                        // Honestidad por frecuencia (cont. 84): en DLT105 no hay
+                        // radiotap/canal por trama; solo se marca muestreada la
+                        // frecuencia de un AP VISTO (beacon/probe) en el pcap.
+                        // Antes cualquier trama marcaba TODAS como muestreadas
+                        // (falsos «0 clientes» en canales ni sintonizados).
+                        let seen: std::collections::HashSet<&str> =
+                            wps_seen_found.iter().map(|s| s.as_str()).collect();
+                        for (_, f, key) in &pairs {
+                            if seen.contains(key.as_str()) {
+                                if !sampled.contains(f) { sampled.push(*f); }
+                            } else {
+                                freq_reason.entry(*f).or_insert_with(|| {
+                                    format!("AIC: AP {} no visto en {} MHz en la ventana (0 beacons)", key, f)
+                                });
+                            }
+                        }
                         pcaps.push(r.pcap.clone());
-                        pcap_path = r.pcap;
+                        pcap_path = r.pcap.clone();
+                        if sampled.is_empty() {
+                            notes.push("AIC: tramas en el pcap pero ningún AP del escaneo visto en su frecuencia".into());
+                        }
                     } else {
                         for f in &freqs {
                             freq_reason.entry(*f).or_insert_with(|| "AIC: 0 tramas en la ventana".into());

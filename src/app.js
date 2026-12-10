@@ -468,28 +468,31 @@ async function profileTarget(bssid) {
     const p = await window.__invoke('profile_target', { bssid });
     window._profile = p;
     window._profileRetryCount = 0;
+    window._profileRetryFor = null;
     renderProfile(p);
   } catch (e) {
     // «No visible» también ocurre recién restaurada la antena (el driver
     // tarda unos segundos en re-enumerar para netsh): reintentar con
     // backoff en ambos casos en vez de declarar el BSSID invisible (cont. 75).
     const retryable = window._aicBusy || /no visible/i.test(String(e));
+    const retryKey = String(bssid).toUpperCase();
+    if (window._profileRetryFor !== retryKey) { window._profileRetryFor = retryKey; window._profileRetryCount = 0; }
     window._profileRetryCount = (window._profileRetryCount || 0) + 1;
-    if (retryable && !window._profileRetry && window._profileRetryCount <= 4) {
+    if (retryable && !window._profileRetry && window._profileRetryCount <= 10) {
       window._profileRetry = true;
       log('[perfil] antena aún no visible para netsh (captura pasiva o re-enumerando tras restaurar); reintentando el perfil en unos segundos…', 'info');
       let tries = 0;
       const retry = () => {
         tries++;
         if (window._aicBusy && tries < 40) { setTimeout(retry, 3000); return; }
-        window._profileRetry = false;
+        if (window._profileRetryFor === retryKey) window._profileRetry = false;
         const cur = String(valOrEmpty(($('attack-bssid') || {}).value)).toUpperCase();
-        if (cur === String(bssid).toUpperCase()) window.profileTarget(bssid);
+        if (cur === retryKey) window.profileTarget(bssid);
       };
       setTimeout(retry, 3000);
       return;
     }
-    if (retryable && window._profileRetry) return; // ya hay un reintento en curso para este objetivo
+    if (retryable && window._profileRetry && window._profileRetryFor === retryKey) return; // ya hay un reintento en curso para este objetivo
     log(`Perfilador: ${e}`, 'warn');
     if (box) box.style.display = 'none';
     clearRecommendations();
@@ -1333,17 +1336,26 @@ function pauseHunterForAttack() {
 }
 function resumeHunterIfPaused() {
   if (!window._hunterPaused) return;
-  window._hunterPaused = false;
   const wasAic = window._hunterPausedAic;
-  window._hunterPausedAic = false;
   if (wasAic) {
     const t = window._aicHuntTarget;
-    if (t && t.bssid && window._autoHunt && !window._aicHuntActive && !window._aicBusy) {
+    if (!t || !t.bssid || !window._autoHunt) { window._hunterPaused = false; window._hunterPausedAic = false; return; }
+    // Si la radio se ocupó entre el fin del ataque y este reanude (p. ej. la
+    // medición automática), reintentar en vez de perder el cazador (cont. 83).
+    let tries = 0;
+    const tryResume = () => {
+      if (window._aicHuntActive) return; // ya reanudado por otra vía
+      if (window._aicBusy && tries < 40) { tries++; setTimeout(tryResume, 3000); return; }
+      window._hunterPaused = false;
+      window._hunterPausedAic = false;
       log('[cazador-aic] reanudando tras el ataque contra ' + t.bssid + '…', 'info');
       setTimeout(() => window.startAicHunter(t.bssid, t.ssid, t.channel), 1200);
-    }
+    };
+    tryResume();
     return;
   }
+  window._hunterPaused = false;
+  window._hunterPausedAic = false;
   const t = window._hunterTarget;
   if (!t || !t.bssid) return;
   log('[cazador] reanudando tras el ataque contra ' + t.bssid + '…', 'info');
@@ -1915,34 +1927,53 @@ window.doScan = async function (opts = {}) {
     }
 
     if (result?.error) {
-      log(`ERROR: ${result.error}`, 'error');
-      renderHeader(`Error · ${result.error}`);
-      renderRows([]);
-      $('status-txt').textContent = 'Error';
-      // Sin límites: si netsh no ve nada (antena rebindeada a WinUSB — no es
-      // «WiFi» para netsh), intenta el scan USB crudo antes de rendirse.
-      log('Intentando escaneo USB crudo como alternativa…', 'info');
-      const okUsb = await window.usbRawScan();
-      $('status-txt').textContent = okUsb ? 'Listo · USB crudo' : 'Error';
-      $('count-pill').style.display = 'inline';
-      return;
+      // Mismo caso transitorio que networks==0 pero por la vía `error`:
+      // reintentar netsh tras una sesión AIC antes de rendirse (cont. 83).
+      const sinceCapE = window._aicLastCaptureEnd ? (Date.now() - window._aicLastCaptureEnd) : 1e9;
+      const huntE = !!(window._aicHuntActive || window._hunterPaused);
+      if (sinceCapE < 120000 || huntE) {
+        log('[scan] netsh aún sin redes tras captura AIC; reintentando…', 'info');
+        const retryUntilE = Date.now() + 30000;
+        while (Date.now() < retryUntilE && result?.error) {
+          await new Promise((r) => setTimeout(r, 1500));
+          try {
+            const rr = await window.__invoke('scan_wifi');
+            if (rr && !rr.error && (rr.networks || []).length) { result = rr; break; }
+            if (rr) result = rr;
+          } catch (e) { /* reintento */ }
+        }
+      }
+      if (result?.error) {
+        log(`ERROR: ${result.error}`, 'error');
+        renderHeader(`Error · ${result.error}`);
+        lastNets = []; syncTargetList(); renderRows([]);
+        $('status-txt').textContent = 'Error';
+        // Sin límites: si netsh no ve nada (antena rebindeada a WinUSB — no es
+        // «WiFi» para netsh), intenta el scan USB crudo antes de rendirse.
+        log('Intentando escaneo USB crudo como alternativa…', 'info');
+        const okUsb = await window.usbRawScan();
+        $('status-txt').textContent = okUsb ? 'Listo · USB crudo' : 'Error';
+        $('count-pill').style.display = 'inline';
+        return;
+      }
     }
 
     const nets = result?.networks || [];
-    lastNets = [...nets];   // guarda para el panel de ataque
-    syncTargetList();       // refresca el selector BSSID
+    // Con 0 redes transitorio (re-enumerando tras AIC) NO se pisa lastNets
+    // ni la tabla: se conserva lo anterior hasta que el reintento decida.
+    if (nets.length > 0) lastNets = [...nets];   // guarda para el panel de ataque
+    if (nets.length > 0) syncTargetList();       // refresca el selector BSSID
     log(`Escaneo completado en ${ms} ms · ${nets.length} redes encontradas`, 'info');
     renderHeader(`${ms} ms · ${nets.length} red${nets.length === 1 ? '' : 'es'} encontrada${nets.length === 1 ? '' : 's'}`);
     // E0-35: no heredar contadores de redes que ya no están en este escaneo.
+    // OJO: con 0 redes NO se borran (es el caso transitorio de arriba; se
+    // podan al fusionar la siguiente medición o al llegar un scan con redes).
     if (nets.length > 0) {
       const keep = new Set(nets.map(n => String(n.bssid || '').toUpperCase()));
       Object.keys(window._clientCounts || {}).forEach(k => { if (!keep.has(k)) delete window._clientCounts[k]; });
       Object.keys(window._clientSkips || {}).forEach(k => { if (!keep.has(k)) delete window._clientSkips[k]; });
-    } else {
-      window._clientCounts = {};
-      window._clientSkips = {};
     }
-    renderRows(nets);
+    if (nets.length > 0) renderRows(nets);
     if (nets.length === 0) {
       // P2: tras una captura AIC el dongle vuelve a vendor, pero Windows tarda
       // unos s en re-enumerar la interfaz WiFi (netsh=0 TRANSITORIO). Esperar y
@@ -1950,9 +1981,9 @@ window.doScan = async function (opts = {}) {
       // tiene chip y da exit 1 = ruido enganoso).
       const sinceCap = window._aicLastCaptureEnd ? (Date.now() - window._aicLastCaptureEnd) : 1e9;
       const huntActive = !!(window._aicHuntActive || window._aicHuntPaused);
-      if (sinceCap < 20000 || huntActive) {
+      if (sinceCap < 120000 || huntActive) {
         log('[scan] re-enumeracion WiFi tras captura/cazador AIC; esperando y reintentando netsh…', 'info');
-        const retryUntil = Date.now() + 12000;
+        const retryUntil = Date.now() + 30000;
         while (Date.now() < retryUntil) {
           await new Promise((r) => setTimeout(r, 1500));
           try {
@@ -1962,12 +1993,15 @@ window.doScan = async function (opts = {}) {
               lastNets = [...rn]; syncTargetList(); renderRows(rn);
               renderHeader(`${ms} ms · ${rn.length} redes encontradas`);
               $('status-txt').textContent = 'Listo'; $('count-pill').style.display = 'inline';
+              window.scheduleAutoMeasure();
               return;
             }
           } catch (e) { /* reintento */ }
         }
       }
       // Sin límites: netsh ve 0 redes → scan USB crudo automático (hopping 1-13).
+      // Recién aquí se vacían tabla/lista (antes se conservó lo anterior).
+      lastNets = []; syncTargetList(); renderRows([]);
       log('netsh ve 0 redes — lanzando escaneo USB crudo automáticamente…', 'info');
       const okUsb = await window.usbRawScan();
       $('status-txt').textContent = okUsb ? 'Listo · USB crudo' : 'Sin redes';
@@ -2134,10 +2168,9 @@ window.scanAllClientCounts = async function (manual) {
   // quedan `–`; con `clients:[]`, `0`; `skipped[]`, motivo real; nunca `0/N`
   // falso por resultados de una captura anterior.
   const scannedKeys = new Set(nets.map(n => String(n.bssid).toUpperCase()));
-  for (const k of scannedKeys) {
-    delete (window._clientCounts || {})[k];
-    delete (window._clientSkips || {})[k];
-  }
+  // Los contadores anteriores NO se borran al empezar: se podan al fusionar
+  // (medidos/skipped) para que la columna no parpadee a «–» mientras mide
+  // (cont. 83). El estado «midiendo…» ya lo indica la UI.
   // Orden por señal: si hay más canales que el máximo, se muestrean los mejores.
   const sorted = [...nets].sort((a, b) => (b.signal || 0) - (a.signal || 0));
   const bssids = sorted.map(n => n.bssid);
@@ -2159,7 +2192,13 @@ window.scanAllClientCounts = async function (manual) {
     const ifaceGuid = (roles.monitor && roles.monitor.guid) || null;
     log('[clientes] midiendo clientes por red (pasivo, '
       + (ifaceGuid ? 'monitor Npcap' : 'AIC por WinUSB (UAC)') + ')…', 'info');
-    const r = await window.__invoke('scan_clients_all', { bssids, channels, ifaceGuid, secondsPerFreq: manual ? null : 2 });
+    // Si Atacar precanceló durante el detect_adapters previo, el backend
+    // resetea su flag CLIENTS_CANCEL al entrar: re-emitir la cancelación.
+    if (window._clientsCancel) { try { window.__invoke('clients_scan_cancel'); } catch (e) {} }
+    const r = await window.__invoke('scan_clients_all', { bssids, channels, ifaceGuid, secondsPerFreq: null });
+    // Fin de sesión AIC real (o éxito de ruta monitor): marcar para que el
+    // próximo doScan reintente netsh mientras re-enumera (cont. 83).
+    if (r && (r.route === 'aic' || r.success)) window._aicLastCaptureEnd = Date.now();
     const secs = (r && r.seconds_per_freq) || 0;
     const stamp = Date.now();
     const measured = new Set();
@@ -2177,6 +2216,13 @@ window.scanAllClientCounts = async function (manual) {
       window._clientSkips[k] = s.reason || 'sin medir';
     });
     measured.forEach(k => { delete window._clientSkips[k]; });
+    // Poda al fusionar: lo escaneado que no se midió ESTA vez (aunque traiga
+    // motivo de skip) no conserva el contador anterior: si no, un AP que
+    // pasa a skipped seguiría mostrando el número viejo como fresco.
+    scannedKeys.forEach(k => {
+      if (!measured.has(k)) delete window._clientCounts[k];
+    });
+    if (measured.size > 0) window._clientsMeasuredAt = Date.now();
     // Detalle por red CON clientes en el log (la columna se pinta igual;
     // esto deja constancia en la consola de qué se ha visto y dónde).
     let listedClients = 0;
@@ -2249,7 +2295,8 @@ window.scanClientsNow = function () { return window.scanAllClientCounts(true); }
 // arranca tras el escaneo (arranque o rescan incluidos); si hay un
 // ataque/captura en curso se POSPONE 10 s (no se pierde) hasta que la antena
 // quede libre — Atacar nunca espera a una medición que aún no ha empezado.
-// En modo automático se mide a 2 s/canal (la manual, a 4 s/canal). El estado
+// En modo automático se mide a 4 s/canal (config clientsScan.secondsPerFreq,
+// cont. 84: misma sensibilidad que la manual). El estado
 // se indica en #clients-scan-status junto al checkbox.
 function setClientsStatus(txt) {
   const el = $('clients-scan-status');
@@ -2262,6 +2309,16 @@ window.scheduleAutoMeasure = function (delayMs) {
     return;
   }
   if (window._autoMeasureTimer) clearTimeout(window._autoMeasureTimer);
+  // Medición reciente (<90 s) Y sin redes actuales sin contar: no repetir el
+  // gasto de radio en cada rescan. Si hay redes nuevas sin contar, sí medir.
+  if (delayMs === undefined && window._clientsMeasuredAt && Date.now() - window._clientsMeasuredAt < 90000) {
+    const curNets = lastNets || [];
+    const uncovered = curNets.filter(n => !(window._clientCounts || {})[String(n.bssid || '').toUpperCase()]).length;
+    if (curNets.length > 0 && uncovered === 0) {
+      setClientsStatus('✓ clientes: medidos hace poco (se conserva)');
+      return;
+    }
+  }
   const delay = (typeof delayMs === 'number' && delayMs >= 0) ? delayMs : 250;
   if (delay <= 1000) {
     log('[clientes] medición automática de clientes programada tras el escaneo (se pospone sola si estás atacando).', 'info');
@@ -2285,7 +2342,7 @@ window.scheduleAutoMeasure = function (delayMs) {
       return;
     }
     window._autoMeasureDeferredLogged = false;
-    log('[clientes] medición automática pasiva en segundo plano (~1 min, 2 s/canal; Atacar la precancela)…', 'info');
+    log('[clientes] medición automática pasiva en segundo plano (~1-2 min, 4 s/canal; Atacar la precancela)…', 'info');
     try { await window.scanAllClientCounts(false); } catch (e) { log('[scan-auto] ' + e, 'warn'); }
   }, delay);
 };
