@@ -1,5 +1,16 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.106 — revisión log 23:55-00:07; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **90 passed / 8 ignored**,
+> `cargo test --bin aic_fw` **26 passed**, `cargo build --release` **0 warnings**,
+> `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.106_x64-setup.exe` (69.002.225 B) + reinstall `/S`
+> (ProductVersion 1.0.106 verificada; `aic_fw.exe` idéntico SHA256).
+> Single-flight + snapshot de objetivo en `simpleAttack`, `doScan` conserva
+> tabla/selección con captura AIC en curso, mensaje de canales capado y adiós
+> al WARN espurio de `refreshSabClients`. Detalle cont. 90; sin hardware nuevo.
+>
 > **NOTA 2026-12-11 (versión 1.0.105 — revisión log 22:35-23:21 + crack sin cuelgue + tope cazador; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **90 passed / 8 ignored**,
@@ -493,9 +504,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.105**
-  (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.105_x64-setup.exe` (68.993.372 B);
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.106**
+  (reinstalada `/S` currentUser 2026-12-11 desde
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.106_x64-setup.exe` (69.002.225 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

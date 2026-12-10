@@ -2036,8 +2036,9 @@ window.doScan = async function (opts = {}) {
       const huntE = !!(window._aicHuntActive || window._hunterPaused);
       if (sinceCapE < 120000 || huntE) {
         log('[scan] netsh aún sin redes tras captura AIC; reintentando…', 'info');
-        const retryUntilE = Date.now() + 30000;
-        while (Date.now() < retryUntilE && result?.error) {
+        const retryStartE = Date.now();
+        const retryUntilE = retryStartE + 30000;
+        while ((Date.now() < retryUntilE || ((window._aicBusy || window._autoMeasuring) && Date.now() < retryStartE + 120000)) && result?.error) {
           await new Promise((r) => setTimeout(r, 1500));
           try {
             const rr = await window.__invoke('scan_wifi');
@@ -2047,6 +2048,16 @@ window.doScan = async function (opts = {}) {
         }
       }
       if (result?.error) {
+        // 1.0.106: con captura AIC en curso netsh no puede ver la antena
+        // (WinUSB): no vaciar tabla/selección (perdería el objetivo de un
+        // ataque en espera; medido 2026-12-11 00:04). Escaneo pospuesto.
+        if (window._aicBusy || window._autoMeasuring) {
+          log('[scan] captura AIC en curso: netsh no puede ver la antena (WinUSB); se conserva la tabla y la selección anteriores (escaneo pospuesto, no vacío).', 'warn');
+          renderHeader(`${ms} ms · ${(lastNets || []).length} red(es) conservadas (captura en curso)`);
+          $('status-txt').textContent = 'Escaneo pospuesto (captura en curso)';
+          $('count-pill').style.display = 'inline';
+          return;
+        }
         log(`ERROR: ${result.error}`, 'error');
         renderHeader(`Error · ${result.error}`);
         lastNets = []; syncTargetList(); renderRows([]);
@@ -2079,11 +2090,15 @@ window.doScan = async function (opts = {}) {
       // reintentar netsh antes de saltar al scan USB crudo (RT3070, que aqui no
       // tiene chip y da exit 1 = ruido enganoso).
       const sinceCap = window._aicLastCaptureEnd ? (Date.now() - window._aicLastCaptureEnd) : 1e9;
-      const huntActive = !!(window._aicHuntActive || window._hunterPaused); // F7 cont.88: no `_aicHuntPaused`
+      const huntActive = !!(window._aicHuntActive || window._hunterPaused || window._aicBusy || window._autoMeasuring); // F7 cont.88 + 1.0.106
       if (sinceCap < 120000 || huntActive) {
         log('[scan] re-enumeracion WiFi tras captura/cazador AIC; esperando y reintentando netsh…', 'info');
-        const retryUntil = Date.now() + 30000;
-        while (Date.now() < retryUntil) {
+        const retryStart = Date.now();
+        const retryUntil = retryStart + 30000;
+        // 1.0.106: si la captura sigue en curso, el reintento se extiende
+        // con ella (tope 120 s): rendirse a los 30 s vaciaba la tabla a
+        // mitad de una captura de ~70-110 s.
+        while (Date.now() < retryUntil || ((window._aicBusy || window._autoMeasuring) && Date.now() < retryStart + 120000)) {
           await new Promise((r) => setTimeout(r, 1500));
           try {
             const rr = await window.__invoke('scan_wifi');
@@ -2098,6 +2113,17 @@ window.doScan = async function (opts = {}) {
             }
           } catch (e) { /* reintento */ }
         }
+      }
+      // 1.0.106: con captura AIC en curso netsh NO puede ver nada (la
+      // antena está en WinUSB): vaciar tabla/lista perdería el objetivo de
+      // un ataque en espera (medido 2026-12-11 00:04). Se conserva todo y
+      // el escaneo queda pospuesto, no vacío.
+      if (window._aicBusy || window._autoMeasuring) {
+        log('[scan] captura AIC en curso: netsh no puede ver la antena (WinUSB); se conserva la tabla y la selección anteriores (escaneo pospuesto, no vacío).', 'warn');
+        renderHeader(`${ms} ms · ${(lastNets || []).length} red(es) conservadas (captura en curso)`);
+        $('status-txt').textContent = 'Escaneo pospuesto (captura en curso)';
+        $('count-pill').style.display = 'inline';
+        return;
       }
       // Sin límites: netsh ve 0 redes → scan USB crudo automático (hopping 1-13).
       // Recién aquí se vacían tabla/lista (antes se conservó lo anterior).
@@ -2257,8 +2283,9 @@ function refreshSabClients() {
   if (!meta) return;
   const base = meta.dataset.base || (meta.textContent || '').split(' · 👥')[0];
   meta.dataset.base = base;
-  const bssid = valOrEmpty(($('attack-bssid') || {}).value)
-    || (typeof getSelectedBssid === 'function' ? (getSelectedBssid() || '') : '');
+  // 1.0.106: lectura silenciosa — sin fallback a getSelectedBssid(), que
+  // loguea un WARN "Selecciona un objetivo…" en cada medición sin selección.
+  const bssid = valOrEmpty(($('attack-bssid') || {}).value);
   const cc = bssid ? (window._clientCounts || {})[String(bssid).toUpperCase()] : null;
   meta.textContent = base + (cc ? ` · 👥 ${(cc.clients || []).length} cliente(s) vistos` : '');
 }
@@ -4293,6 +4320,31 @@ window.maybeStartAutoHunt = async function (bssid, ssid, channel) {
 
 // ── Ataque simple (UI: logs + Atacar/Detener) ───────────────────────────
 window.simpleAttack = async function () {
+  // 1.0.106 single-flight: un segundo clic mientras esta instancia aún
+  // espera (medición/captura en curso) NO debe crear un segundo
+  // orquestador que compita por claimAttack al liberarse la antena
+  // (medido 2026-12-11: dos esperas entrelazadas Livebox y TP-Link).
+  if (window._simpleOrchestrating) {
+    log('⚠️ Ya hay un ataque en curso; deténlo antes de lanzar otro.', 'warn');
+    return;
+  }
+  window._simpleOrchestrating = true;
+  const clearOrch = () => { window._simpleOrchestrating = false; };
+  // Snapshot del objetivo AL CLIC (1.0.106): las esperas siguientes pueden
+  // durar >1 min y un rescan intermedio puede vaciar campos/lista; la
+  // resolución posterior rellena solo huecos desde aquí, nunca pisa una
+  // selección nueva intacta.
+  const snapBssidRaw = String(valOrEmpty(($('attack-bssid') || {}).value) || valOrEmpty($('ultra-bssid')?.value) || '').trim();
+  const snapNet = snapBssidRaw
+    ? (lastNets || []).find(x => String(x.bssid || '').toUpperCase() === snapBssidRaw.toUpperCase())
+    : null;
+  const entrySnap = {
+    bssid: snapBssidRaw,
+    ssid: valOrEmpty($('ultra-ssid')?.value)
+      || (snapNet && snapNet.ssid && !/oculta/i.test(snapNet.ssid) ? snapNet.ssid : '')
+      || (window._profile && window._profile.ssid) || '',
+    channel: parseInt(snapNet && snapNet.channel, 10) || parseInt(selectedChannel(), 10) || 0,
+  };
   // B3: un ataque manual rearma el crack delegado aunque antes se pulsara
   // «Detener» (ese flag frena al cazador, no al botón Atacar).
   window._aicCancelRequested = false;
@@ -4316,10 +4368,12 @@ window.simpleAttack = async function () {
         currentAttackId = null;
       } else {
         log('Ya hay un ataque en curso. Pulsa Detener si quieres cancelarlo.', 'warn');
+        clearOrch();
         return;
       }
     } catch (e) {
       log('Error verificando procesos: ' + e, 'error');
+      clearOrch();
       return;
     }
   }
@@ -4344,6 +4398,7 @@ window.simpleAttack = async function () {
     }
     if (window._aicBusy) {
       log('La medición automática no se liberó en 120 s; pulsa Detener y reintenta el ataque.', 'error');
+      clearOrch();
       return;
     }
     log('[auto] antena liberada; sigue el ataque.', 'ok');
@@ -4365,6 +4420,7 @@ window.simpleAttack = async function () {
     }
     if (window._aicBusy) {
       log('La captura AIC en curso no terminó en 150 s; pulsa Detener y reintenta el ataque.', 'error');
+      clearOrch();
       return;
     }
     log('[auto] antena liberada; sigue el ataque.', 'ok');
@@ -4378,6 +4434,7 @@ window.simpleAttack = async function () {
     // F4 cont.88: pauseHunterForAttack ya pudo pausar el cazador; no dejar
     // `_hunterPaused` colgado si no llegamos al `try/finally`.
     try { resumeHunterIfPaused(); } catch (e) { /* reanudación best-effort */ }
+    clearOrch();
     return;
   }
   window._simpleOrchestrating = true;
@@ -4425,6 +4482,12 @@ window.simpleAttack = async function () {
 
     // 0) Objetivo (best effort)
     bssid = ($('attack-bssid')?.value || '').trim() || valOrEmpty($('ultra-bssid')?.value) || '';
+    // 1.0.106: si una espera larga + rescan intermedio vació los campos,
+    // rescatar el BSSID del clic (solo hueco vacío; selección intacta manda).
+    if (!bssid && entrySnap.bssid) {
+      bssid = entrySnap.bssid;
+      log('[auto] objetivo rescatado del clic (los campos se vaciaron durante la espera): ' + bssid, 'info');
+    }
     if (!bssid && !hasMaterial) {
       setStage('Escaneando redes…', 5);
       try { await window.doScan(); } catch (e) { log('Scan falló: ' + e, 'error'); }
@@ -4440,6 +4503,11 @@ window.simpleAttack = async function () {
       const n = lastNets.find(x => (x.bssid || '').toUpperCase() === bssid.toUpperCase()) || {};
       ssid = valOrEmpty($('ultra-ssid')?.value) || (n.ssid && !/oculta/i.test(n.ssid) ? n.ssid : '') || (window._profile && window._profile.ssid) || '';
       ch = parseInt(n.channel) || selectedChannel() || undefined;
+      // 1.0.106: huecos de SSID/canal desde el snapshot del clic (misma red).
+      if (entrySnap.bssid && entrySnap.bssid.toUpperCase() === bssid.toUpperCase()) {
+        if (!ssid && entrySnap.ssid) ssid = entrySnap.ssid;
+        if (!ch && entrySnap.channel) ch = entrySnap.channel;
+      }
       log(`Objetivo: ${ssid || '(oculta/desconocido)'} · ${bssid} · CH ${ch || '?'} · ${n.security || ''}`, 'ok');
       if (!(await window.ensureAttackTargetAuthorized({ bssid, ssid, channel: ch, source: 'simpleAttack' }))) {
         window._simpleStop = true; // impide que `finally` arranque auto-caza

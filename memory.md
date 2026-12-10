@@ -6603,3 +6603,19 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 **Release 1.0.105:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.105_x64-setup.exe`, **68.993.372 B**. Instalado `/S`, `ProductVersion=1.0.105`, `aic_fw.exe` SHA256 repo = instalado `84AE7DEDDAB97E3F359CF719EB8EE5C4FCEDDF4DE71EBAB4854CD9AB085B6020`.
 
 **Pendientes honestos:** sin re-test hardware/UAC/RF en esta versión; causa exacta de `reassoc=0` en MIWIFI/Livebox no confirmada desde disco (logs de esos intentos sobrescritos por La Fory); reescanear antes de atacar para traer `.a4` (alt-band) sigue siendo condición de la sesión, no bug confirmado. La clave en texto plano en el log queda como está (no compartir logs).
+
+## 2026-12-11 (cont. 90) - Revisión del log 23:55-00:07 (1.0.105 en uso); release 1.0.106
+
+**Método:** revisión del log pegado cruzado con el código (sin TX). Confirmado que lo de 1.0.105 funciona ahí: mensaje de arranque aclarado, perfilador con un solo aviso y texto honesto, detalle de deauth con cliente/candidates/flood (Livebox: flood=105/108 sin efecto y sin MFPR afirmado — cliente que ignora deauth+flood, RF no bug). El fix anti-doble-plan aún no observable: el extracto termina con TP-Link crackeando (rockyou SKIP por ledger 2026-12-08, best64 en curso).
+
+**Hallazgos corregidos (aprobados: completo A-D):**
+- Doble `simpleAttack` concurrente (clics repetidos mientras espera: Livebox 23:58:50+23:59:40, TP-Link 00:05:14+00:06:09, latidos entrelazados): single-flight al entrar (`_simpleOrchestrating` antes de cualquier espera, limpieza en returns tempranos) + snapshot del objetivo al clic que solo rellena huecos (bssid/ssid/canal) al resolver. Repro: contra 1.0.105 la segunda instancia procede y limpia el flag; con el fix vuelve al instante.
+- Rescan durante captura AIC vaciaba `lastNets`/selección y un ataque en espera despertaba con objetivo degradado (`(oculta/desconocido) CH ?`, 00:04:57): `doScan` conserva tabla/lista/selección si `_aicBusy/_autoMeasuring` al rendirse (ambas ramas) y el reintento netsh se extiende mientras dura la captura (tope 120 s). Repro con timers falsos: conserva, sin fallback USB.
+- Mensaje de clientes «9/8 canal(es)»: el contador mostrado se capa a las frecuencias pedidas (`sampled_shown`), también en el progreso `done`.
+- WARN espurio «Selecciona un objetivo…» al terminar la medición sin selección: `refreshSabClients` ya no cae a `getSelectedBssid()` (que loguea); lectura silenciosa.
+
+**Verificación:** `npm run lint` OK (87/86/127); `npx vite build` OK; `cargo test` completo OK; `cargo test --lib` **90 passed / 8 ignored**; `cargo test --bin aic_fw` **26 passed**; `cargo build --release` **0 warnings**; `cargo clippy --release --lib` **0 warnings**; repros JS cont.90 (4/4, con antes/después contra 1.0.105), cont.89 (5/5) y cont.88 (9/9).
+
+**Release 1.0.106:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.106_x64-setup.exe`, **69.002.225 B**. Instalado `/S`, `ProductVersion=1.0.106`, `aic_fw.exe` SHA256 repo = instalado `84AE7DEDDAB97E3F359CF719EB8EE5C4FCEDDF4DE71EBAB4854CD9AB085B6020`.
+
+**Pendientes honestos:** sin re-test hardware/UAC/RF; la precancelación de la medición AIC sigue sin acortar la sesión monmulti (limitación declarada en el propio log); el tope del cazador y el anti-doble-plan quedan verificados por repro/tests, no por un log real posterior todavía.

@@ -742,14 +742,18 @@ pub async fn scan_clients_all(
     let skipped = build_skipped(&pairs, &sampled_bssids, &freq_reason, max_freqs);
 
     let with_clients = per_network.iter().filter(|x| !x.clients.is_empty()).count();
+    // 1.0.106: `sampled` puede superar a las pedidas (AP oído de refilón en
+    // un canal adyacente en la ruta AIC): el contador visible nunca supera
+    // a las pedidas (antes se leía "9/8 canales").
+    let sampled_shown = sampled.len().min(freqs.len());
     let mut msg = if cancelled {
         format!("⏹️ Recuento detenido: parcial {}/{} canal(es) medidos · {} red(es), {} con clientes · ruta {route}.",
-            sampled.len(), freqs.len(), per_network.len(), with_clients)
+            sampled_shown, freqs.len(), per_network.len(), with_clients)
     } else if sampled.is_empty() {
         format!("⚠️ Captura pasiva sin tramas ({route}, {} canal(es), {secs} s/canal); no se puede afirmar 0 clientes.", freqs.len())
     } else {
         format!("✅ Clientes vistos (cota inferior) en {} red(es) medidas · {} con clientes · {} tramas · {}/{} canal(es) × {secs} s · ruta {route}.",
-            per_network.len(), with_clients, packets, sampled.len(), freqs.len())
+            per_network.len(), with_clients, packets, sampled_shown, freqs.len())
     };
     if !skipped.is_empty() && !cancelled {
         msg.push_str(&format!(" {} red(es) sin medir (ver motivo en la tabla).", skipped.len()));
@@ -759,7 +763,7 @@ pub async fn scan_clients_all(
         msg.push_str(" ⚠️ CRITICAL: el driver vendor de la antena NO se restauró (sigue en WinUSB); usa «Restaurar antena».");
     }
     let success = !sampled.is_empty() && restored_vendor && aic_ok && !cancelled;
-    emit_progress(&app, "done", &route, None, None, sampled.len(), freqs.len(),
+    emit_progress(&app, "done", &route, None, None, sampled_shown, freqs.len(),
         msg.clone());
     ScanClientsAllResult {
         success, message: msg, route, seconds_per_freq: secs, freqs: sampled,
