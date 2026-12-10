@@ -35,18 +35,10 @@ const handlers = new Set();
   for (const m of block.matchAll(/::([a-zA-Z0-9_]+)\s*,/g)) handlers.add(m[1]);
 }
 
-// Comandos de la lista blanca IA (cmd: '...' en IA_TOOL_SPECS): se invocan
-// vía __invoke(v.cmd), así que el literal no aparece en ningún __invoke('').
-// Se auditan aparte para no alterar el conteo publicado de invokes UI.
-const iaInvokes = new Set();
-for (const m of js.matchAll(/\bcmd:\s*['"]([a-zA-Z0-9_]+)['"]/g)) iaInvokes.add(m[1]);
 
 let bad = 0;
 for (const c of invokes) {
   if (!handlers.has(c)) { console.error('ORPHAN invoke (no handler):', c); bad++; }
-}
-for (const c of iaInvokes) {
-  if (!handlers.has(c)) { console.error('ORPHAN IA tool cmd (no handler):', c); bad++; }
 }
 const onclicks = new Set();
 for (const m of html.matchAll(/onclick="([a-zA-Z0-9_]+)\(/g)) onclicks.add(m[1]);
@@ -138,46 +130,25 @@ if (/alert\(\s*['"]click['"]\s*\)/.test(html)) {
   bad++;
 }
 
-// ── E0-18: Modo IA (tool-calling total) ────────────────────────────────────
-const iaSrc = fs.readFileSync(path.join(ROOT, 'src', 'js', 'ia.js'), 'utf8');
-const cmdsSrc = fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'commands.rs'), 'utf8');
-if (!/id="ia-mode-toggle"/.test(html)) {
-  console.error('REGRESSION: falta el interruptor #ia-mode-toggle en index.html (Modo IA E0-18).'); bad++;
+// ── Modo IA ELIMINADO (2026-12-10, cont. 72) ────────────────────────────────
+// Decisión del usuario: sin toggle, sin iaAttack, sin ia.js, sin comandos
+// ollama_*/ia_memory_*/generate_dictionary_ai. El flujo de ataque es solo el
+// determinista. Esto es una anti-regresión: nada de IA debe volver.
+if (/id="ia-mode-toggle"/.test(html) || /window\.iaAttack\s*=/.test(appSrc) ||
+    /commands::ollama_|ia_memory_add|generate_dictionary_ai/.test(lib) ||
+    fs.existsSync(path.join(ROOT, 'src', 'js', 'ia.js'))) {
+  console.error('REGRESSION: el Modo IA vuelve a estar cableado (eliminado el 2026-12-10, cont. 72).'); bad++;
 }
-if (!/window\._iaMode\s*=\s*false/.test(iaSrc)) {
-  console.error('REGRESSION: _iaMode no arranca en false — el ataque pasaría a modo IA sin querer.'); bad++;
-}
-if (!/if \(window\._iaMode\) return window\.iaAttack\(\);/.test(appSrc)) {
-  console.error('REGRESSION: simpleAttack no deriva al Modo IA cuando está activo.'); bad++;
-}
-if (!/window\.iaAttack\s*=\s*async function/.test(appSrc) || !/IA_TOOL_SPECS/.test(iaSrc)) {
-  console.error('REGRESSION: falta la ejecución IA o su lista blanca (E0-18).'); bad++;
-}
-if (!/GUID real inyectado/.test(appSrc) || !/ctx\.ssid/.test(appSrc)) {
-  console.error('REGRESSION: falta la inyección de GUID/SSID reales en los pasos de la IA (los marcadores `?` rompen el plan).'); bad++;
-}
-if (!/Plan SIN RESULTADOS/.test(appSrc)) {
-  console.error('REGRESSION: veredicto deshonesto — el plan debe decir CUÁNTOS pasos fallaron.'); bad++;
-}
-if (!/window\._attackAwaitingConfirm/.test(appSrc) || !/window\._attackAwaitingConfirm/.test(iaSrc)) {
-  console.error('REGRESSION: el watchdog no se pausa mientras espera confirmación (lock liberado a los 10 min).'); bad++;
-}
-// P0 (2026-11-26): el plan mínimo debe ser REACTIVO — verificar canal y detectar
-// clientes ANTES de cualquier deauth. Aceptamos tanto la guardia hasAction como
-// la nueva hasDiag, y exigimos que detect_clients esté en el plan mínimo.
-if (!/hasAction\(\)/.test(appSrc) || !/detect_clients['"]/.test(appSrc) ||
-    !/(paso\(s\) mínimo\(s\)|paso\(s\) de DIAGN[OÓ]STICO)/.test(appSrc)) {
-  console.error('REGRESSION: falta el plan mínimo REACTIVO del Modo IA (verify_channel_rf + detect_clients antes del deauth).'); bad++;
+if (!/Sin hash crackeable/.test(appSrc)) {
+  console.error('REGRESSION: veredicto deshonesto — el flujo debe decir «Sin hash crackeable» cuando no hay material.'); bad++;
 }
 // Auto-caza EAPOL (decisión usuario 2026-11-27): checkbox en UI + auto-inicio
-// en simpleAttack y en iaAttack (Modo IA), sin parar por falta de clientes.
+// en simpleAttack, sin parar por falta de clientes.
 const htmlSrc = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 if (!/id="auto-hunt-toggle"/.test(htmlSrc) || !/window\.maybeStartAutoHunt/.test(appSrc) ||
     !/maybeStartAutoHunt\(bssid, ssid, ch\)/.test(appSrc)) {
-  console.error('REGRESSION: falta la Auto-caza EAPOL (toggle UI o auto-inicio en ataque/Modo IA).'); bad++;
+  console.error('REGRESSION: falta la Auto-caza EAPOL (toggle UI o auto-inicio en ataque).'); bad++;
 }
-
-const toolsBlock = cmdsSrc.slice(cmdsSrc.indexOf('let tools = serde_json::json!(['), cmdsSrc.indexOf(']);', cmdsSrc.indexOf('let tools = serde_json::json!([')));
 
 // ── E0-20 fase 1: gate PMF + read-back de canal TX ──────────────────────────
 if (!/id="pmf-gate-note"/.test(html) || !/window\._pmfBlocked/.test(appSrc)) {
@@ -191,30 +162,26 @@ const usbTxToml = fs.readFileSync(path.join(ROOT, 'driver_re', 'usb_tx', 'Cargo.
 if (!/usb_raw_tx_preflight/.test(lib) || !/rt3070_chan_preflight/.test(usbRawSrc) || !/rt3070_chan_preflight/.test(usbTxToml)) {
   console.error('REGRESSION: falta el preflight de canal TX con read-back (E0-20).'); bad++;
 }
-if (!/capture_until_eapol/.test(lib) || !/eapol-detected/.test(appSrc) || !/window\.iaDeauthBurst/.test(appSrc)) {
+if (!/capture_until_eapol/.test(lib) || !/eapol-detected/.test(appSrc) || !/window\.deauthBurst/.test(appSrc)) {
   console.error('REGRESSION: falta el watcher EAPOL o la ráfaga deauth (E0-20 fase 2).'); bad++;
 }
-if (!/deauth_burst/.test(toolsBlock) || !/deauth_burst/.test(iaSrc)) {
-  console.error('REGRESSION: deauth_burst no está ofrecido/validado para la IA.'); bad++;
+if (!/window\.deauthBurst/.test(appSrc)) {
+  console.error('REGRESSION: falta la ráfaga deauth determinista (deauthBurst).'); bad++;
 }
 if (!/crack_backend_check/.test(lib) || !/crack_backend_check/.test(appSrc)) {
   console.error('REGRESSION: falta el preflight OpenCL al arrancar (D-07).'); bad++;
 }
 // E0-22: generador de diccionarios con fichero real
-if (!/generate_dictionary/.test(lib) || !/generate_dictionary/.test(iaSrc) || !/generate_dictionary/.test(toolsBlock)) {
+if (!/generate_dictionary/.test(lib)) {
   console.error('REGRESSION: falta la herramienta generadora de diccionarios (E0-22).'); bad++;
-}
-if (!/ia_memory_list/.test(lib) || !/iaMemoryContext/.test(iaSrc) || !/iaMemoryContext/.test(appSrc)) {
-  console.error('REGRESSION: falta la memoria local de la IA inyectada en el prompt (E0-23).'); bad++;
 }
 // E0-24 RETIRADO 2026-12-03: el auto-gatillo (wifi_probe_trigger) fabricaba un
 // cliente con clave inventada → su M2 no es crackeable. No debe volver a
-// registrarse ni a estar en la lista blanca del Modo IA.
-if (/connect::wifi_probe_trigger/.test(lib) || /cmd:\s*'wifi_probe_trigger'/.test(iaSrc) || /window\.iaTriggerHandshake\s*=/.test(appSrc)) {
-  console.error('REGRESSION: el auto-gatillo retirado (wifi_probe_trigger/iaTriggerHandshake) vuelve a estar cableado.'); bad++;
+if (/connect::wifi_probe_trigger/.test(lib) || /window\.iaTriggerHandshake\s*=/.test(appSrc)) {
+  console.error('REGRESSION: el auto-gatillo retirado (wifi_probe_trigger) vuelve a estar cableado.'); bad++;
 }
 // E0-25: PMKID provocado por Association Request
-if (!/usb_raw_assoc/.test(lib) || !/convert_assoc_pmkid/.test(lib) || !/iaPmkidProbe/.test(appSrc) || !/rt3070_assoc/.test(usbTxToml)) {
+if (!/usb_raw_assoc/.test(lib) || !/convert_assoc_pmkid/.test(lib) || !/rt3070_assoc/.test(usbTxToml)) {
   console.error('REGRESSION: falta el provocador de PMKID por USB crudo (E0-25).'); bad++;
 }
 if (!/wifi_reset_admin/.test(lib) || !/wifi_reset_admin/.test(appSrc) || !/reset_wifi\.ps1/.test(JSON.stringify(tauriConf))) {
@@ -224,7 +191,7 @@ if (!/startHunter/.test(appSrc) || !/maybeAutoHunter/.test(appSrc) || /hunter-bt
   console.error('REGRESSION: el cazador automático debe estar integrado sin botón y con logs en consola.'); bad++;
 }
 // E0-29: caza masiva DINAMICA (sin listas hardcoded de SSIDs).
-if (!/huntAllNetworks/.test(appSrc) || !/autoCrackHandshake/.test(appSrc) || !/cazar todas/.test(iaSrc) || !/scan_wifi/.test(appSrc) || /_huntAllStop/.test(appSrc) === false) {
+if (!/huntAllNetworks/.test(appSrc) || !/autoCrackHandshake/.test(appSrc) || !/scan_wifi/.test(appSrc) || /_huntAllStop/.test(appSrc) === false) {
   console.error('REGRESSION: falta el cazador masivo dinamico (E0-29) o su comando de consola.'); bad++;
 }
 // M-09: el usuario no quiere que vuelva a atacar solo tras reiniciar Windows.
@@ -240,11 +207,8 @@ if (!/pauseHunterForAttack/.test(appSrc) || !/resumeHunterIfPaused/.test(appSrc)
 if (!tauriConf?.bundle?.resources?.some(r => /rt3070_deauth\.exe/.test(r))) {
   console.error('REGRESSION: el instalador no incluye rt3070_deauth.exe (la IA no podría transmitir).'); bad++;
 }
-if (/"name":"(deauth|wps_pin)"/.test(toolsBlock)) {
-  console.error('REGRESSION: deauth/wps_pin ofrecidos como herramientas de IA — Npcap no inyecta en Windows (medido).'); bad++;
-}
-if (!/capture_packets/.test(toolsBlock) || !/restore_managed/.test(toolsBlock)) {
-  console.error('REGRESSION: faltan herramientas del pipeline en ollama_tools (E0-18).'); bad++;
+if (!/native_capture/.test(lib) || !/restore_managed/.test(lib)) {
+  console.error('REGRESSION: faltan comandos del pipeline nativo (native_capture/restore_managed).'); bad++;
 }
 
 // Fix 2026-11-30 (cazador): el monitor/captura debe usar la radio libre (RT73)
@@ -280,38 +244,12 @@ if (!/_hunterGen/.test(appSrc)) {
   console.error('REGRESSION: falta el token de generación del cazador (un ciclo viejo puede transmitir al objetivo anterior).'); bad++;
 }
 
-// 2026-12-03: cableado del Modo IA / modo automático con la única vía medida
-// cuando solo hay AIC8800D80 (monitor sin RX). Reglas que no deben romperse:
-//  - el Modo IA conoce aic_handshake/aic_deauth/aic_scan_clients;
-//  - los argumentos al invoke van en camelCase (durationSecs/pcapPath), no en
-//    snake_case (Tauri v2 rechaza `duration_secs`);
-//  - `trigger_handshake` NO está en la lista blanca;
-//  - las herramientas `experimental` no se ejecutan en flujo automático;
-//  - sin monitor o con RX muerta se omiten los pasos de captura/deauth;
-//  - Atacar/Auto con AIC sola derivan al handshake de 1 paso.
-if (!/aic_handshake\s*:/.test(iaSrc) || !/aic_deauth\s*:/.test(iaSrc) || !/aic_scan_clients\s*:/.test(iaSrc)) {
-  console.error('REGRESSION: el Modo IA no conoce aic_handshake/aic_deauth/aic_scan_clients (única vía medida con AIC sola).'); bad++;
+// Con AIC sola (sin monitor), Atacar deriva al handshake de 1 paso medido.
+if (!/let aicOnly = /.test(appSrc) || !/aic_handshake/.test(appSrc) || !/runAicHandshake/.test(appSrc)) {
+  console.error('REGRESSION: Atacar no deriva al handshake AIC de 1 paso cuando no hay monitor.'); bad++;
 }
-if (/trigger_handshake\s*:/.test(iaSrc)) {
-  console.error('REGRESSION: trigger_handshake vuelve a la lista blanca del Modo IA (M2 no crackeable).'); bad++;
-}
-if (!/durationSecs:/.test(iaSrc) || !/pcapPath:/.test(iaSrc) || /usb_raw_rx[^\n]*args:\s*a\s*=>\s*\(\{\s*duration_secs:/.test(iaSrc)) {
-  console.error('REGRESSION: usb_raw_rx/convert_ethernet_eapol envían snake_case a Tauri (duration_secs/pcap_path) — invoke inválido.'); bad++;
-}
-if (!/experimental\s*&&\s*!opts\.allowExperimental/.test(iaSrc)) {
-  console.error('REGRESSION: runToolLoop vuelve a ejecutar herramientas experimental en modo automático.'); bad++;
-}
-if (!/ctxDiag\.rxAlive/.test(appSrc) || !/RX muerta en monitor/.test(appSrc)) {
-  console.error('REGRESSION: falta el gate rx_alive en el plan del Modo IA (deauth a ciegas con monitor sordo).'); bad++;
-}
-if (!/onError:\s*async/.test(appSrc) || !/detect_clients falló/.test(appSrc)) {
-  console.error('REGRESSION: si detect_clients falla, el Modo IA vuelve a deautenticar a ciegas.'); bad++;
-}
-if (!/const aicOnly = /.test(appSrc) || !/aic_handshake/.test(appSrc) || !/runAicHandshake/.test(appSrc)) {
-  console.error('REGRESSION: Atacar/Modo IA no derivan al handshake AIC de 1 paso cuando no hay monitor.'); bad++;
-}
-if (!/aic_handshake/.test(toolsBlock) || !/aic_scan_clients/.test(toolsBlock) || !/aic_deauth/.test(toolsBlock)) {
-  console.error('REGRESSION: ollama_tools no ofrece las herramientas AIC (la IA no puede usar la vía medida).'); bad++;
+if (!/rx_alive/.test(appSrc) || !/monitor sin RX/.test(appSrc)) {
+  console.error('REGRESSION: falta el gate rx_alive en el flujo determinista (deauth a ciegas con monitor sordo).'); bad++;
 }
 
 // ── E0-35/E0-36: clientes conectados por red en la tabla de escaneo ─────────
@@ -343,16 +281,5 @@ if (/<td colspan="6">[\s\S]{0,200}empty-state/.test(html) || /<td colspan="6">[\
   console.error('REGRESSION: la tabla de escaneo volvió a 6 columnas sin la de clientes (E0-35).'); bad++;
 }
 
-// ── E0-19: Consola con tool-calling real ────────────────────────────────────
-if (!/t\.tool_calls/.test(iaSrc) || !/window\.iaConsoleAsk\s*=\s*async function/.test(iaSrc)) {
-  console.error('REGRESSION: la Consola vuelve a ignorar tool_calls (caerá en chat y el modelo se negará).'); bad++;
-}
-if (!/window\._iaConsoleTools/.test(iaSrc)) {
-  console.error('REGRESSION: falta la confirmación interactiva de la Consola (E0-19).'); bad++;
-}
-if (!/Contexto: seguridad WiFi/.test(iaSrc)) {
-  console.error('REGRESSION: falta el contexto de seguridad en el chat de la Consola (E0-19).'); bad++;
-}
-
 if (bad) { console.error('audit: ' + bad + ' issue(s)'); process.exit(1); }
-console.log('audit-wiring: OK (' + invokes.size + ' invokes, ' + onclicks.size + ' onclicks, ' + iaInvokes.size + ' IA cmds, ' + handlers.size + ' handlers)');
+console.log('audit-wiring: OK (' + invokes.size + ' invokes, ' + onclicks.size + ' onclicks, ' + handlers.size + ' handlers)');

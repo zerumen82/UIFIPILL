@@ -14,7 +14,6 @@ mod monitor_mode;
 pub mod pcap_convert;
 mod pmf;
 mod dictionary;
-mod ia_memory;
 mod eapol_convert;
 mod assoc_pmkid;
 mod client_scan;
@@ -108,10 +107,6 @@ pub fn run() {
             pcap_convert::pcap_to_22000,
             pmf::parse_pmf,
             dictionary::generate_dictionary,
-            dictionary::generate_dictionary_ai,
-            ia_memory::ia_memory_add,
-            ia_memory::ia_memory_list,
-            ia_memory::ia_memory_clear,
             eapol_convert::convert_ethernet_eapol,
             assoc_pmkid::convert_assoc_pmkid,
             client_scan::detect_clients,
@@ -156,10 +151,7 @@ pub fn run() {
             commands::wps_pbc_attack_bg,
             commands::wps_pixiedust_bg,
             commands::cleanup_temp_files,
-            commands::ollama_check,
             lab_config::get_lab_config,
-            commands::ollama_chat,
-            commands::ollama_tools,
             // puente WSL2 (motor RF dual, ROADMAP_WSL2 Fase 5)
             wsl::wsl_exec,
             wsl::wsl_attach,

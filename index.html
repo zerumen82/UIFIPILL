@@ -182,10 +182,6 @@
               <button id="simple-stop-btn" class="atk-btn atk-stop" onclick="simpleStop()" style="padding:12px 22px;font-size:14px;font-weight:700;background:var(--red)">&#9632; Detener</button>
               <button id="simple-pwnagotchi-btn" class="atk-btn" onclick="simplePwnagotchiKit()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Guía para capturar con Pwnagotchi (RPi, externo) y crackear aquí">Kit Pwnagotchi</button>
               <button id="attack-rescan-btn" class="atk-btn" onclick="window.rescanNow()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Volver a escanear redes a la carta (NO recarga la app ni borra los logs)">&#x21BB; Rescanear</button>
-              <label id="ia-mode-label" title="Si está activo, Atacar usa solo tool-calling de Ollama; los pasos se ejecutan automáticamente sin confirmación (se registran en consola)" style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)">
-                <input type="checkbox" id="ia-mode-toggle" onchange="setIaMode(this.checked)" />
-                <span>Modo IA</span>
-              </label>
               <label id="auto-hunt-label" title="Auto-caza EAPOL: al lanzar un ataque, el cazador sigue en bucle atacando y buscando EAPOLs hasta capturar. Solo para con Detener." style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)">
                 <input type="checkbox" id="auto-hunt-toggle" checked onchange="setAutoHunt(this.checked)" />
                 <span>Auto-caza EAPOL</span>
@@ -212,7 +208,7 @@
               <!-- Consola ÚNICA: verbose en vivo + historial + terminal IA en un solo panel -->
               <div class="console-term console-unified" id="console-term" style="margin-top:8px">
                 <div class="console-toolbar">
-                  <strong style="font-size:12.5px">Consola · logs + IA</strong>
+                  <strong style="font-size:12.5px">Consola · logs</strong>
                   <span style="flex:1"></span>
                   <button id="live-toggle" class="console-tool" onclick="toggleLive()">&#x1F4FA; Ocultar verbose</button>
                   <button class="console-tool" onclick="clearAllConsoles()">&#10005; Limpiar</button>
@@ -221,10 +217,6 @@
                 <div id="console-lines" class="console-view ia-view console-scroll">
                   <pre id="live-cv" class="console-inline">─ Logs en tiempo real (stdout/stderr) ─</pre>
                   <pre id="cv" class="console-inline"></pre>
-                </div>
-                <div class="console-input-row">
-                  <span class="console-prompt">❯</span>
-                  <input id="console-input" class="console-input" type="text" placeholder="Pregunta o comando para la IA (Enter)…" autocomplete="off" spellcheck="false" />
                 </div>
               </div>
             </div>
@@ -383,7 +375,7 @@
                     <button class="atk-btn atk-btn--blue" onclick="usbRawSniffLong()">&#x1F3A7; Escucha larga (sostenida, cancelable)</button>
                     <button class="atk-btn" onclick="usbRawRestore()">&#x21A9;&#xFE0F; Restaurar antena (WiFi normal)</button>
                     <button class="atk-btn atk-btn--green" onclick="usbRawHandshake()">&#x1F3AF; Handshake: deauth+captura UNA antena</button>
-                    <button class="atk-btn atk-btn--red" onclick="iaPrepareTx()">&#x26A1; Preparar TX (WinUSB)</button>
+                    <button class="atk-btn atk-btn--red" onclick="prepareTx()">&#x26A1; Preparar TX (WinUSB)</button>
                     <button class="atk-btn atk-btn--red" onclick="usbRawAttackCycle()">&#x1F300; CICLO: deauth + aviso captura</button>
                     <button class="atk-btn" onclick="usbRawDiag()">&#x1FA79; Diagnóstico</button>
                   </div>

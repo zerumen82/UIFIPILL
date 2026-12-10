@@ -387,4 +387,9 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   resumen por intento y pausa (cont. 69). **Ajuste cont. 70**: WPS se parsea
   del mismo pcap de la sesión de clientes (sin segunda sesión WinUSB) y
   Atacar precancela la auto-medición en vez de rechazarse.
+- **Modo IA eliminado (2026-12-10, cont. 72)**: E0-18 (tool-calling), E0-19
+  (consola IA) y E0-23 (memoria IA) quedan **retirados por decisión del
+  usuario** — sin toggle, sin `ia.js`, sin comandos `ollama_*`/`ia_memory_*`/
+  `generate_dictionary_ai` (127 comandos). El ataque es solo el flujo
+  determinista; el auditor guarda una anti-regresión para que no vuelva.
 

@@ -1,35 +1,6 @@
 {
   "version": 1,
-  "note": "Fuente única de constantes (medidas). Consumida por backend Tauri, frontend IA y verificada contra el driver RT3070 en tests.",
-  "ollama": {
-    "model": "hermes3:8b",
-    "timeoutSecs": 180,
-    "chatTimeoutSecs": 60,
-    "numPredict": 256,
-    "temperature": 0.1
-  },
-  "ia": {
-    "maxSteps": 12,
-    "ollamaTimeoutMs": 125000,
-    "ollamaChatTimeoutMs": 60000,
-    "deauthCount": 8,
-    "deauthReason": 7,
-    "deauthDelayMs": 100,
-    "targetedDeauthCount": 5,
-    "durationSeconds": 60,
-    "captureSeconds": 15,
-    "usbRxSeconds": 15,
-    "usbRxMaxSeconds": 120,
-    "detectClientsSeconds": 12,
-    "pmkidChannel": 11,
-    "triggerSeconds": 15,
-    "generateLimit": 400,
-    "reasonDefault": 7,
-    "confirm": false,
-    "restoreOnExit": true,
-    "autoPrepareTx": true,
-    "prepareTimeoutSecs": 30
-  },
+  "note": "Fuente única de constantes (medidas). Consumida por backend Tauri, frontend y verificada contra el driver RT3070 en tests.",
   "clientsScan": {
     "note": "Recuento pasivo de clientes por red (E0-35). Es una COTA INFERIOR: solo se ven STAs que transmiten durante la ventana. secondsPerFreq x canales muestreados = duracion total.",
     "secondsPerFreq": 4,

@@ -500,6 +500,9 @@ pub async fn check_injection_capability(iface_guid: String) -> InjectionCheckRes
         let mut cts = vec![0xC4, 0x00, 0x00, 0x00];
         cts.extend_from_slice(&macb);
         let rc = (w.sendpacket)(h, cts.as_ptr(), cts.len() as c_int);
+        // Leer el error ANTES de cerrar: tras close() el handle ya no vale
+        // (use-after-close: el mensaje de fallo salía corrupto).
+        let send_err = w.err_str(h);
         (w.close)(h);
         if rc == 0 {
             return InjectionCheckResult {
@@ -510,12 +513,11 @@ pub async fn check_injection_capability(iface_guid: String) -> InjectionCheckRes
                 ),
             };
         }
-        let e = w.err_str(h);
         InjectionCheckResult {
             supported: false,
             message: format!(
-                "X Inyección NO soportada: pcap_sendpacket rc=-1 en {} (DLT {}).\nError: {}\n\nEste adaptador/driver no permite inyección 802.11 en Windows+Npcap.\nOpciones:\n  1) Usa un adaptador con driver Dot11 completo (RTL8812AU/AR9271).\n  2) Usa el motor WSL2 (requiere usbipd + distro Linux).",
-                dev, datalink_name(dlt), e
+                "X Inyección NO soportada: pcap_sendpacket rc={rc} en {} (DLT {}).\nError: {}\n\nEste adaptador/driver no permite inyección 802.11 en Windows+Npcap.\nOpciones:\n  1) Usa un adaptador con driver Dot11 completo (RTL8812AU/AR9271).\n  2) Usa la vía WinUSB (AIC8800D80 / RT3070) para TX/deauth.",
+                dev, datalink_name(dlt), send_err
             ),
         }
     }

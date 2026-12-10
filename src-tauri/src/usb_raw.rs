@@ -166,7 +166,9 @@ pub async fn usb_raw_tx_beacon(ssid: String, channel: u8, count: u32) -> UsbRawR
             msg.push_str(&format!(" | TXDONE: {txdone} confirmaciones{}", if txdone_ok { " (TX al aire OK)" } else { " (FALLOS de TX: ¿canal/PA?)" }));
         }
         UsbRawResult {
-            success: r.success && had_written,
+            // TXDONE success=true es la evidencia de salida al aire; sin ella
+            // (o sin frames escritos) NO es éxito aunque el USB acepte (cont. 72).
+            success: r.success && had_written && txdone_ok,
             message: msg,
             output: r.output,
         }
@@ -658,7 +660,16 @@ pub async fn usb_raw_assoc(ssid: String, bssid: String, channel: u8) -> UsbRawRe
         let r = run_usb_tool(&exe, &[ssid.trim(), &b, &chan]);
         out.push_str("\n--- assoc ---\n");
         out.push_str(&r.output);
-        UsbRawResult { success: r.success, message: r.message, output: out }
+        // El binario imprime su veredicto (assoc_ok=/pmkid=SI/no) pero nunca
+        // sale con código !=0: éxito solo con init OK y veredicto positivo
+        // (asociación aceptada o PMKID visto). Antes: exit 0 = éxito siempre.
+        let verdict = r.output.lines().rev().find(|l| l.contains("assoc_ok=")).unwrap_or("").to_string();
+        let assoc_ok = verdict.contains("assoc_ok=true") || verdict.contains("pmkid=SI");
+        UsbRawResult {
+            success: init.success && r.success && assoc_ok,
+            message: if verdict.is_empty() { r.message.clone() } else { verdict },
+            output: out,
+        }
     }).await.unwrap_or_else(|_| UsbRawResult { success: false, message: "join error".into(), output: String::new() })
 }
 

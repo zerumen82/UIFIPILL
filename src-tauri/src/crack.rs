@@ -353,6 +353,9 @@ pub async fn crack_custom(
 
     let shell = app.shell();
     let cracked_out = format!("{}.cracked", hash_abs);
+    // Sin .cracked obsoleto: leerlo tras una corrida fallida daría la
+    // contraseña de una sesión anterior como si fuera de esta (cont. 72).
+    let _ = std::fs::remove_file(&cracked_out);
     // Igual para la wordlist: si el usuario escribe un nombre relativo, debe
     // resolverse respecto al CWD de la app, no al de hashcat.
     let wordlist_abs = wordlist.as_deref().map(to_abs);

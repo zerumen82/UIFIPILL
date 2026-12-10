@@ -903,7 +903,10 @@ pub async fn verify_channel_rf(guid: String, secs: Option<u64>, bssid: Option<St
         None => return ChannelVerifyResult::error(format!("BSSID inválido: {bssid_str}"), 0),
     };
     let s = secs.unwrap_or(3).clamp(2, 10);
-    let tmp = std::env::temp_dir().join("chan_verify.pcap");
+    // Nombre único por llamada: dos verificaciones concurrentes no deben
+    // pisarse el pcap temporal (falsa confirmación de canal cruzada).
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("chan_verify_{}_{}.pcap", std::process::id(), nanos));
     let _ = std::fs::remove_file(&tmp);
     let cap = crate::capture::native_capture(guid.clone(), Some(s), Some(tmp.to_string_lossy().to_string())).await;
     if !cap.success {

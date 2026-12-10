@@ -24,7 +24,10 @@ pub struct WslExecResult {
 
 impl WslExecResult {
     fn ok(stdout: String, stderr: String, exit_code: Option<i32>, message: String) -> Self {
-        WslExecResult { success: true, stdout, stderr, exit_code, message }
+        // Éxito = exit 0, sin excepciones (antes: true incondicional, lo que
+        // hacía ver en verde hasta `wsl_kill` sin procesos; cont. 72). Las
+        // recetas con timeout interno ajustan su éxito aparte (124+fichero).
+        WslExecResult { success: exit_code == Some(0), stdout, stderr, exit_code, message }
     }
     fn err(msg: String) -> Self {
         WslExecResult {
@@ -341,6 +344,7 @@ pub async fn wsl_health(app: AppHandle, iface: Option<String>) -> WslExecResult 
     let t = wsl_exec(app.clone(), "/usr/sbin/iw".into(), Some(vec!["dev".into(), iface.clone(), "info".into()]), None, Some(20)).await;
     let is_monitor = t.stdout.contains("type monitor");
     report.push_str(&format!("3. Modo: {}\n", if is_monitor { "monitor OK".to_string() } else { "managed (los ataques RF requieren monitor: usa 'Monitor de WSL2' o sudo iw wlan0 set monitor control)".to_string() }));
+    ok_all &= is_monitor;
 
     // 4) Canal actual
     let ch = t.stdout.lines().find(|l| l.trim().starts_with("channel")).map(|l| l.trim().to_string()).unwrap_or_else(|| "canal ?".into());
@@ -423,9 +427,19 @@ async fn wsl_stream_run(
             return WslExecResult::err(msg);
         }
     };
+    // Generación de ESTE lanzamiento: no matar al terminar una ejecución
+    // posterior que reutilice el id, ni dejar huérfano un child previo.
+    let my_gen = {
+        let mut g = state.run_generations.lock().unwrap();
+        let e = g.entry(attack_id.to_string()).or_insert(0);
+        *e += 1;
+        *e
+    };
     {
         let mut map = state.running_attacks.lock().unwrap();
-        map.insert(attack_id.to_string(), child);
+        if let Some(prev) = map.insert(attack_id.to_string(), child) {
+            let _ = prev.kill();
+        }
     }
 
     let mut stdout_all = String::new();
@@ -481,8 +495,12 @@ async fn wsl_stream_run(
         crate::emit_stream(app, attack_id, &out, &err);
     }
     {
-        let mut map = state.running_attacks.lock().unwrap();
-        map.remove(attack_id);
+        let still_mine = state.run_generations.lock().unwrap()
+            .get(attack_id).copied() == Some(my_gen);
+        if still_mine {
+            let mut map = state.running_attacks.lock().unwrap();
+            map.remove(attack_id);
+        }
     }
     let ok = exit_code == Some(0);
     let _ = app.emit("attack-completed", serde_json::json!({
@@ -602,6 +620,10 @@ pub async fn wsl_pmkid_capture(
     }
     let mut r = sudo_timeout(&app, tool, dur, "hcxdumptool").await;
     let exists = std::path::Path::new(&win_pcapng).exists();
+    // timeout INT interno: exit 124 con el fichero capturado NO es fallo.
+    if r.exit_code == Some(124) && std::fs::metadata(&win_pcapng).map(|m| m.len()).unwrap_or(0) > 24 {
+        r.success = true;
+    }
     r.message = format!(
         "{}\nSalida: {}{}",
         r.message,
@@ -645,6 +667,9 @@ pub async fn wsl_airodump(
     }
     let mut r = sudo_timeout(&app, tool, dur, "airodump-ng").await;
     let csv = format!("{}-01.csv", win_prefix);
+    if r.exit_code == Some(124) && std::fs::metadata(&csv).map(|m| m.len()).unwrap_or(0) > 24 {
+        r.success = true;
+    }
     r.message = format!(
         "{}\nCSV: {}{}",
         r.message,
@@ -1085,6 +1110,7 @@ pub async fn vh_use(app: AppHandle, address: String) -> WslExecResult {
     )
     .await;
     if r.stdout.contains("API Timeout") || r.stderr.contains("API Timeout") {
+        r.success = false;
         r.message = format!(
             "{}\nUSE rechazado: el servidor trial NO permite cliente consola (exige licencia de pago, foro VirtualHere #4683). Alternativa gratis: cliente GUI Linux bajo WSLg, o seguir con usbipd.",
             r.message
@@ -1112,6 +1138,7 @@ pub async fn vh_stop(app: AppHandle, address: String) -> WslExecResult {
     )
     .await;
     if r.stdout.contains("API Timeout") || r.stderr.contains("API Timeout") {
+        r.success = false;
         r.message = format!(
             "{}\nSTOP no aplicado (el dispositivo no estaba en uso en WSL2 o el servidor no respondió). Nada que devolver.",
             r.message
@@ -1204,12 +1231,16 @@ pub async fn vh_rf_check(
         cap.stderr.lines().last().unwrap_or(""),
         if fw_tail.is_empty() { "(sin líneas rt28/firmware)" } else { &fw_tail },
     );
-    WslExecResult::ok(
+    let mut res = WslExecResult::ok(
         stdout,
         String::new(),
         cap.exit_code,
         format!("RF-check {} → {}.", iface, verdict),
-    )
+    );
+    // Éxito solo si el veredicto es VIVA (antes: ok() incondicional en verde
+    // incluso con «RF MUERTA»).
+    res.success = captured_some;
+    res
 }
 
 #[cfg(test)]

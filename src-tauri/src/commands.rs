@@ -199,6 +199,41 @@ async fn run_bin(app: &AppHandle, exe: &str, args: &[String]) -> CmdResponse {
     }
 }
 
+/// Como `run_bin` pero fijando el CWD: hashcat resuelve ./OpenCL/ y los
+/// kernels respecto a su CWD; desde la carpeta de la app instalada fallaba
+/// con "./OpenCL/: No such file or directory" (D-07). Lo usan los cracks
+/// síncronos pmkid_crack/crack_handshake.
+async fn run_bin_cwd(app: &AppHandle, exe: &str, args: &[String], cwd: &std::path::Path) -> CmdResponse {
+    if let Err(hint) = require_bin(exe) {
+        return CmdResponse {
+            success: false, output: String::new(),
+            stderr: hint, exit_code: None,
+        };
+    }
+    let exe_abs = resolve_bin_abs(exe);
+    let shell = app.shell();
+    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_ref()).collect();
+    match shell.command(&exe_abs).current_dir(cwd).args(&arg_refs).output().await {
+        Ok(data) => {
+            let stdout = String::from_utf8_lossy(&data.stdout).into_owned();
+            let stderr = String::from_utf8_lossy(&data.stderr).into_owned();
+            let sync_id = "sync";
+            emit_chunked(app, sync_id, "stdout", &stdout);
+            emit_chunked(app, sync_id, "stderr", &stderr);
+            CmdResponse {
+                success:   data.status.success(),
+                output:    stdout,
+                stderr,
+                exit_code: data.status.code(),
+            }
+        }
+        Err(e) => CmdResponse {
+            success: false, output: String::new(),
+            stderr: e.to_string(), exit_code: None,
+        },
+    }
+}
+
 /// Preflight: el binario debe existir (ruta directa o PATH) antes de lanzarlo.
 /// Devuelve Ok(()) o un mensaje accionable con el hint de instalación.
 fn require_bin(exe: &str) -> Result<(), String> {
@@ -415,10 +450,13 @@ pub async fn pmkid_capture(app: AppHandle, bssid: String, channel: Option<u8>, d
         "--bssid".into(), bssid.clone(),
     ];
     if ch > 0 { args.push("--channel".into()); args.push(ch.to_string()); }
+    // Sin fichero previo: el éxito exige el pcapng DE ESTA captura.
+    let _ = std::fs::remove_file(&outfile);
     let r = run_bin(&app, prog.to_str().unwrap_or("hcxdumptool.exe"), &args).await;
     let mut body = format!("Binario: {}\nArchivo: {}\nInterface: {}\n\n{}", prog.display(), outfile, iface_in, r.output);
     body = with_iface_warn(body, &iface_warn);
-    CmdResponse { success: r.success, output: wrap(&format!("PMKID Capture · {} · Canal={} · {}s", bssid, ch, dur), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
+    let ok = r.success && std::fs::metadata(&outfile).map(|m| m.len()).unwrap_or(0) > 24;
+    CmdResponse { success: ok, output: wrap(&format!("PMKID Capture · {} · Canal={} · {}s", bssid, ch, dur), &body, ok), stderr: r.stderr, exit_code: r.exit_code }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -467,11 +505,12 @@ pub async fn pmkid_crack(app: AppHandle, hash_file: String, wordlist: Option<Str
         "-m".into(), "22000".into(),
         "-a".into(), mode.to_string(),
         "-o".into(), cracked_out.clone(),
-        "--force".into(),
+        "--force".into(), "--potfile-disable".into(),
         hash_file.clone(),
         wordlist_bin.clone(),
     ];
-    let r = run_bin(&app, prog.to_str().unwrap_or("hashcat.exe"), &args).await;
+    let wd = prog.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let r = run_bin_cwd(&app, prog.to_str().unwrap_or("hashcat.exe"), &args, &wd).await;
     // Éxito real = hashcat escribió el .cracked (ver nota en crack_handshake).
     let pw_line = std::fs::read_to_string(&cracked_out).ok()
         .and_then(|t| t.lines().map(str::trim).find(|l| !l.is_empty()).map(|s| s.to_string()));
@@ -541,6 +580,14 @@ fn parse_wps_pin(out: &str) -> Option<String> {
                 if !pin.is_empty() { return Some(pin); }
             }
         }
+        // bully imprime "Pin is '12345678'" (sin "wps pin" ni ':'): sin esto
+        // un PIN hallado por bully se contaba siempre como fallo.
+        if ll.contains("pin is") {
+            if let Some(rest) = l.split("is").nth(1) {
+                let pin = rest.trim().trim_matches(['\'', '"', ' ', '*', ':']).to_string();
+                if !pin.is_empty() && pin.chars().all(|c| c.is_ascii_digit()) { return Some(pin); }
+            }
+        }
     }
     None
 }
@@ -548,6 +595,14 @@ fn parse_wps_pin(out: &str) -> Option<String> {
 fn parse_wpa_psk(out: &str) -> Option<String> {
     for line in out.lines() {
         let ll = line.to_lowercase();
+        // bully: "Key is 'password'" (sin ':' tras la clave).
+        if ll.contains("key is") {
+            if let Some(rest) = line.split("is").nth(1) {
+                let k = rest.trim().trim_matches(['\'', '"', ' ', '*', ':']).to_string();
+                if !k.is_empty() && !k.to_lowercase().contains("unknown") { return Some(k); }
+            }
+            continue;
+        }
         if (ll.contains("wpa psk") || ll.contains("wpa key") || ll.contains("psk:")) && line.contains(':') {
             if let Some(k) = line.split(':').next_back() {
                 let k = k.trim().trim_matches(['\'', '"', ' ']).to_string();
@@ -721,12 +776,13 @@ pub async fn crack_handshake(app: AppHandle, hash_file: String, wordlist: Option
     let _ = std::fs::remove_file(&cracked_out);
     let args: Vec<String> = vec![
         "-m".into(), mode_str.into(), "-a".into(), atk.to_string(),
-        "-o".into(), cracked_out.clone(), "--force".into(),
+        "-o".into(), cracked_out.clone(), "--force".into(), "--potfile-disable".into(),
         "--status".into(), "--status-timer=10".into(),
         "--session".into(), session_name.clone().unwrap_or_else(|| "uifipill".into()),
         hash_file.clone(), wordlist_bin.clone(),
     ];
-    let r = run_bin(&app, prog.to_str().unwrap_or("hashcat.exe"), &args).await;
+    let wd = prog.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let r = run_bin_cwd(&app, prog.to_str().unwrap_or("hashcat.exe"), &args, &wd).await;
     // Éxito real = hashcat escribió el .cracked (stdout siempre contiene ':' por
     // los status/headers: parsear ahí da falsos positivos).
     let pw_line = std::fs::read_to_string(&cracked_out).ok()
@@ -741,6 +797,22 @@ pub async fn crack_handshake(app: AppHandle, hash_file: String, wordlist: Option
 }
 
 
+/// Puerta de inyección para la familia aireplay: si Npcap no puede inyectar
+/// en esta interfaz (lo normal en Windows, #85), se responde `success:false`
+/// ANTES de lanzar binarios que o bien fallan al instante o cuelgan para
+/// siempre (fakeauth/arp-replay son bucles sin fin vía run_bin síncrono).
+async fn injection_gate(iface: &str) -> Option<CmdResponse> {
+    let inj = crate::capture::check_injection_capability(iface.to_string()).await;
+    if inj.supported { return None; }
+    Some(CmdResponse {
+        success: false,
+        output: wrap("Sin inyección Npcap", &format!(
+            "La inyección por Npcap no está disponible en esta interfaz ({}).\nLos ataques aireplay-ng no pueden transmitir en Windows con este adaptador (Npcap #85, medido).\nUsa la vía WinUSB (AIC8800D80 / RT3070) para deauth/TX por USB crudo.", inj.message), false),
+        stderr: inj.message,
+        exit_code: None,
+    })
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMANDO 12 — DEAUTH INJECTION  (aireplay-ng Windows nativo)
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -749,6 +821,7 @@ pub async fn deauth_inject(app: AppHandle, bssid: String, client_mac: Option<Str
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
     let cnt  = count.unwrap_or(10);
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
+    if let Some(g) = injection_gate(&iface_in).await { return g; }
     let mut args = vec!["--deauth".into(), cnt.to_string(), "-a".into(), bssid.clone()];
     if let Some(ref c) = client_mac { args.push("-c".into()); args.push(c.clone()); }
     args.push(iface_in.clone());
@@ -763,16 +836,12 @@ pub async fn deauth_inject(app: AppHandle, bssid: String, client_mac: Option<Str
 // ═══════════════════════════════════════════════════════════════════════════════
 #[command]
 pub async fn disassoc_inject(app: AppHandle, bssid: String, client_mac: Option<String>, count: Option<u8>, iface: Option<String>) -> CmdResponse {
-    let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
-    let cnt  = count.unwrap_or(5);
-    let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let mut args = vec!["--disassociate".into(), cnt.to_string(), "-a".into(), bssid.clone()];
-    if let Some(ref c) = client_mac { args.push("-c".into()); args.push(c.clone()); }
-    args.push(iface_in.clone());
-    let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
-    let body = format!("Binario: {}\nBSSID: {}\nClientes: {}\nPaquetes: {}\nInterface: {}\n\n{}", prog.display(), bssid, client_mac.as_deref().unwrap_or("broadcast"), cnt, iface_in, r.output);
-    let body = with_iface_warn(body, &iface_warn);
-    CmdResponse { success: r.success, output: wrap(&format!("Disassoc · {}", bssid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
+    // aireplay-ng 1.7 NO tiene modo --disassociate (verificado en el binario
+    // embarcado: ni usage ni long_options). Lanzarlo era un error de uso
+    // disfrazado de éxito por exit 0. Honesto: no se lanza nada.
+    let _ = (&app, count, iface);
+    let body = format!("aireplay-ng no tiene modo de disociación en la versión embarcada (1.7).\nPara desconectar un cliente usa «Deauth» (deauth_inject) o la vía WinUSB (AIC8800D80 / RT3070), que sí transmiten, y observa la re-asociación.\n\nBSSID: {}\nCliente: {}", bssid, client_mac.as_deref().unwrap_or("broadcast"));
+    CmdResponse { success: false, output: wrap(&format!("Disassoc · {}", bssid), &body, false), stderr: String::new(), exit_code: None }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -782,8 +851,9 @@ pub async fn disassoc_inject(app: AppHandle, bssid: String, client_mac: Option<S
 pub async fn arp_replay_inject(app: AppHandle, target_bssid: String, address: Option<String>, iface: Option<String>) -> CmdResponse {
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
+    if let Some(g) = injection_gate(&iface_in).await { return g; }
     let addr = address.filter(|s| !s.trim().is_empty());
-    let mut args = vec!["--arpreply".into(), "-b".into(), target_bssid.clone()];
+    let mut args = vec!["--arpreplay".into(), "-b".into(), target_bssid.clone()];
     if let Some(a) = &addr { args.push("-h".into()); args.push(a.clone()); }
     args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
@@ -831,7 +901,8 @@ pub async fn wps_pbc_attack(app: AppHandle, bssid: String, iface: Option<String>
     let mut body = format!("Binario: {}\nBSSID: {}\nInterface: {}\nCanal: {}\nModo: WPS PBC (-S)\n\n{}", prog.display(), bssid, iface_in, channel.map(|c| c.to_string()).unwrap_or("auto".into()), r.output);
     if let Some(w) = iface_warn { body = format!("{}\n\n{}", w, body); }
     if let Some(w) = ch_warn { body = format!("{}\n\n{}", w, body); }
-    let ok = pin.is_some();
+    // En PBC la evidencia natural es el PIN o el PSK negociado (botón pulsado).
+    let ok = pin.is_some() || psk.is_some();
     let mut summary = match (&pin, &psk) {
         (Some(p), Some(k)) => format!("✅ WPS PIN: {}\n✅ WPA PSK: {}", p, k),
         (Some(p), None) => format!("✅ WPS PIN: {}", p),
@@ -849,6 +920,7 @@ pub async fn wps_pbc_attack(app: AppHandle, bssid: String, iface: Option<String>
 pub async fn chopchop_inject(app: AppHandle, target_bssid: String, source_mac: Option<String>, iface: Option<String>) -> CmdResponse {
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
+    if let Some(g) = injection_gate(&iface_in).await { return g; }
     let src_mac   = source_mac.filter(|s| !s.trim().is_empty());
     let out_file = format!("chopchop_{}.xor", target_bssid.replace(':', ""));
     let mut args = vec!["--chopchop".into(), "-b".into(), target_bssid.clone()];
@@ -872,7 +944,7 @@ pub async fn rogue_ap(app: AppHandle, essid: String, bssid: Option<String>, chan
     let ch        = channel.unwrap_or(1);
     let mut args = vec!["--essid".into(), essid.clone()];
     if let Some(b) = &bssid_val { args.push("-b".into()); args.push(b.clone()); }
-    args.push("-c".into()); args.push(ch.to_string()); args.push("-W".into()); args.push("2".into()); args.push(iface_in.clone());
+    args.push("-c".into()); args.push(ch.to_string()); args.push("-W".into()); args.push("1".into()); args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("airbase-ng.exe"), &args).await;
     let bssid_val = bssid_val.unwrap_or_else(|| "(aleatorio de airbase)".into());
     let body = format!("Binario: {}\nESSID: {}\nBSSID: {}\nCanal: {}\nInterface: {}\n\n{}", prog.display(), essid, bssid_val, ch, iface_in, r.output);
@@ -907,6 +979,7 @@ pub async fn fakeauth_inject(app: AppHandle, bssid: String, source_mac: Option<S
     let src_mac = source_mac.filter(|s| !s.trim().is_empty());
     let dly = delay.unwrap_or(1);
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
+    if let Some(g) = injection_gate(&iface_in).await { return g; }
     let mut args = vec!["--fakeauth".into(), dly.to_string(), "-a".into(), bssid.clone()];
     if let Some(m) = &src_mac { args.push("-h".into()); args.push(m.clone()); }
     args.push(iface_in.clone());
@@ -945,8 +1018,9 @@ pub async fn wps_pixiedust(app: AppHandle, bssid: String, iface: Option<String>,
     if let Some(w) = iface_warn { summary = format!("{}\n{}", w, summary); }
     if let Some(w) = ch_warn { summary = format!("{}\n{}", w, summary); }
     if let Some(w) = inj_warn { summary = format!("{}\n{}", w, summary); }
-    let ok = pin.is_some();
-    // Éxito honesto = PIN recuperado (ver nota en wps_pin_bruteforce).
+    // Pixie Dust: evidencia = PIN o PSK recuperado.
+    let ok = pin.is_some() || psk.is_some();
+    // Éxito honesto = credencial recuperada (ver nota en wps_pin_bruteforce).
     CmdResponse { success: ok, output: wrap(&format!("WPS Pixie Dust · {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code }
 }
 
@@ -1074,13 +1148,16 @@ pub async fn wash_scan(
     let timeout = if channel.is_some() { 30 } else { 60 };
     let r = run_bin_bg_opts(&app, &state, "wash_scan", &prog_s, &args, Some(timeout)).await;
     let entries = parse_wash(&r.output);
+    // parse_wash incluye filas SIN WPS (wps_version=""): el éxito y el
+    // conteo «Redes WPS» cuentan solo las que sí traen versión WPS.
+    let wps_n = entries.iter().filter(|e| !e.wps_version.is_empty()).count();
     let mut body = format!(
         "Binario: {}\nInterface: {}\nCanal: {}\nDuración: {}s (survey acotado)\nRedes WPS: {}\n\n{}",
         prog.display(),
         iface_in,
         channel.map(|c| c.to_string()).unwrap_or("todos".into()),
         timeout,
-        entries.len(),
+        wps_n,
         r.output
     );
     if let Some(w) = iface_warn {
@@ -1095,11 +1172,12 @@ pub async fn wash_scan(
             body
         );
     }
-    // Éxito honesto = filas WPS parseadas de salida real (el kill del timeout es
-    // esperado, no un fallo; exit_code llega de un proceso terminado a la fuerza).
+    // Éxito honesto = filas CON versión WPS parseadas de salida real (el kill
+    // del timeout es esperado, no un fallo; exit_code llega de un proceso
+    // terminado a la fuerza). Las filas sin WPS no cuentan como éxito.
     Ok(WashResult {
-        success: !entries.is_empty(),
-        output: wrap("Wash Scan WPS", &body, !entries.is_empty()),
+        success: wps_n > 0,
+        output: wrap("Wash Scan WPS", &body, wps_n > 0),
         stderr: r.stderr,
         exit_code: r.exit_code,
         entries,
@@ -1148,7 +1226,8 @@ pub async fn cafe_latte_attack(app: AppHandle, bssid: String, client_mac: Option
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
     let mac = client_mac.filter(|s| !s.trim().is_empty());
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let mut args = vec!["--cafe-latte".into(), "-a".into(), bssid.clone()];
+    if let Some(g) = injection_gate(&iface_in).await { return g; }
+    let mut args = vec!["--caffe-latte".into(), "-a".into(), bssid.clone()];
     if let Some(m) = &mac { args.push("-h".into()); args.push(m.clone()); }
     args.push(iface_in.clone());
     let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
@@ -1163,13 +1242,12 @@ pub async fn cafe_latte_attack(app: AppHandle, bssid: String, client_mac: Option
 // ═══════════════════════════════════════════════════════════════════════════════
 #[command]
 pub async fn interactive_inject(app: AppHandle, iface: Option<String>) -> CmdResponse {
-    let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
-    let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let args = vec!["--interactive".into(), iface_in.clone()];
-    let r = run_bin(&app, prog.to_str().unwrap_or("aireplay-ng.exe"), &args).await;
-    let body = format!("Binario: {}\nInterface: {}\n\n{}", prog.display(), iface_in, r.output);
-    let body = with_iface_warn(body, &iface_warn);
-    CmdResponse { success: r.success, output: wrap(&format!("Interactive Inject · {}", iface_in), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
+    // --interactive exige seleccionar paquetes por teclado (TTY): imposible
+    // desde un invoke sin stdin interactivo. Honesto: no se lanza nada que
+    // vaya a quedarse esperando entrada para siempre.
+    let _ = (&app, iface);
+    let body = "El modo --interactive de aireplay-ng requiere una terminal interactiva (selección de paquetes por teclado), que la app no puede proporcionar.\nUsa deauth dirigido con la vía WinUSB (AIC8800D80 / RT3070) o chopchop/cafe-latte no interactivos.";
+    CmdResponse { success: false, output: wrap("Interactive Inject", body, false), stderr: String::new(), exit_code: None }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1180,6 +1258,7 @@ pub async fn fragment_inject(app: AppHandle, bssid: String, source_mac: Option<S
     let prog = tool_path("AIRPLAY_PATH", "aireplay-ng.exe");
     let src_mac = source_mac.filter(|s| !s.trim().is_empty());
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
+    if let Some(g) = injection_gate(&iface_in).await { return g; }
     let mut args = vec!["--fragment".into(), "-a".into(), bssid.clone()];
     if let Some(m) = &src_mac { args.push("-h".into()); args.push(m.clone()); }
     args.push(iface_in.clone());
@@ -1540,11 +1619,12 @@ pub async fn wash_scan_bg(app: AppHandle, state: State<'_, AppState>, iface: Opt
     let timeout = if channel.is_some() { 30 } else { 60 };
     let r = run_bin_bg_opts(&app, &state, &attack_id, &prog_s, &args, Some(timeout)).await;
     let entries = parse_wash(&r.output);
-    let body = format!("Redes WPS: {}\n\n{}", entries.len(), r.output);
+    let wps_n = entries.iter().filter(|e| !e.wps_version.is_empty()).count();
+    let body = format!("Redes WPS: {}\n\n{}", wps_n, r.output);
     let body = with_opt_warn(body, &iface_warn);
     let body = with_opt_warn(body, &ch_warn);
-    // Éxito honesto = filas reales parseadas (el kill del timeout es esperado).
-    let ok = !entries.is_empty();
+    // Éxito honesto = filas CON versión WPS (el kill del timeout es esperado).
+    let ok = wps_n > 0;
     Ok(CmdResponse { success: ok, output: wrap("Wash Scan BG", &body, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
@@ -1564,6 +1644,7 @@ pub async fn wps_pbc_attack_bg(app: AppHandle, state: State<'_, AppState>, bssid
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
     let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
     let pin = parse_wps_pin(&r.output);
+    let psk = parse_wpa_psk(&r.output);
     let mut summary = match &pin {
         Some(p) => format!("OK PIN:{} | {}", p, r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
         None => format!("PBC BG ejecutado. {}", r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
@@ -1571,8 +1652,8 @@ pub async fn wps_pbc_attack_bg(app: AppHandle, state: State<'_, AppState>, bssid
     summary = with_opt_warn(summary, &iface_warn);
     summary = with_opt_warn(summary, &ch_warn);
     summary = with_opt_warn(summary, &inj_warn);
-    // Éxito honesto = PIN parseado (mismo criterio que la vía síncrona).
-    let ok = pin.is_some();
+    // Éxito honesto = PIN o PSK parseado (en PBC el PSK es la evidencia natural).
+    let ok = pin.is_some() || psk.is_some();
     Ok(CmdResponse { success: ok, output: wrap(&format!("WPS PBC BG {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
@@ -1592,6 +1673,7 @@ pub async fn wps_pixiedust_bg(app: AppHandle, state: State<'_, AppState>, bssid:
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
     let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
     let pin = parse_wps_pin(&r.output);
+    let psk = parse_wpa_psk(&r.output);
     let mut summary = match &pin {
         Some(p) => format!("OK PIN:{} | {}", p, r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
         None => format!("Pixie BG ejecutado. {}", r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
@@ -1599,8 +1681,8 @@ pub async fn wps_pixiedust_bg(app: AppHandle, state: State<'_, AppState>, bssid:
     summary = with_opt_warn(summary, &iface_warn);
     summary = with_opt_warn(summary, &ch_warn);
     summary = with_opt_warn(summary, &inj_warn);
-    // Éxito honesto = PIN parseado (mismo criterio que la vía síncrona).
-    let ok = pin.is_some();
+    // Éxito honesto = PIN o PSK parseado (mismo criterio que la vía síncrona).
+    let ok = pin.is_some() || psk.is_some();
     Ok(CmdResponse { success: ok, output: wrap(&format!("WPS Pixie BG {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
@@ -1744,210 +1826,3 @@ CC:D8:43:9F:BC:61   11  00  2.0  No   RalinkTe  sagemcomDEF0_Plus
 }
 
 
-#[derive(Debug, Clone, Serialize)]
-pub struct OllamaStatus {
-    pub available: bool,
-    pub models: Vec<String>,
-    pub error: Option<String>,
-}
-
-#[tauri::command]
-pub async fn ollama_check() -> OllamaStatus {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(3)).build() {
-        Ok(c) => c,
-        Err(e) => return OllamaStatus { available: false, models: vec![], error: Some(e.to_string()) },
-    };
-    match client.get("http://localhost:11434/api/tags").send().await {
-        Ok(resp) if resp.status().is_success() => {
-            #[derive(serde::Deserialize)]
-            struct Tag { name: String }
-            #[derive(serde::Deserialize)]
-            struct Tags { models: Option<Vec<Tag>> }
-            let models = match resp.json::<Tags>().await {
-                Ok(t) => t.models.unwrap_or_default().into_iter().map(|m| m.name).collect(),
-                Err(e) => return OllamaStatus { available: true, models: vec![], error: Some(e.to_string()) },
-            };
-            OllamaStatus { available: true, models, error: None }
-        }
-        Ok(resp) => OllamaStatus { available: false, models: vec![], error: Some(format!("HTTP {}", resp.status())) },
-        Err(e) => OllamaStatus { available: false, models: vec![], error: Some(e.to_string()) },
-    }
-}
-#[derive(Debug, Clone, Serialize)]
-pub struct OllamaChatResult {
-    pub success: bool,
-    pub response: String,
-    pub error: Option<String>,
-}
-
-#[tauri::command]
-pub async fn ollama_chat(prompt: String, model: Option<String>) -> OllamaChatResult {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(crate::lab_config::num("ollama.chatTimeoutSecs", OLLAMA_CHAT_TIMEOUT_SECS))).build() {
-        Ok(c) => c,
-        Err(e) => return OllamaChatResult { success: false, response: String::new(), error: Some(e.to_string()) },
-    };
-    let model = model.unwrap_or_else(|| crate::lab_config::text("ollama.model", OLLAMA_DEFAULT_MODEL));
-    let body = serde_json::json!({
-        "model": model,
-        "prompt": prompt,
-        "stream": false
-    });
-    match client.post("http://localhost:11434/api/generate").json(&body).send().await {
-        Ok(resp) if resp.status().is_success() => {
-            #[derive(serde::Deserialize)]
-            struct Gen { response: Option<String> }
-            match resp.json::<Gen>().await {
-                Ok(g) => OllamaChatResult { success: true, response: g.response.unwrap_or_default(), error: None },
-                Err(e) => OllamaChatResult { success: false, response: String::new(), error: Some(e.to_string()) },
-            }
-        }
-        Ok(resp) => OllamaChatResult { success: false, response: String::new(), error: Some(format!("HTTP {}", resp.status())) },
-        Err(e) => OllamaChatResult { success: false, response: String::new(), error: Some(e.to_string()) },
-    }
-}
-#[derive(Debug, Clone, Serialize)]
-pub struct ToolCall {
-    pub name: String,
-    pub arguments: serde_json::Value,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct OllamaToolsResult {
-    pub success: bool,
-    pub response: String,
-    pub tool_calls: Vec<ToolCall>,
-    pub error: Option<String>,
-}
-
-/// Config local del orquestador Ollama. Valores MEDIDOS: 180 s de timeout
-/// y num_predict=256 permiten tool_calls reales en qwen2.5:7b; hermes3:8b es el
-/// default usado por `ollama_tools`. (NOTA: sin sistema de config en Rust; cuando
-/// se añada `spec/01`, mover estos valores a él.)
-const OLLAMA_DEFAULT_MODEL: &str = "hermes3:8b";
-const OLLAMA_TIMEOUT_SECS: u64 = 180;
-const OLLAMA_NUM_PREDICT: u32 = 256;
-const OLLAMA_TEMPERATURE: f64 = 0.1;
-const OLLAMA_CHAT_TIMEOUT_SECS: u64 = 60;
-
-#[tauri::command]
-pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsResult {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(crate::lab_config::num("ollama.timeoutSecs", OLLAMA_TIMEOUT_SECS))).build() {
-        Ok(c) => c,
-        Err(e) => return OllamaToolsResult { success: false, response: String::new(), tool_calls: vec![], error: Some(e.to_string()) },
-    };
-    let model = model.unwrap_or_else(|| crate::lab_config::text("ollama.model", OLLAMA_DEFAULT_MODEL));
-
-    // Lista blanca de herramientas del Modo IA (E0-18). Solo pasos del pipeline
-    // que pueden ejecutarse de verdad en Windows. NO incluir `deauth` ni
-    // `wps_pin`: Npcap no inyecta (err 31/203, medido) y la IA perdería tiempo.
-    let tools = serde_json::json!([
-        {"type":"function","function":{"name":"scan_networks","description":"Escanea redes WiFi cercanas","parameters":{"type":"object","properties":{}}}},
-        {"type":"function","function":{"name":"profile_target","description":"Perfilado informativo del BSSID objetivo","parameters":{"type":"object","properties":{"bssid":{"type":"string"}},"required":["bssid"]}}},
-        {"type":"function","function":{"name":"keygen_detect","description":"Detecta keygen de fabricante (Thomson/Comtrend)","parameters":{"type":"object","properties":{"ssid":{"type":"string"}},"required":["ssid"]}}},
-        {"type":"function","function":{"name":"detect_adapters","description":"Lista adaptadores WiFi y su GUID para Npcap","parameters":{"type":"object","properties":{}}}},
-        {"type":"function","function":{"name":"activate_monitor","description":"Activa modo monitor en la antena","parameters":{"type":"object","properties":{"iface_guid":{"type":"string"},"channel":{"type":"integer"}},"required":["iface_guid"]}}},
-        {"type":"function","function":{"name":"capture_packets","description":"Captura paquetes 802.11 en pasivo (pcap) durante duration_seconds","parameters":{"type":"object","properties":{"iface_guid":{"type":"string"},"duration_seconds":{"type":"integer"}},"required":["iface_guid"]}}},
-        {"type":"function","function":{"name":"convert_pcap","description":"Convierte un pcap/pcapng a hash .22000","parameters":{"type":"object","properties":{"pcap_path":{"type":"string"}},"required":["pcap_path"]}}},
-        {"type":"function","function":{"name":"inspect_hash","description":"Inspecciona un .22000 (PMKID/handshake/ESSID)","parameters":{"type":"object","properties":{"hash_path":{"type":"string"}},"required":["hash_path"]}}},
-        {"type":"function","function":{"name":"crack_hash","description":"Lanza el plan de crack sobre un .22000 real","parameters":{"type":"object","properties":{"hash_file":{"type":"string"},"ssid":{"type":"string"},"bssid":{"type":"string"}},"required":["hash_file"]}}},
-        {"type":"function","function":{"name":"restore_managed","description":"Devuelve la antena a modo managed al terminar","parameters":{"type":"object","properties":{"iface_guid":{"type":"string"}},"required":["iface_guid"]}}},
-        {"type":"function","function":{"name":"deauth_burst","description":"Rafaga de deauth por USB crudo (RT3070) contra el BSSID, con preflight de canal y watcher EAPOL","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"channel":{"type":"integer"},"target_mac":{"type":"string"}},"required":["bssid","channel"]}}},
-        {"type":"function","function":{"name":"generate_dictionary","description":"Genera un diccionario real de candidatos del objetivo en tools/wordlists/ y devuelve ruta y numero de lineas","parameters":{"type":"object","properties":{"ssid":{"type":"string"},"bssid":{"type":"string"},"hints":{"type":"string"}},"required":["ssid"]}}},
-        {"type":"function","function":{"name":"generate_dictionary_ai","description":"Pide a Ollama (LOCAL) que proponga candidatas de contraseña y escribe un wordlist REAL en tools/wordlists/; devuelve ruta y numero REAL de lineas. Solo redes propias/autorizadas","parameters":{"type":"object","properties":{"ssid":{"type":"string"},"bssid":{"type":"string"},"hints":{"type":"string"},"limit":{"type":"integer"}},"required":["ssid"]}}},
-        {"type":"function","function":{"name":"detect_clients","description":"Detecta STAs/clientes REALES asociados a un BSSID desde captura en monitor; imprescindible antes de deautenticar","parameters":{"type":"object","properties":{"iface_guid":{"type":"string"},"bssid":{"type":"string"},"duration_seconds":{"type":"integer"}},"required":["iface_guid","bssid"]}}},
-        {"type":"function","function":{"name":"pmkid_probe","description":"FABRICA Association Request por RT3070 WinUSB para provocar PMKID del AP sin cliente; captura con RT73 y devuelve .22000","parameters":{"type":"object","properties":{"ssid":{"type":"string"},"bssid":{"type":"string"},"channel":{"type":"integer"}},"required":["ssid","bssid"]}}},
-        // P0 (2026-11-26): herramientas de DIAGNÓSTICO para el orquestador reactivo.
-        // Con ellas la IA puede explicar por qué no hay EAPOL (canal, 5 GHz, sin clientes)
-        // en vez de lanzar deauth ciegamente. Solo LECTURA, salvo usb_raw_rx (captura).
-        {"type":"function","function":{"name":"verify_channel_rf","description":"Verifica por beacons reales el canal del objetivo. Devuelve JSON: success, packets (tramas RX), beacons, dominant, target_hits, rx_alive. rx_alive=false (0 tramas) = la radio NO entrega 802.11 en monitor (RX muerto), no es un canal equivocado. target_hits=0 con rx_alive=true = AP en otro canal/banda. Solo lectura","parameters":{"type":"object","properties":{"guid":{"type":"string"},"secs":{"type":"integer"},"bssid":{"type":"string"}},"required":["guid","bssid"]}}},
-        {"type":"function","function":{"name":"usb_raw_status","description":"Comprueba si el RT3070 esta accesible por WinUSB para TX de deauth","parameters":{"type":"object","properties":{}}}},
-        {"type":"function","function":{"name":"usb_raw_rx","description":"Captura tramas 802.11 crudas por USB (EP 0x81) durante duration_secs y devuelve pcap. Util cuando Npcap no ve al cliente","parameters":{"type":"object","properties":{"duration_secs":{"type":"integer"}},"required":["duration_secs"]}}},
-        {"type":"function","function":{"name":"convert_ethernet_eapol","description":"Convierte un pcap de RX crudo a .22000 real (M1+M2 / PMKID), con SSID y BSSID","parameters":{"type":"object","properties":{"pcap_path":{"type":"string"},"ssid":{"type":"string"},"bssid":{"type":"string"}},"required":["pcap_path","ssid","bssid"]}}},
-        // AIC8800D80 (WinUSB): única vía RF MEDIDA con esta antena (2026-12-03).
-        // Sin monitor (0 tramas, medido 2026-11-27); trabaja con frecuencia en MHz.
-        {"type":"function","function":{"name":"aic_handshake","description":"AIC8800D80: deauth + captura EAPOL + .22000 por WinUSB (UAC); el crack se delega al plan dirigido (no lanza hashcat). Solo redes propias/autorizadas; .cracked solo si el plan crackea de verdad","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"freq":{"type":"integer"},"ssid":{"type":"string"},"client":{"type":"string"},"count":{"type":"integer"},"scan_secs":{"type":"integer"},"observe_secs":{"type":"integer"}},"required":["bssid","freq","ssid"]}}},
-        {"type":"function","function":{"name":"aic_scan_clients","description":"AIC8800D80: escaneo SOLO LECTURA de clientes asociados al BSSID (por frecuencia en MHz, no por canal); úsalo antes de aic_deauth","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"freq":{"type":"integer"},"scan_secs":{"type":"integer"},"observe_secs":{"type":"integer"}},"required":["bssid","freq"]}}},
-        {"type":"function","function":{"name":"aic_deauth","description":"AIC8800D80: deauth dirigido por WinUSB a un cliente REAL ya detectado (nunca broadcast ciego); devuelve assoc/auth observados","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"freq":{"type":"integer"},"client":{"type":"string"},"flood_secs":{"type":"integer"},"reason":{"type":"integer"},"tail_secs":{"type":"integer"}},"required":["bssid","freq","client"]}}}
-    ]);
-
-    // Hermes XML: inyectar tools en system prompt (fallback para modelos sin native tool calling).
-    let tools_json = serde_json::to_string(&tools).unwrap_or_default();
-    let system_msg = format!(
-        "You are a function calling AI model. You are provided with function signatures. You may call one or more functions. \
-         For each function call return a JSON object with function name and arguments inside <tool_call></tool_call> tags. \
-         Available tools:\n<tools>\n{}\n</tools>",
-        tools_json
-    );
-
-    let body = serde_json::json!({
-        "model": model,
-        "messages": [
-            {"role":"system","content":system_msg},
-            {"role":"user","content":prompt}
-        ],
-        "tools": tools,
-        "stream": false,
-        "options": { "num_predict": crate::lab_config::num("ollama.numPredict", OLLAMA_NUM_PREDICT as u64) as u32, "temperature": crate::lab_config::float("ollama.temperature", OLLAMA_TEMPERATURE) }
-    });
-
-    match client.post("http://localhost:11434/api/chat").json(&body).send().await {
-        Ok(resp) if resp.status().is_success() => {
-            #[derive(serde::Deserialize)]
-            struct TC { function: Option<TCFunc> }
-            #[derive(serde::Deserialize)]
-            struct TCFunc { name: String, arguments: Option<serde_json::Value> }
-            #[derive(serde::Deserialize)]
-            struct Msg { content: Option<String>, tool_calls: Option<Vec<TC>> }
-            #[derive(serde::Deserialize)]
-            struct ChatResp { message: Option<Msg> }
-            match resp.json::<ChatResp>().await {
-                Ok(cr) => {
-                    let msg = cr.message.unwrap_or(Msg { content: None, tool_calls: None });
-                    let content = msg.content.unwrap_or_default();
-                    let mut tcs: Vec<ToolCall> = msg.tool_calls.unwrap_or_default()
-                        .into_iter()
-                        .filter_map(|tc| tc.function.map(|f| ToolCall { name: f.name, arguments: f.arguments.unwrap_or(serde_json::json!({})) }))
-                        .collect();
-                    // Fallback Hermes XML: parse <tool_call>{"name":..., "arguments":{...}}</tool_call>
-                    if tcs.is_empty() {
-                        let re = regex::Regex::new(r"<tool_call>\s*(\{.*?\})\s*</tool_call>").unwrap();
-                        for cap in re.captures_iter(&content) {
-                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&cap[1]) {
-                                let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                                let args = v.get("arguments").cloned().unwrap_or(serde_json::json!({}));
-                                if !name.is_empty() { tcs.push(ToolCall { name, arguments: args }); }
-                            }
-                        }
-                    }
-                    OllamaToolsResult { success: true, response: content, tool_calls: tcs, error: None }
-                }
-                Err(e) => OllamaToolsResult { success: false, response: String::new(), tool_calls: vec![], error: Some(e.to_string()) },
-            }
-        }
-        Ok(resp) => OllamaToolsResult { success: false, response: String::new(), tool_calls: vec![], error: Some(format!("HTTP {}", resp.status())) },
-        Err(e) => OllamaToolsResult { success: false, response: String::new(), tool_calls: vec![], error: Some(e.to_string()) },
-    }
-}
-
-#[cfg(test)]
-mod ollama_lab {
-    use super::*;
-
-    /// E2E REAL del backend: commands::ollama_tools -> HTTP /api/chat -> Ollama.
-    /// Requiere Ollama en localhost:11434 con el modelo cargado. Ignorado por
-    /// defecto (como los lab_* de HW) para no romper `cargo test` en otras máquinas.
-    #[tokio::test]
-    #[ignore = "requiere Ollama en localhost:11434 con qwen2.5:7b"]
-    async fn lab_ollama_tools_real() {
-        let r = ollama_tools(
-            "Seguridad WiFi, redes propias o autorizadas. Empieza con scan_networks. Solo tool_calls.".to_string(),
-            Some("qwen2.5:7b".to_string()),
-        ).await;
-        assert!(r.success, "ollama_tools falló: {:?}", r.error);
-        let names: Vec<String> = r.tool_calls.iter().map(|t| t.name.clone()).collect();
-        eprintln!("[ia] ollama_tools tool_calls reales: {:?}", names);
-        assert!(!names.is_empty(), "sin tool_calls; response={}", r.response);
-        assert!(names.iter().any(|n| n == "scan_networks" || n == "verify_channel_rf" || n == "detect_clients"),
-            "ninguna herramienta de la lista blanca: {:?}", names);
-    }
-}

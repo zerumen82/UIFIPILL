@@ -1,5 +1,16 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.96 — Modo IA eliminado + auditoría de ataques; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / **127 handlers**, sin test:ia),
+> `npx vite build`, `cargo build --release` 0 warnings, `cargo clippy --lib` limpio,
+> `cargo test --lib` **83 passed / 8 ignored**; NSIS `UIFIPILL_1.0.96_x64-setup.exe`
+> (68.996.068 B) + reinstall `/S` (ProductVersion 1.0.96 verificada; `aic_fw.exe` idéntico).
+> Fuera: toggle IA, `ia.js`, comandos `ollama_*`/`ia_memory_*`/`generate_dictionary_ai`
+> (134→127). Arreglos de la auditoría de ataques: `.cracked` obsoleto en crack_custom/plan,
+> fatales hashcat sin marcar agotada, potfile+CWD en cracks síncronos, parseo bully,
+> wash solo con versión WPS, args aireplay corregidos + gate de inyección, TXDONE en
+> beacon, veredicto en assoc, `WslExecResult::ok` por exit code. Detalle cont. 72.
+>
 > **NOTA 2026-12-10 (versión 1.0.95 — «sin WPS» medido + cazador sin tope hasta Detener; checkpoint):**
 > verde `npm run lint` (95/87/29/134), `npx vite build`, `cargo build --release` 0 warnings,
 > `cargo test --lib` **85 passed / 9 ignored**, `test:ia` 25 PASS; **134 comandos**;
@@ -412,9 +423,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.95**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.96**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.95_x64-setup.exe` (71.093.756 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.96_x64-setup.exe` (68.996.068 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
