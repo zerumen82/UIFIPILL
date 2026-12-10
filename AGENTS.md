@@ -1,5 +1,12 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.100 — clientes al arrancar/rescan inmediatos + detalle en el log; checkpoint):**
+> verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`; NSIS
+> `UIFIPILL_1.0.100_x64-setup.exe` (69.003.496 B) + reinstall `/S` (ProductVersion 1.0.100
+> verificada; `aic_fw.exe` idéntico). La medición de clientes arranca tras cada escaneo/
+> rescan/arranque con estado visible junto al checkbox y detalle por canal y por red en el
+> log de la UI. Detalle cont. 76-80.
+>
 > **NOTA 2026-12-10 (versión 1.0.99 — auto-medición que se pospone + cazador/Detener coherentes; checkpoint):**
 > verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`, `cargo build --release` 0 warnings,
 > `cargo test --lib` **83 passed / 8 ignored**; NSIS `UIFIPILL_1.0.99_x64-setup.exe` (69.052.687 B)
@@ -446,9 +453,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.99**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.100**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.99_x64-setup.exe` (69.052.687 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.100_x64-setup.exe` (69.003.496 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
