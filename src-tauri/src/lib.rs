@@ -38,6 +38,11 @@ pub(crate) fn emit_stream(app: &tauri::AppHandle, id: &str, out: &str, err: &str
 
 pub struct AppState {
     pub running_attacks: Mutex<HashMap<String, CommandChild>>,
+    /// Generación por attack_id: cada lanzamiento incrementa la suya. El
+    /// watchdog y la limpieza al terminar solo actúan si la generación
+    /// sigue siendo la del lanzamiento (un watchdog viejo no puede matar
+    /// una ejecución posterior que reutiliza el mismo id).
+    pub run_generations: Mutex<HashMap<String, u64>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -45,6 +50,7 @@ pub fn run() {
     tauri::Builder::default()        .plugin(tauri_plugin_shell::init())
         .manage(AppState {
             running_attacks: Mutex::new(HashMap::new()),
+            run_generations: Mutex::new(HashMap::new()),
         })
         .invoke_handler(tauri::generate_handler![
             // UAC / entorno

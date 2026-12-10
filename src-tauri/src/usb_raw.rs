@@ -792,9 +792,6 @@ pub async fn aic_deauth(
 
     let log = "C:\\Users\\Public\\aic_deauth_app.log";
     let result_file = "C:\\Users\\Public\\aic_deauth_app.result";
-    let _ = std::fs::remove_file(result_file);
-    let _ = std::fs::remove_file(format!("{result_file}.out"));
-    let _ = std::fs::remove_file(format!("{result_file}.code"));
 
     // PowerShell no-elevado que re-eleva el script (un solo UAC) y espera.
     let q = |s: &str| s.replace('\'', "''");
@@ -807,7 +804,12 @@ pub async fn aic_deauth(
 
     // Un solo rebind WinUSB a la vez (B4 revisión 2026-12-07): deauth y captura
     // comparten el mismo device; sin este candado dos sesiones se pisan.
+    // El borrado de result/.out/.code va DENTRO del lock (antes había ventana
+    // de carrera entre sesiones concurrentes; revisión 2026-12-10).
     let _guard = aic_lock().lock().await;
+    let _ = std::fs::remove_file(result_file);
+    let _ = std::fs::remove_file(format!("{result_file}.out"));
+    let _ = std::fs::remove_file(format!("{result_file}.code"));
     let spawn = tauri::async_runtime::spawn_blocking(move || {
         crate::process_util::hidden_command("powershell.exe")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &inner])
@@ -816,8 +818,8 @@ pub async fn aic_deauth(
 
     let _output = match spawn { Ok(Ok(o)) => o, Ok(Err(e)) => return fail(format!("❌ No se pudo lanzar elevación (UAC): {e}")), Err(_) => return fail("join error".into()) };
     // Leer resultado honesto del log/resultado escrito por el script elevado.
-    let result_code = std::fs::read_to_string(result_file)
-        .ok().and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string()))
+    let result_code = read_result_text(result_file)
+        .and_then(|s| s.strip_prefix("result=").map(|v| v.to_string()))
         .and_then(|v| v.parse::<i32>().ok());
     let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
     let log_text = std::fs::read_to_string(log).unwrap_or_default();
@@ -1493,9 +1495,6 @@ pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, 
 
     let log = "C:\\Users\\Public\\aic_scan_app.log";
     let result_file = "C:\\Users\\Public\\aic_scan_app.result";
-    let _ = std::fs::remove_file(result_file);
-    let _ = std::fs::remove_file(format!("{result_file}.out"));
-    let _ = std::fs::remove_file(format!("{result_file}.code"));
 
     let q = |s: &str| s.replace('\'', "''");
     let inner = format!(
@@ -1504,12 +1503,16 @@ pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, 
     );
 
     // Un solo rebind WinUSB a la vez (B4 revisión 2026-12-07).
+    // Borrado de result DENTRO del lock (sin ventana de carrera entre sesiones).
     let _guard = aic_lock().lock().await;
+    let _ = std::fs::remove_file(result_file);
+    let _ = std::fs::remove_file(format!("{result_file}.out"));
+    let _ = std::fs::remove_file(format!("{result_file}.code"));
     let spawn = tauri::async_runtime::spawn_blocking(move || {
         crate::process_util::hidden_command("powershell.exe").args(["-NoProfile","-ExecutionPolicy","Bypass","-Command",&inner]).output()
     }).await;
     match spawn { Ok(Ok(_)) => {}, Ok(Err(e)) => return fail(format!("❌ elevación UAC: {e}")), Err(_) => return fail("join error".into()) }
-    let result_code = std::fs::read_to_string(result_file).ok().and_then(|s| s.trim().strip_prefix("result=").map(|v| v.to_string())).and_then(|v| v.parse::<i32>().ok());
+    let result_code = read_result_text(result_file).and_then(|s| s.strip_prefix("result=").map(|v| v.to_string())).and_then(|v| v.parse::<i32>().ok());
     let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
     let log_text = std::fs::read_to_string(log).unwrap_or_default();
     let combined = if output.is_empty() { log_text.clone() } else { output.clone() };

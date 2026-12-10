@@ -20,15 +20,38 @@ const lib = fs.readFileSync(path.join(ROOT, 'src-tauri/src/lib.rs'), 'utf8');
 const invokes = new Set();
 for (const m of js.matchAll(/__invoke\(\s*['"]([a-zA-Z0-9_]+)['"]/g)) invokes.add(m[1]);
 
+// Handlers = SOLO el bloque generate_handler! de lib.rs (no cualquier
+// `mod::fn` interno): un nombre que exista como función pero no esté
+// registrado NO es un comando invocable (revisión profunda 2026-12-10).
 const handlers = new Set();
-for (const m of lib.matchAll(/([a-zA-Z0-9_]+)::([a-zA-Z0-9_]+)/g)) handlers.add(m[2]);
+{
+  const ghStart = lib.indexOf('generate_handler![');
+  const ghEnd = ghStart >= 0 ? lib.indexOf('])', ghStart) : -1;
+  if (ghStart < 0 || ghEnd < 0) {
+    console.error('ORPHAN check: no se encontró el bloque generate_handler! en lib.rs');
+    process.exit(1);
+  }
+  const block = lib.slice(ghStart, ghEnd);
+  for (const m of block.matchAll(/::([a-zA-Z0-9_]+)\s*,/g)) handlers.add(m[1]);
+}
+
+// Comandos de la lista blanca IA (cmd: '...' en IA_TOOL_SPECS): se invocan
+// vía __invoke(v.cmd), así que el literal no aparece en ningún __invoke('').
+// Se auditan aparte para no alterar el conteo publicado de invokes UI.
+const iaInvokes = new Set();
+for (const m of js.matchAll(/\bcmd:\s*['"]([a-zA-Z0-9_]+)['"]/g)) iaInvokes.add(m[1]);
 
 let bad = 0;
 for (const c of invokes) {
   if (!handlers.has(c)) { console.error('ORPHAN invoke (no handler):', c); bad++; }
 }
+for (const c of iaInvokes) {
+  if (!handlers.has(c)) { console.error('ORPHAN IA tool cmd (no handler):', c); bad++; }
+}
 const onclicks = new Set();
 for (const m of html.matchAll(/onclick="([a-zA-Z0-9_]+)\(/g)) onclicks.add(m[1]);
+// onchange también resuelve a handlers window.X / globales (mismo chequeo).
+for (const m of html.matchAll(/onchange="([a-zA-Z0-9_]+)\(/g)) onclicks.add(m[1]);
 for (const fn of onclicks) {
   const defined = new RegExp('window\\.' + fn + '\\s*=').test(js) || new RegExp('function\\s+' + fn + '\\s*\\(').test(js) || new RegExp('async\\s+function\\s+' + fn + '\\s*\\(').test(js);
   if (!defined) { console.error('ORPHAN onclick (no definition):', fn); bad++; }
@@ -332,4 +355,4 @@ if (!/Contexto: seguridad WiFi/.test(iaSrc)) {
 }
 
 if (bad) { console.error('audit: ' + bad + ' issue(s)'); process.exit(1); }
-console.log('audit-wiring: OK (' + invokes.size + ' invokes, ' + onclicks.size + ' onclicks)');
+console.log('audit-wiring: OK (' + invokes.size + ' invokes, ' + onclicks.size + ' onclicks, ' + iaInvokes.size + ' IA cmds, ' + handlers.size + ' handlers)');

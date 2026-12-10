@@ -1,7 +1,9 @@
 # spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
-> historia. Última revisión: 2026-12-08.
+> historia. Última revisión: 2026-12-10.
+> Convención: «cerrada» = el texto de la fila dice CERRADA/CERRADO aunque la
+> fila no lleve tachado (el tachado histórico no es uniforme; v1.0.92).
 
 ## Deudas abiertas (bloqueantes o con riesgo)
 

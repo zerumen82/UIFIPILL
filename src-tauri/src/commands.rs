@@ -459,7 +459,10 @@ pub async fn pmkid_crack(app: AppHandle, hash_file: String, wordlist: Option<Str
     let prog     = tool_path("HASHCAT_PATH", "hashcat.exe");
     let wordlist_bin = wordlist.clone().unwrap_or_else(|| tool_path("WORDLIST_PATH", "wordlist.txt").to_string_lossy().into_owned());
     let mode     = attack_mode.unwrap_or(0);
-    let cracked_out = format!("{}.cracked", hash_file);
+    let cracked_out   = format!("{}.cracked", hash_file);
+    // Sin .cracked obsoleto: si este hash no se crackea, el fichero de una
+    // sesión anterior no debe contarse como éxito (revisión 2026-12-10).
+    let _ = std::fs::remove_file(&cracked_out);
     let args = vec![
         "-m".into(), "22000".into(),
         "-a".into(), mode.to_string(),
@@ -573,7 +576,7 @@ pub async fn wps_pin_bruteforce(app: AppHandle, bssid: String, interface: String
         let summary = with_opt_warn(summary, &iface_warn);
         let ok = pin.is_some();
         return CmdResponse {
-            success: ok || r.success,
+            success: ok,
             output: wrap(&format!("WPS Bruteforce (bully) · {} · {interface}", bssid), &summary, ok),
             stderr: r.stderr,
             exit_code: r.exit_code,
@@ -613,10 +616,10 @@ pub async fn wps_pin_bruteforce(app: AppHandle, bssid: String, interface: String
 // COMANDO 6 — SCAN AIRODUMP  (airodump-ng Windows nativo)
 // ═══════════════════════════════════════════════════════════════════════════════
 #[command]
-pub async fn scan_airodump(app: AppHandle, bssid_filter: Option<String>, channel_filter: Option<u8>, duration_secs: Option<u64>, iface: Option<String>) -> CmdResponse {
+pub async fn scan_airodump(app: AppHandle, state: State<'_, AppState>, bssid_filter: Option<String>, channel_filter: Option<u8>, duration_secs: Option<u64>, iface: Option<String>) -> Result<CmdResponse, String> {
     let prog = tool_path("AIRODUMP_PATH", "airodump-ng.exe");
     let ch   = channel_filter.unwrap_or(0);
-    let dur  = duration_secs.unwrap_or(60);
+    let dur  = duration_secs.unwrap_or(60).clamp(5, 600);
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
     let mut args = vec![
         "--write-interval".into(), "1000".into(),
@@ -625,10 +628,16 @@ pub async fn scan_airodump(app: AppHandle, bssid_filter: Option<String>, channel
     if ch > 0 { args.push("--channel".into()); args.push(ch.to_string()); }
     if let Some(ref b) = bssid_filter { args.push("--bssid".into()); args.push(b.clone()); }
     args.push(iface_in.clone());
-    let r = run_bin(&app, prog.to_str().unwrap_or("airodump-ng.exe"), &args).await;
+    // airodump nunca termina solo: sin watchdog el invoke quedaba colgado y
+    // el proceso era inmatable desde la UI. Se lanza por la vía BG con
+    // timeout = duración pedida (el kill al cumplirla ES la finalización).
+    let r = run_bin_bg_opts(&app, &state, "airodump_scan", prog.to_str().unwrap_or("airodump-ng.exe"), &args, Some(dur)).await;
     let body = format!("Binario: {}\nCanal: {}  Duracion: {}s\nInterface: {}\n\n{}", prog.display(), if ch > 0 { ch.to_string() } else { "todos".into() }, dur, iface_in, r.output);
     let body = with_iface_warn(body, &iface_warn);
-    CmdResponse { success: r.success, output: wrap("AIRODUMP Scan", &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
+    // Éxito = proceso exit 0 o escaneo que llegó a imprimir su cabecera CSV
+    // (significa que capturó durante toda la ventana y el watchdog lo paró).
+    let ok = r.success || r.output.contains("BSSID");
+    Ok(CmdResponse { success: ok, output: wrap("AIRODUMP Scan", &body, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
 
@@ -707,6 +716,9 @@ pub async fn crack_handshake(app: AppHandle, hash_file: String, wordlist: Option
     let mode_str      = "22000";
     let atk           = attack_mode.unwrap_or(0);
     let cracked_out   = format!("{}.cracked", hash_file);
+    // Sin .cracked obsoleto: si este hash no se crackea, el fichero de una
+    // sesión anterior no debe contarse como éxito (revisión 2026-12-10).
+    let _ = std::fs::remove_file(&cracked_out);
     let args: Vec<String> = vec![
         "-m".into(), mode_str.into(), "-a".into(), atk.to_string(),
         "-o".into(), cracked_out.clone(), "--force".into(),
@@ -1235,21 +1247,31 @@ pub(crate) async fn run_path_bg(app: &AppHandle, state: &State<'_, AppState>, at
             stderr: e.to_string(), exit_code: None,
         },
     };
+    // Generación de ESTE lanzamiento (ver AppState::run_generations).
+    let my_gen = {
+        let mut g = state.run_generations.lock().unwrap();
+        let e = g.entry(attack_id.to_string()).or_insert(0);
+        *e += 1;
+        *e
+    };
     {
         let mut map = state.running_attacks.lock().unwrap();
-        map.insert(attack_id.to_string(), child);
+        // Un child previo con el mismo id se mata antes de sobrescribirlo:
+        // si no, queda huérfano e inmatable desde la UI.
+        if let Some(prev) = map.insert(attack_id.to_string(), child) {
+            let _ = prev.kill();
+        }
     }
     if let Some(t) = timeout_secs {
         let app2 = app.clone();
         let id2 = attack_id.to_string();
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(t)).await;
-            let child = app2
-                .state::<AppState>()
-                .running_attacks
-                .lock()
-                .unwrap()
-                .remove(&id2);
+            let st = app2.state::<AppState>();
+            let still_mine = st.run_generations.lock().unwrap()
+                .get(&id2).copied() == Some(my_gen);
+            if !still_mine { return; }
+            let child = st.running_attacks.lock().unwrap().remove(&id2);
             if let Some(ch) = child {
                 let _ = ch.kill();
             }
@@ -1313,8 +1335,15 @@ pub(crate) async fn run_path_bg(app: &AppHandle, state: &State<'_, AppState>, at
     // Resto pendiente (procesos que terminan con salida < FLUSH_BYTES).
     flush_buffers(app, attack_id, &mut pend_out, &mut pend_err);
     {
-        let mut map = state.running_attacks.lock().unwrap();
-        map.remove(attack_id);
+        // Solo retirar la entrada si sigue siendo ESTE lanzamiento: si una
+        // ejecución más nueva reutilizó el id, su child no debe perder el
+        // registro (quedaría inmatable).
+        let still_mine = state.run_generations.lock().unwrap()
+            .get(attack_id).copied() == Some(my_gen);
+        if still_mine {
+            let mut map = state.running_attacks.lock().unwrap();
+            map.remove(attack_id);
+        }
     }
     let success = exit_code == Some(0);
     // Emit final event
@@ -1414,16 +1443,18 @@ pub async fn scan_airodump_bg(app: AppHandle, state: State<'_, AppState>, bssid_
     let attack_id = "airodump_scan".to_string();
     let prog = tool_path("AIRODUMP_PATH", "airodump-ng.exe");
     let ch = channel_filter.unwrap_or(0);
-    let dur = duration_secs.unwrap_or(60);
+    let dur = duration_secs.unwrap_or(60).clamp(5, 600);
     let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
     let mut args = vec!["--write-interval".into(), "1000".into(), "--output-format".into(), "csv".into()];
     if ch > 0 { args.push("--channel".into()); args.push(ch.to_string()); }
     if let Some(ref b) = bssid_filter { args.push("--bssid".into()); args.push(b.clone()); }
     args.push(iface_in.clone());
-    let r = run_bin_bg(&app, &state, &attack_id, prog.to_str().unwrap_or("airodump-ng.exe"), &args).await;
+    // Watchdog = duración pedida (airodump no termina solo; cancelable ■).
+    let r = run_bin_bg_opts(&app, &state, &attack_id, prog.to_str().unwrap_or("airodump-ng.exe"), &args, Some(dur)).await;
     let body = format!("Binario: {}\nCanal: {}  Duración: {}s\nInterface: {}\n\n{}", prog.display(), if ch > 0 { ch.to_string() } else { "todos".into() }, dur, iface_in, r.output);
     let body = with_iface_warn(body, &iface_warn);
-    Ok(CmdResponse { success: r.success, output: wrap("AIRODUMP Scan BG", &body, r.success), stderr: r.stderr, exit_code: r.exit_code })
+    let ok = r.success || r.output.contains("BSSID");
+    Ok(CmdResponse { success: ok, output: wrap("AIRODUMP Scan BG", &body, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
 /// WPS PIN Bruteforce en background (Opcion C: bully si existe, si no reaver)
@@ -1438,13 +1469,15 @@ pub async fn wps_pin_bruteforce_bg(app: AppHandle, state: State<'_, AppState>, b
         let args = vec!["-b".into(), bssid.clone(), interface.clone()];
         let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
         let pin = parse_wps_pin(&r.output);
-        let summary = match pin {
+        let summary = match &pin {
             Some(p) => format!("OK PIN:{} | {}", p, r.output.lines().filter(|l| l.to_lowercase().contains("pin:")).collect::<Vec<_>>().join("\n")),
             None => format!("bully BG ejecutado. {}", r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
         };
         let summary = with_opt_warn(summary, &iface_warn);
         let summary = with_opt_warn(summary, &ch_warn);
-        return Ok(CmdResponse { success: r.success, output: wrap(&format!("WPS Bruteforce BG bully {} {}", bssid, interface), &summary, r.success), stderr: r.stderr, exit_code: r.exit_code });
+        // Éxito honesto = PIN parseado (exit 0 sin PIN no es éxito).
+        let ok = pin.is_some();
+        return Ok(CmdResponse { success: ok, output: wrap(&format!("WPS Bruteforce BG bully {} {}", bssid, interface), &summary, ok), stderr: r.stderr, exit_code: r.exit_code });
     }
     let prog_s = reaver_cmd();
     let inj = crate::capture::check_injection_capability(interface.clone()).await;
@@ -1455,14 +1488,16 @@ pub async fn wps_pin_bruteforce_bg(app: AppHandle, state: State<'_, AppState>, b
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
     let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
     let pin = parse_wps_pin(&r.output);
-    let mut summary = match pin {
+    let mut summary = match &pin {
         Some(p) => format!("OK PIN:{} (reaver fallback BG) | {}", p, r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
         None => "reaver BG ejecutado (bully.exe no encontrado, fallback).".into(),
     };
     summary = with_opt_warn(summary, &iface_warn);
     summary = with_opt_warn(summary, &ch_warn);
     summary = with_opt_warn(summary, &inj_warn);
-    Ok(CmdResponse { success: r.success, output: wrap(&format!("WPS Bruteforce BG reaver {} {}", bssid, interface), &summary, r.success), stderr: r.stderr, exit_code: r.exit_code })
+    // Éxito honesto = PIN parseado (exit 0 sin PIN no es éxito).
+    let ok = pin.is_some();
+    Ok(CmdResponse { success: ok, output: wrap(&format!("WPS Bruteforce BG reaver {} {}", bssid, interface), &summary, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
 /// WPS bruteforce reaver en background (ruta por defecto Windows)
@@ -1480,10 +1515,13 @@ pub async fn wps_bruteforce_reaver_bg(app: AppHandle, state: State<'_, AppState>
     let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
     let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
+    let pin = parse_wps_pin(&r.output);
     let mut out = with_opt_warn(r.output, &iface_warn);
     out = with_opt_warn(out, &ch_warn);
     out = with_opt_warn(out, &inj_warn);
-    Ok(CmdResponse { success: r.success, output: wrap(&format!("WPS reaver BG {}", bssid), &out, r.success), stderr: r.stderr, exit_code: r.exit_code })
+    // Éxito honesto = PIN parseado (exit 0 sin PIN no es éxito).
+    let ok = pin.is_some();
+    Ok(CmdResponse { success: ok, output: wrap(&format!("WPS reaver BG {}", bssid), &out, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
 /// Wash scan en background
@@ -1526,14 +1564,16 @@ pub async fn wps_pbc_attack_bg(app: AppHandle, state: State<'_, AppState>, bssid
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
     let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
     let pin = parse_wps_pin(&r.output);
-    let mut summary = match pin {
+    let mut summary = match &pin {
         Some(p) => format!("OK PIN:{} | {}", p, r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
         None => format!("PBC BG ejecutado. {}", r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
     };
     summary = with_opt_warn(summary, &iface_warn);
     summary = with_opt_warn(summary, &ch_warn);
     summary = with_opt_warn(summary, &inj_warn);
-    Ok(CmdResponse { success: r.success, output: wrap(&format!("WPS PBC BG {}", bssid), &summary, r.success), stderr: r.stderr, exit_code: r.exit_code })
+    // Éxito honesto = PIN parseado (mismo criterio que la vía síncrona).
+    let ok = pin.is_some();
+    Ok(CmdResponse { success: ok, output: wrap(&format!("WPS PBC BG {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
 /// WPS Pixie Dust en background (reaver.exe -K 1)
@@ -1552,14 +1592,16 @@ pub async fn wps_pixiedust_bg(app: AppHandle, state: State<'_, AppState>, bssid:
     if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
     let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
     let pin = parse_wps_pin(&r.output);
-    let mut summary = match pin {
+    let mut summary = match &pin {
         Some(p) => format!("OK PIN:{} | {}", p, r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
         None => format!("Pixie BG ejecutado. {}", r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
     };
     summary = with_opt_warn(summary, &iface_warn);
     summary = with_opt_warn(summary, &ch_warn);
     summary = with_opt_warn(summary, &inj_warn);
-    Ok(CmdResponse { success: r.success, output: wrap(&format!("WPS Pixie BG {}", bssid), &summary, r.success), stderr: r.stderr, exit_code: r.exit_code })
+    // Éxito honesto = PIN parseado (mismo criterio que la vía síncrona).
+    let ok = pin.is_some();
+    Ok(CmdResponse { success: ok, output: wrap(&format!("WPS Pixie BG {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1823,7 +1865,7 @@ pub async fn ollama_tools(prompt: String, model: Option<String>) -> OllamaToolsR
         {"type":"function","function":{"name":"convert_ethernet_eapol","description":"Convierte un pcap de RX crudo a .22000 real (M1+M2 / PMKID), con SSID y BSSID","parameters":{"type":"object","properties":{"pcap_path":{"type":"string"},"ssid":{"type":"string"},"bssid":{"type":"string"}},"required":["pcap_path","ssid","bssid"]}}},
         // AIC8800D80 (WinUSB): única vía RF MEDIDA con esta antena (2026-12-03).
         // Sin monitor (0 tramas, medido 2026-11-27); trabaja con frecuencia en MHz.
-        {"type":"function","function":{"name":"aic_handshake","description":"AIC8800D80: deauth + captura EAPOL + .22000 + hashcat en UN paso por WinUSB (UAC). Solo redes propias/autorizadas; .cracked solo si crackea de verdad","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"freq":{"type":"integer"},"ssid":{"type":"string"},"client":{"type":"string"},"count":{"type":"integer"},"scan_secs":{"type":"integer"},"observe_secs":{"type":"integer"}},"required":["bssid","freq","ssid"]}}},
+        {"type":"function","function":{"name":"aic_handshake","description":"AIC8800D80: deauth + captura EAPOL + .22000 por WinUSB (UAC); el crack se delega al plan dirigido (no lanza hashcat). Solo redes propias/autorizadas; .cracked solo si el plan crackea de verdad","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"freq":{"type":"integer"},"ssid":{"type":"string"},"client":{"type":"string"},"count":{"type":"integer"},"scan_secs":{"type":"integer"},"observe_secs":{"type":"integer"}},"required":["bssid","freq","ssid"]}}},
         {"type":"function","function":{"name":"aic_scan_clients","description":"AIC8800D80: escaneo SOLO LECTURA de clientes asociados al BSSID (por frecuencia en MHz, no por canal); úsalo antes de aic_deauth","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"freq":{"type":"integer"},"scan_secs":{"type":"integer"},"observe_secs":{"type":"integer"}},"required":["bssid","freq"]}}},
         {"type":"function","function":{"name":"aic_deauth","description":"AIC8800D80: deauth dirigido por WinUSB a un cliente REAL ya detectado (nunca broadcast ciego); devuelve assoc/auth observados","parameters":{"type":"object","properties":{"bssid":{"type":"string"},"freq":{"type":"integer"},"client":{"type":"string"},"flood_secs":{"type":"integer"},"reason":{"type":"integer"},"tail_secs":{"type":"integer"}},"required":["bssid","freq","client"]}}}
     ]);

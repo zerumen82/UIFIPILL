@@ -358,3 +358,24 @@ Criterios de aceptacion:
 Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
 (cont. 41). E2E al aire sigue pendiente de aceptar UAC (D-18).
 
+## Corrección 2026-12-10 — estados superseded y E0-37 (revisión profunda v1.0.92)
+
+- **E0-36 / D-18**: E2E verificado el 2026-12-08 (cont. 51); la frase «E2E al
+  aire sigue pendiente» de arriba queda superada. D-18 se mantiene como cota
+  inferior honesta (0 = sin clientes visibles en ventana, no absoluto).
+- **E0-16 / E0-17**: los «restos D-07» están cerrados (hashcat v8.1.0 E2E,
+  D-16/D-07 en spec/03). E0-32 ya no exige confirmación por objetivo: los
+  avisos de propiedad se eliminaron (cont. 60); se mantiene que seleccionar
+  una red NO inicia TX.
+- **E0-37 — RX AIC por URB completo**: `aic_fw::RxFrames` recorre todas las
+  tramas de cada URB agregada (data `pkt_len + RX_HRL`, config
+  `4 + roundup(pkt_len,4)`, cont. 66); rutas CFM/control también recorren
+  paquetes (`urb_packet_at`, cont. 68). CA: tests sintéticos multi-paquete +
+  diagnóstico `AIC_RX_URBS … short/truncated`; medida al aire cont. 67
+  (`max_per_urb=1`: en esta build no hubo agregación USB en RX).
+- **E0-38 — Honestidad de procesos y éxitos (revisión 2026-12-10)**:
+  `scan_airodump` con watchdog por duración; watchdog BG con generación por
+  id (no mata ejecuciones posteriores); éxitos WPS solo con PIN parseado;
+  `.cracked` obsoleto borrado antes de crackear; ledger E0-33 no se envenena
+  ante spawn fallido de hashcat. CA: `cargo test --lib` 84 passed (cont. 68).
+

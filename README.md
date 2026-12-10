@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)](#requisitos)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2-orange?logo=tauri)](#arquitectura)
 [![Frontend](https://img.shields.io/badge/frontend-Vanilla%20JS-F7DF1E?logo=javascript)](#arquitectura)
-[![Version](https://img.shields.io/badge/version-1.0.87-0a7)](#instalación)
+[![Version](https://img.shields.io/badge/version-1.0.92-0a7)](#instalación)
 [![License](https://img.shields.io/badge/license-unspecified-lightgrey)](#licencia-y-política)
 [![Scope](https://img.shields.io/badge/scope-authorized)](#política-de-uso)
 
@@ -114,9 +114,8 @@ Panel **AIC8800D80 — deauth 2,4/5 GHz (WinUSB reversible)**:
 
 1. BSSID de **tu** red (ej. `d8:a7:56:31:bf:14`) · Frecuencia **MHz** (`5180`=CH36, `2412`=CH1)
 2. **Cliente propio MAC** (ej. `42:81:41:55:4f:69`) · Flood segundos · Reason
-3. Marcar **“Confirmo que es mi red/cliente o tengo autorización”**
-4. Botón **Deauth AIC8800D80** → aprobar **UAC**
-5. Resultado honesto: `success = result==0 && (assoc>0||auth>0)` + `restored=true`
+3. Botón **Deauth AIC8800D80** → aprobar **UAC** (los avisos de propiedad se eliminaron por decisión del proyecto en 2026-12-08, cont. 60; usar solo sobre redes propias)
+4. Resultado honesto: `success = result==0 && (assoc>0||auth>0)` + `restored=true`
 
 Comando Tauri subyacente:
 
@@ -210,7 +209,7 @@ no fake · local-first · **bitácora `memory.md`** · verificación tras tocar 
 Instalador **NSIS** generado en `src-tauri/target/release/bundle/nsis/`:
 
 ```
-UIFIPILL_1.0.87_x64-setup.exe
+UIFIPILL_1.0.92_x64-setup.exe
 ```
 
 Instala `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,

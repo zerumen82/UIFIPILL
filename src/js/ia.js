@@ -377,7 +377,9 @@ window.iaConsoleAsk = async function (q) {
             if (!ok) { lines.push('Cancelado por el usuario en ' + name); break; }
             try {
               var res = await window.iaExecuteTool(name, args);
-              lines.push('✓ ' + name + ' → ' + JSON.stringify(res).slice(0, 300));
+              // Sin fakes: un resuelto con success:false es ✗, no ✓ (misma
+              // corrección que runToolLoop, revisión profunda 2026-12-10).
+              lines.push(((res && res.success === false) ? '✗ ' : '✓ ') + name + ' → ' + JSON.stringify(res).slice(0, 300));
               var out = res && res.output_file;
               if (typeof out === 'string' && out) {
                 if (/\.22000$/i.test(out)) lastHash = out;
@@ -638,7 +640,7 @@ window.runToolLoop = async function (toolCalls, opts) {
     }
   }
   if ((ranMonitor || ranMonitorLocal) && !calls.some(c => c && c.name === 'restore_managed')) {
-    try { const guid = monitorGuid || ''; if (guid && (window.IA_CONFIG ? window.IA_CONFIG.restoreOnExit : true)) { await window.__invoke('restore_managed', { ifaceGuid: guid }); lines.push('✓ restore_managed (limpieza automática)'); } } catch (e) { lines.push('✗ restore_managed: ' + e); }
+    try { const guid = monitorGuid || ''; if (guid && (window.IA_CONFIG ? window.IA_CONFIG.restoreOnExit : true)) { const rr = await window.__invoke('restore_managed', { ifaceGuid: guid }); lines.push(((rr && rr.success === false) ? '✗ ' : '✓ ') + 'restore_managed (limpieza automática)' + ((rr && rr.success === false && rr.message) ? ': ' + rr.message : '')); } } catch (e) { lines.push('✗ restore_managed: ' + e); }
   }
   return { text: lines.join('\n') || 'Sin resultados.', lines: lines.join('\n'), lastPcap, lastHash, ranMonitor: ranMonitor || ranMonitorLocal, ranDeauth, executed, rejected, failed, skipped, cancelled: !!window._iaCancel };
 };

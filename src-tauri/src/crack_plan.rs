@@ -759,6 +759,16 @@ fn check_hashcat_instance(stderr: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Si hashcat ni siquiera arrancó (spawn fallido → code −1, el centinela de
+/// `run_hashcat`), la etapa NO se agotó: abortar sin tocar el ledger E0-33
+/// (mismo camino «FALSO NEGATIVO EVITADO» que el lock de instancia).
+fn ensure_hashcat_ran(code: i32) -> Result<(), String> {
+    if code < 0 {
+        return Err(format!("FALSO NEGATIVO EVITADO: hashcat no llegó a ejecutarse (exit {code}). No se probaron candidatas; la etapa NO se marca agotada."));
+    }
+    Ok(())
+}
+
 fn emit_progress(app: &AppHandle, attack_id: &str, msg: &str) {
     let _ = app.emit("attack-progress", serde_json::json!({ "id": attack_id, "type": "stdout", "data": msg }));
 }
@@ -810,8 +820,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             std::fs::write(&tmp, candidates.join("\n")).map_err(|e| e.to_string())?;
             emit_progress(app, attack_id, &format!("[plan] {}: verificando {} candidato(s)…\n", stage.label, candidates.len()));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), hash_file.to_string(), tmp.to_string_lossy().into_owned()];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             let _ = std::fs::remove_file(&tmp);
             if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada por keygen.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
@@ -822,8 +833,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !valid_mask(&mask) { return Err("Máscara inválida".into()); }
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "3".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), mask];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada por máscara.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Máscara agotada sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
@@ -832,8 +844,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let wl = find_wordlist("rockyou.txt").ok_or("rockyou.txt no encontrado")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada en diccionario.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario agotado sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
@@ -848,8 +861,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
                 .ok_or("Wordlist no encontrada")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada en diccionario.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario agotado sin coincidencia (exit {}). {}", code, se.lines().next().unwrap_or(""))))
@@ -862,8 +876,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let rule = find_rule(rule_name).ok_or(format!("{} no encontrada", rule_name))?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-r".into(), rule, "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con regla.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario+regla agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
@@ -871,8 +886,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
         "pcfg" => {
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "4".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string()];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if se.contains("Unknown option") || (se.contains("-a") && se.contains("4")) || se.contains("Invalid attack mode") {
                 return Err("hashcat no soporta -a 4 (PCFG) en esta instalación (etapa omitida).".into());
             }
@@ -899,8 +915,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
                 args.push(hash_file.to_string());
                 args.push(r.path.clone());
             }
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con el diccionario del objetivo.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario del objetivo agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
@@ -910,8 +927,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let mask = hybrid_mask(stage).ok_or("Máscara híbrida desconocida")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "6".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl, mask.to_string()];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con híbrido wordlist+dígitos.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Híbrido wordlist+dígitos agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
@@ -921,8 +939,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Wordlist externa no encontrada".into()); }
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), ext.to_string()];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if read_cracked(hash_file).is_some() { return Ok((true, "Clave encontrada con wordlist externa.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Wordlist externa agotada (exit {}). {}", code, se.lines().next().unwrap_or(""))))
@@ -932,8 +951,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Feed externo no encontrado".into()); }
             emit_progress(app, attack_id, &format!("[plan] Feed externo {}…\n", ext));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "8".into(), ext.to_string(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string()];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if se.contains("Unknown option") || se.contains("Invalid attack mode") || se.contains("No such file or directory") && se.contains("feed") {
                 return Err("hashcat no soporta este feed -a 8 en esta instalación (etapa omitida).".into());
             }
@@ -946,8 +966,9 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Generador externo no encontrado".into()); }
             emit_progress(app, attack_id, &format!("[plan] Generador externo {}…\n", ext));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "--slow-candidates".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), ext.to_string()];
-            let (code, _so, se) = run_hashcat(app, args, attack_id, cancel).await;
-            check_hashcat_instance(&se)?;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code)?;
             if se.contains("Unknown option") || se.contains("--slow-candidates") {
                 return Err("hashcat no soporta --slow-candidates: exporta las candidatas a .txt (PassGAN/PassGPT) o usa un feed -a 8 (etapa omitida).".into());
             }
@@ -1333,7 +1354,7 @@ pub async fn crack_bruteforce_digits(
                 ]
             };
             let (code, so, se) = run_hashcat(&app2, args, &attack_id2, &cancel).await;
-            if let Err(e) = check_hashcat_instance(&se) { msg = e; break; }
+            if let Err(e) = check_hashcat_instance(&format!("{so}\n{se}")) { msg = e; break; }
             if read_cracked(&hash_file2).is_some() {
                 won = true;
                 msg = format!("✅ Clave encontrada (máscara {}).", mask);
@@ -1610,6 +1631,16 @@ mod tests {
         assert!(check_hashcat_instance(se).is_err());
         assert!(check_hashcat_instance("").is_ok());
         assert!(check_hashcat_instance("No hashes loaded").is_ok());
+    }
+
+    #[test]
+    fn spawn_failure_is_not_exhausted() {
+        // code -1 = spawn fallido: la etapa no probó nada y no debe marcarse
+        // agotada en el ledger (revisión profunda 2026-12-10).
+        assert!(ensure_hashcat_ran(-1).is_err());
+        assert!(ensure_hashcat_ran(-2).is_err());
+        assert!(ensure_hashcat_ran(0).is_ok());
+        assert!(ensure_hashcat_ran(1).is_ok());
     }
 
     #[test]

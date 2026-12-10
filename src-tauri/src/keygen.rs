@@ -31,11 +31,14 @@ pub fn detect_alg(ssid: &str) -> KeygenAlg {
         }
     }
     if s.len() > 6 {
-        let (head, tail) = s.split_at(s.len() - 6);
-        if tail.chars().all(|c| c.is_ascii_hexdigit())
-            && THOMSON_OUIS.iter().any(|p| head.eq_ignore_ascii_case(p))
-        {
-            return KeygenAlg::Thomson;
+        // get(): si len-6 cae dentro de un carácter multibyte no hay split
+        // (antes split_at paniqueaba con SSIDs UTF-8; revisión 2026-12-10).
+        if let Some(tail) = s.get(s.len() - 6..) {
+            if tail.chars().all(|c| c.is_ascii_hexdigit())
+                && THOMSON_OUIS.iter().any(|p| s[..s.len() - 6].eq_ignore_ascii_case(p))
+            {
+                return KeygenAlg::Thomson;
+            }
         }
     }
     KeygenAlg::None
@@ -148,7 +151,9 @@ pub fn thomson_search(
     if s.len() < 6 {
         return Err("SSID demasiado corto para Thomson (sufijo de 6 hex)".into());
     }
-    let suffix_hex = s[s.len() - 6..].to_uppercase();
+    let suffix_hex = s.get(s.len() - 6..)
+        .ok_or("El SSID Thomson debe terminar en 6 hex (p. ej. ThomsonF8A3D0)")?
+        .to_uppercase();
     if suffix_hex.len() != 6 || !suffix_hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("El SSID Thomson debe terminar en 6 hex (p. ej. ThomsonF8A3D0)".into());
     }

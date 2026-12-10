@@ -381,6 +381,23 @@ impl AicTxCfm {
     fn acknowledged(self) -> bool { (self.status & 0x8) != 0 }
 }
 
+/// Paquete USB de un URB en `off` (misma geometría que `RxFrames`): devuelve
+/// (slice del paquete, avance). Lo usan las rutas CFM/control, que antes solo
+/// miraban el primer paquete del URB (un DATA delante del CFM lo tapaba).
+/// Devuelve None con <4 B restantes, `pkt_len==0` o paquete truncado.
+fn urb_packet_at(buf: &[u8], off: usize) -> Option<(&[u8], usize)> {
+    if off + 4 > buf.len() { return None; }
+    let pl = u16::from_le_bytes([buf[off], buf[off + 1]]) as usize;
+    if pl == 0 { return None; }
+    let adv = if (buf[off + 2] & 0x10) == 0x10 {
+        4 + ((pl + 3) & !3)
+    } else {
+        RX_HRL + pl
+    };
+    if off + adv > buf.len() { return None; }
+    Some((&buf[off..off + adv], adv))
+}
+
 fn parse_aic_tx_cfm(buf: &[u8]) -> Option<AicTxCfm> {
     if buf.len() < 12 || buf[2] & 0x7f != AIC_USB_TYPE_DATA_CFM { return None; }
     let pkt_len = u16::from_le_bytes([buf[0], buf[1]]) as usize;
@@ -414,14 +431,20 @@ fn send_aic_data(h: &DeviceHandle<Context>, packet: &[u8], wait_cfm: bool)
         return Ok(None);
     }
     let dl = Instant::now() + Duration::from_millis(500);
-    let mut cfm_buf = [0u8; 512];
+    let mut cfm_buf = vec![0u8; 4096];
     while Instant::now() < dl {
         match h.read_bulk(ep_in(), &mut cfm_buf, Duration::from_millis(100)) {
             Ok(n) => {
                 if std::env::var("AIC_DEBUG_EP81").is_ok() {
                     println!("AIC_TX_EP81 raw n={n} {}", hex_str(&cfm_buf[..n.min(32)]));
                 }
-                if let Some(cfm) = parse_aic_tx_cfm(&cfm_buf[..n]) { return Ok(Some(cfm)); }
+                // Recorrer TODOS los paquetes del URB: el CFM puede no ser el
+                // primero (DATA agregado delante).
+                let mut off = 0usize;
+                while let Some((pkt, adv)) = urb_packet_at(&cfm_buf[..n], off) {
+                    if let Some(cfm) = parse_aic_tx_cfm(pkt) { return Ok(Some(cfm)); }
+                    off += adv;
+                }
             }
             Err(_) => {}
         }
@@ -448,7 +471,13 @@ fn parse_cfg_cfm(buf: &[u8]) -> Option<(u16, Vec<u8>)> {
 
 fn read_m(h: &DeviceHandle<Context>, buf: &mut [u8], timeout: Duration) -> Option<(u16, Vec<u8>)> {
     let n = h.read_bulk(ep_in(), buf, timeout).ok()?;
-    parse_cfg_cfm(&buf[..n])
+    // Recorrer todos los paquetes del URB (el CFM IPC puede ir tras un DATA).
+    let mut off = 0usize;
+    while let Some((pkt, adv)) = urb_packet_at(&buf[..n], off) {
+        if let Some(c) = parse_cfg_cfm(pkt) { return Some(c); }
+        off += adv;
+    }
+    None
 }
 
 fn send_c(h: &DeviceHandle<Context>, buf: &mut [u8], name: &str, id: u16, dest: u16,
@@ -683,7 +712,7 @@ struct RxFrames<'a> {
 
 impl<'a> RxFrames<'a> {
     fn new(db: &'a [u8], n: usize) -> Self {
-        Self { db, off: 0, n, cfg: 0, short: 0, truncated: 0 }
+        Self { db, off: 0, n: n.min(db.len()), cfg: 0, short: 0, truncated: 0 }
     }
 }
 
@@ -692,7 +721,15 @@ impl<'a> Iterator for RxFrames<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            if self.off + 2 > self.n {
+            // Cabecera USB mínima = 4 B (len+type+flags): con menos bytes no
+            // se puede ni leer el tipo sin salirse de lo recibido (antes se
+            // leía db[off+2] con solo 2 garantizados; revisión 2026-12-10).
+            if self.off + 4 > self.n {
+                if self.off + 2 <= self.n && self.off < self.n {
+                    let pl = u16::from_le_bytes([self.db[self.off], self.db[self.off + 1]]) as usize;
+                    if pl > 0 { self.truncated += 1; }
+                }
+                self.off = self.n;
                 return None;
             }
             let pl = u16::from_le_bytes([self.db[self.off], self.db[self.off + 1]]) as usize;
@@ -703,6 +740,7 @@ impl<'a> Iterator for RxFrames<'a> {
                 let adv = 4 + ((pl + 3) & !3);
                 if self.off + adv > self.n {
                     self.truncated += 1;
+                    self.off = self.n;
                     return None;
                 }
                 self.cfg += 1;
@@ -712,6 +750,7 @@ impl<'a> Iterator for RxFrames<'a> {
             let adv = RX_HRL + pl;
             if self.off + adv > self.n {
                 self.truncated += 1;
+                self.off = self.n;
                 return None;
             }
             let start = self.off;
@@ -2444,7 +2483,7 @@ mod tests {
         TXU_CNTRL_MGMT, TXU_CNTRL_MGMT_ROBUST, AIC_HWQ_VO, AIC_TXSTATUS_FIXED_RATE,
         AIC_TXSTATUS_NEED_CFM, AIC_RATE_6M_20MHZ, parse_aic_tx_cfm, MON_M,
         rsn_caps, rsn_akms, eapol_key_kind, target_m1_m2_observed, peer_candidate,
-        rx_frames, RX_HRL,
+        rx_frames, urb_packet_at, RX_HRL,
     };
 
     #[test]
@@ -2577,6 +2616,50 @@ mod tests {
         rx_data_pkt(&mut urb, &frame_with(0x0080, [0xff; 6], [0xac; 6], 10));
         urb.extend_from_slice(&[0u8; 64]); // padding final del URB
         assert_eq!(rx_frames(&urb, urb.len()).count(), 1);
+    }
+
+    #[test]
+    fn rx_skips_short_frames_and_keeps_walking() {
+        // ACK (10 B < 24) entre dos tramas válidas: se salta (short+=1) sin
+        // perder la siguiente (esa era la ceguera de cont.67).
+        let ap: [u8; 6] = [0xac; 6];
+        let mut urb = Vec::new();
+        rx_data_pkt(&mut urb, &frame_with(0x0080, [0xff; 6], ap, 10));
+        rx_data_pkt(&mut urb, &frame_with(0x0011, ap, [0xcc; 6], 0)[..10]);
+        rx_data_pkt(&mut urb, &frame_with(0x0850, [0xff; 6], ap, 10));
+        let mut it = rx_frames(&urb, urb.len());
+        assert!(it.next().is_some());
+        assert!(it.next().is_some());
+        assert!(it.next().is_none());
+        assert_eq!(it.short, 1);
+    }
+
+    #[test]
+    fn rx_two_byte_tail_does_not_panic() {
+        // Cola de 2 B: antes se leía db[off+2] fuera de lo recibido.
+        let mut urb = Vec::new();
+        rx_data_pkt(&mut urb, &frame_with(0x0080, [0xff; 6], [0xac; 6], 10));
+        urb.extend_from_slice(&24u16.to_le_bytes());
+        let mut it = rx_frames(&urb, urb.len());
+        assert!(it.next().is_some());
+        assert!(it.next().is_none());
+        assert!(it.next().is_none()); // idempotente: no recount ni panic
+        assert_eq!(it.truncated, 1);
+    }
+
+    #[test]
+    fn urb_packet_at_walks_data_then_cfg() {
+        let mut urb = Vec::new();
+        rx_data_pkt(&mut urb, &frame_with(0x0080, [0xff; 6], [0xac; 6], 10));
+        let first_len = urb.len();
+        rx_cfg_pkt(&mut urb, &[0x11; 12]);
+        let (pkt, adv) = urb_packet_at(&urb, 0).expect("primer paquete");
+        assert_eq!(pkt.len(), first_len);
+        assert_eq!(adv, first_len);
+        let (pkt2, adv2) = urb_packet_at(&urb, adv).expect("segundo paquete");
+        assert_eq!(pkt2[2] & 0x10, 0x10);
+        assert_eq!(adv + adv2, urb.len());
+        assert!(urb_packet_at(&urb, urb.len()).is_none());
     }
 
     #[test]

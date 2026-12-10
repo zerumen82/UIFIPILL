@@ -228,13 +228,21 @@ pub fn clients_by_bssid_from_pcap(
         let a1 = &w[4..10];
         let a2 = &w[10..16];
         // BSSID candidato sin probar contra todos los APs uno por uno.
-        let bssid_bytes: &[u8] = if ftype == 0 && (fsub == 0 || fsub == 2) {
+        // Cubre lo mismo que sta_of_frame (1.0.90): gestión auth/(re)assoc,
+        // data unicast y control HE Trigger/BlockAckReq/BlockAck. Sin esto la
+        // ruta masiva (columna Clientes) quedaba ciega a clientes 5 GHz que
+        // solo ackean (revisión profunda 2026-12-10).
+        let bssid_bytes: &[u8] = if ftype == 0 && (fsub == 0 || fsub == 2 || fsub == 11) {
             a1
         } else if ftype == 2 {
             let to_ds = (fc >> 8) & 1 == 1;
             let from_ds = (fc >> 9) & 1 == 1;
             if to_ds == from_ds { return; }
             if to_ds { a1 } else { a2 }
+        } else if ftype == 1 && (fsub == 2 || fsub == 8 || fsub == 9) {
+            // Control: el AP puede ser a1 o a2; se elige el que esté en la
+            // lista (el find de abajo descarta si ninguno coincide).
+            if aps.iter().any(|a| a.as_slice() == a1) { a1 } else { a2 }
         } else { return; };
         let Some(ap) = aps.iter().find(|a| a.as_slice() == bssid_bytes) else { return; };
         if let Some((_, sta)) = sta_of_frame(w, ap) {
@@ -843,6 +851,34 @@ mod tests {
             pcap.extend_from_slice(&frame);
         }
         assert!(clients_from_pcap(&pcap, &ap).is_empty());
+    }
+
+    // Regresión 2026-12-10: la ruta masiva (columna Clientes) tenía su propio
+    // prefiltro que descartaba control/auth ANTES de sta_of_frame, así que el
+    // fix 1.0.90 no llegaba a scan_clients_all. Con solo BlockAck debe contar.
+    #[test]
+    fn clients_by_bssid_counts_blockack_without_data() {
+        let ap = [0xac, 0x3b, 0x77, 0x87, 0xde, 0xb7];
+        let sta = [0xcc, 0xb1, 0x1a, 0x0b, 0xf8, 0xb4];
+        let mut pcap = pcap_header(105);
+        for i in 0..6 {
+            let mut frame = vec![0u8; 32];
+            frame[0] = 0x94; // BlockAck control/subtype 9
+            if i % 2 == 0 {
+                frame[4..10].copy_from_slice(&sta); // AP -> STA
+                frame[10..16].copy_from_slice(&ap);
+            } else {
+                frame[4..10].copy_from_slice(&ap); // STA -> AP
+                frame[10..16].copy_from_slice(&sta);
+            }
+            pcap.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+            pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+            pcap.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+            pcap.extend_from_slice(&frame);
+        }
+        let st = clients_by_bssid_from_pcap(&pcap, &[ap], 3, None);
+        assert_eq!(st.per_bssid.get("AC:3B:77:87:DE:B7"),
+            Some(&vec!["CC:B1:1A:0B:F8:B4".to_string()]));
     }
 
     #[test]

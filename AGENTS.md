@@ -1,5 +1,23 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.92 — revisión profunda de 3 auditorías; checkpoint):**
+> verde `npm run lint` (95 invokes / 87 onclicks+onchange / 29 IA cmds / 134 handlers),
+> `npx vite build`, `cargo build --release` 0 warnings + clippy limpio,
+> `cargo test --lib` **84 passed / 9 ignored**, `cargo test --bin aic_fw` **26 passed**,
+> `test:ia` 25 PASS; **134 comandos**; NSIS `UIFIPILL_1.0.92_x64-setup.exe` + reinstall `/S`
+> (ProductVersion 1.0.92 verificada; `aic_fw.exe` instalado idéntico al del repo).
+> Correcciones de la revisión (cont. 68): **XSS por SSID** en héroe/atributos
+> (`esc()` escapa comillas) y modal por índice; `✓` IA solo con `success`;
+> cola EAPOL de `capture_until_eapol` rota → fija 5 s; prefiltro de clientes que
+> anulaba 1.0.90 en la ruta masiva; éxitos WPS solo con PIN parseado;
+> `.cracked` obsoleto borrado antes de crackear; `scan_airodump` con watchdog;
+> watchdog con generación (no mata ejecuciones ajenas); `usb_raw_rx` cuenta
+> registros reales; ledger sin envenenar ante spawn fallido; BOM unificado y
+> borrados `.result` dentro de `aic_lock`; panic UTF-8 en keygen; guarda 4 B en
+> `RxFrames` + **CFM multi-paquete** también en rutas de control. Residuales
+> documentados en cont. 68 (sin timeout en locks AIC, M1/M2 sin replay counter,
+> `scan_clients_all` AIC marca canales sin radiotap, ids muertos guardados).
+>
 > **NOTA 2026-12-09 (versión 1.0.91 — RX por URB completo + D-22 cerrada; checkpoint):**
 > verde `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
 > `cargo test --lib` **82 passed / 9 ignored**, `cargo test --bin aic_fw` **23 passed**;
@@ -11,7 +29,7 @@
 > (`monmulti 2437,5240 15`, UAC): `max_per_urb=1 cfg=0 truncated=0` en ambos canales;
 > en CH48 sí llegan data uplink de clientes reales → el pcap solo-AP anterior era
 > **cliente no audible**, no un descarte de parseo. D-22 cerrada; el M2 sigue
-> dependiendo de oír al cliente (RF, D-17/D-21).
+> dependiendo de oír al cliente (RF; la vía PMF-aware es D-21/E0-21).
 >
 > **NOTA 2026-12-09 (versión 1.0.90 — detección de clientes por control/gestión; checkpoint):**
 > verde `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
@@ -217,7 +235,7 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
 ## Reglas del proyecto
 1. **Verificación obligatoria tras tocar código**: `npm run lint` + `npx vite build`
    + `cd src-tauri && cargo build --release` (**0 warnings**) + `cargo test --lib`
-   (77 passed / 9 ignored rev. 2026-12-08 — los `lab_*` exigen HW; `cargo test` completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
+   (84 passed / 9 ignored rev. 2026-12-10 — los `lab_*` exigen HW; `cargo test` completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
    ~30 s y mata el árbol de procesos → builds largos con `schtasks /create + /run`
    y sondeo del log.
 2. **Sin fakes/stubs**: ningún comando devuelve éxito simulado. Éxito = evidencia
@@ -367,9 +385,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.91**
-  (reinstalada `/S` currentUser 2026-12-09 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.91_x64-setup.exe`;
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.92**
+  (reinstalada `/S` currentUser 2026-12-10 desde
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.92_x64-setup.exe` (71.083.549 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
@@ -402,7 +420,7 @@ en 3 mediciones, VirtualHere = licencia de pago). Ruta Windows nativa: TX crudo 
   RFCSR1 PLL_PD; path correcto 3xxx N→RFCSR2.
 
 ## Stack
-- Rust + Tauri v2 (backend; `uifipill.exe` ~14 MB release, instalador NSIS ~7 MB)
+- Rust + Tauri v2 (backend; `uifipill.exe` ~22 MB release, instalador NSIS ~71 MB)
 - Vanilla JS frontend (`src/app.js`), no React
 - Index: `index.html` — built via Vite → `dist/`
 - Binarios de ataque Windows nativos: airodump-ng, aireplay-ng, mdk3, airbase-ng,

@@ -9,11 +9,15 @@ let logLines  = [];
 
 // ── helpers ──────────────────────────────────────────────────────────────
 const $  = id => document.getElementById(id);
+// escapa texto Y atributos: el SSID viene del aire y puede contener
+// <, >, " o ' (SSID ≤32 B); debe ser seguro en ambos contextos (revisión
+// profunda 2026-12-10: XSS en renderHero + ruptura de data-* en la tabla).
 const esc = s => String(s)
-  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 window.esc = esc;
-// esc para atributos HTML (esc comillas: SSIDs con " o ' no rompen data-*)
-const escAttr = s => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+// esc para atributos HTML: alias de esc (ya escapa comillas).
+const escAttr = esc;
 window.escAttr = escAttr;
 
 function el(tag, cls, html) {
@@ -823,7 +827,7 @@ function renderHero() {
       break;
     case 'wpa2_psk':
     default:
-      title.innerHTML = `&#x1F3AF; ${ssid} — camino recomendado`;
+      title.innerHTML = `&#x1F3AF; ${esc(ssid)} — camino recomendado`;
       desc.textContent = '1º prueba claves de fábrica (segundos), 2º captura el handshake, 3º crackéalo. ¿WPS? compruébalo en paralelo.';
       btns.innerHTML =
         heroBtn('&#x1F511; Probar claves de fábrica', 'recKeygen()', 'atk-btn--blue') +
@@ -6076,12 +6080,14 @@ window.usbRawHandshake = async function () {
       }
       const pcapPath = m[1];
       const conv = $('convert-native-pcap'); if (conv) conv.value = pcapPath;
-      setSt('captura OK — convirtiendo a .22000…', true);
+      setSt('convirtiendo a .22000…', false);
       log('[handshake] Captura lista. Auto-conversión pcap → .22000…', 'ok');
+      let convOk = false;
       try {
         const c = await window.__invoke('pcap_to_22000', { pcapPath });
         (c.messages || []).forEach(mm => log('[convert] ' + mm, 'info'));
         if (c.success && c.hash_count > 0) {
+          convOk = true;
           const cx = $('crack-hash'); if (cx) cx.value = c.output_file;
           const ih = $('insp-hash'); if (ih) ih.value = c.output_file;
           setSt('✅ .22000 listo: ' + c.hash_count + ' hash(es) — pulsa Crackear', true);
@@ -6094,7 +6100,9 @@ window.usbRawHandshake = async function () {
         setSt('⚠️ conversión falló', false);
         log('[handshake] conversión: ' + e, 'error');
       }
-      return true;
+      // Honesto: sin hash no hay éxito (el caller puede ignorarlo, pero el
+      // retorno no debe afirmar lo contrario; revisión profunda 2026-12-10).
+      return convOk;
     }
     setSt('⚠️ sin EAPOL capturado', false);
     return false;
