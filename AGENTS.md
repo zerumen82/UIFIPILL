@@ -1,5 +1,15 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.93 — cazador AIC con logs + Clientes/WPS automáticos; checkpoint):**
+> verde `npm run lint` (95/87/29/134), `npx vite build`, `cargo build --release` 0 warnings,
+> `cargo test --lib` **85 passed / 9 ignored**, `test:ia` 25 PASS; **134 comandos**;
+> NSIS `UIFIPILL_1.0.93_x64-setup.exe` (71.098.008 B) + reinstall `/S` (ProductVersion
+> 1.0.93 verificada; `aic_fw.exe` instalado idéntico al del repo). El cazador fuerza captura
+> fresca (`forceFresh`), loguea latido/resumen/pausa y ya no reutiliza intentos fallidos;
+> `result=` tiene fallback al log `END`. Tras CADA escaneo (incluido el de arranque) se miden
+> clientes y WPS pasivo automáticamente si el checkbox está activo (se revierte E0-36.6).
+> Detalle en `memory.md` cont. 69.
+>
 > **NOTA 2026-12-10 (versión 1.0.92 — revisión profunda de 3 auditorías; checkpoint):**
 > verde `npm run lint` (95 invokes / 87 onclicks+onchange / 29 IA cmds / 134 handlers),
 > `npx vite build`, `cargo build --release` 0 warnings + clippy limpio,
@@ -385,9 +395,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.92**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.93**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.92_x64-setup.exe` (71.083.549 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.93_x64-setup.exe` (71.098.008 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

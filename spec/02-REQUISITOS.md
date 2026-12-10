@@ -378,4 +378,11 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   id (no mata ejecuciones posteriores); éxitos WPS solo con PIN parseado;
   `.cracked` obsoleto borrado antes de crackear; ledger E0-33 no se envenena
   ante spawn fallido de hashcat. CA: `cargo test --lib` 84 passed (cont. 68).
+- **Corrección 2026-12-10 (tarde) — columnas Clientes/WPS tras escanear**:
+  el criterio 6 de E0-36 («el recuento NO se dispara en el auto-scan de
+  arranque») queda **superado por decisión del usuario**: tras CADA escaneo
+  (incluido el de arranque) se miden clientes y, en orden, WPS pasivo por AIC
+  si esa es la radio; el checkbox «medir clientes» lo desactiva todo. El
+  cazador AIC usa captura fresca siempre (`forceFresh`) y loguea latido,
+  resumen por intento y pausa (cont. 69).
 

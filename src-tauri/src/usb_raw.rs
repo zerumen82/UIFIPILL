@@ -883,6 +883,7 @@ pub async fn aic_handshake(
     observe_secs: Option<u64>,
     alt_bssid: Option<String>,
     alt_freq: Option<u16>,
+    force_fresh: Option<bool>,
 ) -> AicHandshakeResult {
     let fail = |msg: String| AicHandshakeResult {
         success: false, message: msg, pcap: String::new(), hash22000: String::new(),
@@ -933,7 +934,11 @@ pub async fn aic_handshake(
     let meta = format!("bssid={bssid}\nfreq={freq}\n");
     // Comprobar la caché y guardar el hash ANTES de borrar la marca de objetivo.
     let (reuse, prev_valid) = aic_cache_state(meta_file, &pcap_m, &hash22000, &meta);
-    if reuse {
+    // forceFresh (cazador automático): un intento nuevo SIEMPRE captura de
+    // verdad. Sin esto, tras una captura fallida el .22000 anterior restaurado
+    // + el pcap fresco hacían \"reutilizar\" la captura fallida una y otra vez
+    // (intentos instantáneos idénticos, medido 2026-12-10).
+    if reuse && !force_fresh.unwrap_or(false) {
         let out = std::fs::read_to_string(log).unwrap_or_default();
         let mut r = finish(&pcap_m, &hash_m, ssid.as_str(), out, alt_pcap, alt_hash, prev_valid).await;
         r.message = format!("♻️ Captura reutilizada (mismo objetivo, <90 s y con material válido; no se re-capturó). {}", r.message);
@@ -984,7 +989,8 @@ pub async fn aic_handshake(
     }
     let result_code = read_result_text(result_file)
         .and_then(|s| s.strip_prefix("result=").map(|v| v.trim().to_string()))
-        .and_then(|v| v.parse::<i32>().ok());
+        .and_then(|v| v.parse::<i32>().ok())
+        .or_else(|| result_code_from_log(&log_text));
     let mut out = finish(&pcap, &hash22000, ssid.as_str(), log_text, alt_pcap, alt_hash, prev_valid).await;
     if result_code == Some(2) {
         out.success = false;
@@ -1010,6 +1016,16 @@ fn aic_capture_fresh(pcap: &str) -> bool {
 fn read_result_text(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok()
         .map(|s| s.trim_start_matches('\u{feff}').trim().to_string())
+}
+
+/// Fallback cuando el `.result` no se puede leer: el script loguea
+/// `=== END result=N ===` al terminar (si ese log existe, el script terminó).
+/// Evita el engañoso `result=None` en capturas que sí finalizaron bien.
+fn result_code_from_log(log_text: &str) -> Option<i32> {
+    let tail = log_text.rsplit("END result=").next()?;
+    if tail == log_text { return None; }
+    let digits: String = tail.chars().skip_while(|c| *c == ' ').take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    digits.parse::<i32>().ok()
 }
 
 fn aic_cache_state(meta_file: &str, pcap: &str, hash: &str, expected_meta: &str) -> (bool, Option<String>) {
@@ -1278,7 +1294,8 @@ pub async fn aic_mon_capture(
     // WinUSB. Eso NO puede reportarse como éxito (B1 de la revisión 2026-12-07).
     let result_code = read_result_text(&result_file)
         .and_then(|s| s.strip_prefix("result=").map(|v| v.trim().to_string()))
-        .and_then(|v| v.parse::<i32>().ok());
+        .and_then(|v| v.parse::<i32>().ok())
+        .or_else(|| result_code_from_log(&log_text));
     let restored_vendor = result_code == Some(0)
         || (result_code != Some(2) && log_text.contains("Vendor restored:"));
     let pcap_len = std::fs::metadata(&pcap).map(|m| m.len()).unwrap_or(0);
@@ -1624,6 +1641,16 @@ mod tests {
         assert!(reuse_ok);
         assert!(prev_ok.is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn result_code_falls_back_to_log_end_line() {
+        // Sin .result legible, el `=== END result=N ===` del log del script
+        // evita el engañoso result=None (medido 2026-12-10).
+        assert_eq!(result_code_from_log("...running...\n=== END result=0 ===\n"), Some(0));
+        assert_eq!(result_code_from_log("=== END result=2 ===\n"), Some(2));
+        assert_eq!(result_code_from_log("sin cierre todavia\n"), None);
+        assert_eq!(result_code_from_log(""), None);
     }
 
     #[test]

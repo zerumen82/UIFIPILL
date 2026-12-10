@@ -1202,6 +1202,7 @@ window.runAicHandshake = async function (opts) {
       scanSecs: parseInt(o.scanSecs, 10) || 8,
       observeSecs: parseInt(o.observeSecs, 10) || 12,
       altBssid: altB, altFreq: altF || null,
+      forceFresh: !!o.forceFresh,
     });
     const msg = (r && r.message) || 'sin mensaje';
     log('[aic] ' + msg, r && r.success ? 'ok' : 'warn');
@@ -1962,10 +1963,18 @@ window.doScan = async function (opts = {}) {
     $('status-txt').textContent = 'Listo';
     $('count-pill').style.display = 'inline';
     // E0-35/E0-36: recuento pasivo de clientes por red tras cada escaneo
-    // (decisión usuario 2026-12-07). No se lanza en el auto-scan de arranque ni
-    // si el usuario lo desactivó con el checkbox. No bloquea el pintado.
-    if (!opts.auto && window._autoClientsEnabled()) {
-      setTimeout(() => { try { window.scanAllClientCounts(false); } catch (e) {} }, 250);
+    // (decisión usuario 2026-12-10: TAMBIÉN tras el auto-scan de arranque; el
+    // usuario veía las columnas Clientes/WPS siempre en «–» porque este paso
+    // se saltaba al arrancar y nadie pulsaba los botones). Se puede desactivar
+    // con el checkbox «medir clientes». No bloquea el pintado. Tras los
+    // clientes va la medición WPS automática (pasiva por AIC si es la radio).
+    if (window._autoClientsEnabled()) {
+      setTimeout(() => {
+        Promise.resolve()
+          .then(() => window.scanAllClientCounts(false))
+          .then(() => window.autoWpsAfterScan())
+          .catch((e) => { try { log('[scan-auto] ' + e, 'warn'); } catch (_) {} });
+      }, 250);
     }
   } catch (err) {
     const msg = String(err);
@@ -2176,6 +2185,47 @@ window.scanAllClientCounts = async function (manual) {
 };
 
 window.scanClientsNow = function () { return window.scanAllClientCounts(true); };
+
+// Medición WPS automática tras escanear (decisión usuario 2026-12-10): pasiva
+// por AIC8800D80 (IE WPS en beacons, sin TX) cuando la radio es la AIC; con
+// otra radio se deja el botón WPS (Wash necesita monitor). Rellena la columna
+// WPS vía mergeWpsEntries. Gate: el mismo checkbox «medir clientes».
+window.autoWpsAfterScan = async function () {
+  if (!window._autoClientsEnabled()) return false;
+  if (window._aicBusy || _attackBusy || window._aicHuntActive || window._hunterActive) {
+    log('[wps] medición automática omitida: hay una captura/ataque en curso (el botón WPS sigue disponible).', 'warn');
+    return false;
+  }
+  let rep = null;
+  try { rep = await window.__invoke('detect_adapters'); } catch (e) { rep = null; }
+  const roles = window.uifipillPickRoles(((rep && rep.adapters) || []));
+  if (!window.uifipillIsAic(roles.any)) {
+    log('[wps] auto: no hay AIC8800D80; la columna WPS se rellena con el botón WPS (Wash en monitor).', 'info');
+    return false;
+  }
+  const freqs = [...new Set((lastNets || [])
+    .map(n => window.channelToFreqMhz ? window.channelToFreqMhz(parseInt(n.channel, 10) || 0) : 0)
+    .filter(f => typeof f === 'number' && f > 0))].join(',');
+  if (!freqs) { log('[wps] auto: sin canales del escaneo; se omite.', 'warn'); return false; }
+  window._aicBusy = true;
+  try {
+    log('[wps] midiendo WPS por AIC pasivo (IE WPS en beacons, sin TX)…', 'info');
+    const entries = await window.__invoke('aic_wps_scan', { freqs });
+    const list = Array.isArray(entries) ? entries : [];
+    mergeWpsEntries(list);
+    renderRowsKeepSelection(lastNets);
+    const unlocked = list.filter(e => e.wps_version && !e.wps_locked).length;
+    log('[wps] auto: ' + list.length + ' router(s) con WPS' +
+        (list.length ? ' (' + unlocked + ' abierta(s))' : ' — sin IE WPS en la ventana (no medido ≠ sin WPS)') + '.',
+        list.length ? 'ok' : 'warn');
+    return list.length > 0;
+  } catch (e) {
+    log('[wps] auto error: ' + e, 'error');
+    return false;
+  } finally {
+    window._aicBusy = false;
+  }
+};
 
 // Detiene el recuento al terminar el canal actual (no deja la radio en monitor).
 window.stopClientsScan = function () {
@@ -4240,6 +4290,7 @@ window.startAicHunter = function (bssid, ssid, channel) {
     // decía «sin material crackeable» aunque se hubiera capturado EAPOL
     // (medido 2026-12-07: vodafone/TP-Link capturaron y el mensaje mentía).
     let materialAttempts = 0;
+    let waitLogged = false;
     try {
       while (!window._aicHuntStopRequested && window._autoHunt) {
         // Cambio de objetivo durante la pausa/captura: no seguir contra el anterior.
@@ -4247,7 +4298,11 @@ window.startAicHunter = function (bssid, ssid, channel) {
         if (t && String(t.bssid).toUpperCase() !== String(bssid).toUpperCase()) break;
         // Esperar a que se libere el device NO cuenta como intento (medido: la
         // espera por _aicBusy no debe gastar los maxAttempts).
-        if (window._aicBusy) { await sleep(500); continue; } // no pisar otra captura
+        if (window._aicBusy) {
+          if (!waitLogged) { log('[cazador-aic] esperando a que termine la captura en curso (no cuenta como intento)…', 'info'); waitLogged = true; }
+          await sleep(500); continue; // no pisar otra captura
+        }
+        waitLogged = false;
         if (window._aicCancelRequested || window._aicHuntStopRequested) break;
         attempt++;
         if (attempt > maxAttempts) {
@@ -4259,10 +4314,25 @@ window.startAicHunter = function (bssid, ssid, channel) {
           }
           break;
         }
-        log('[cazador-aic] intento #' + attempt + '/' + maxAttempts + '…', 'info');
+        const t0 = Date.now();
+        log('[cazador-aic] intento #' + attempt + '/' + maxAttempts + '… (captura fresca, sin reutilizar la anterior)', 'info');
+        // Latido cada ~10 s: una captura real dura ~75 s y sin esto la consola
+        // parece muerta aunque trabaje (petición del usuario, 2026-12-10).
+        const hb = setInterval(() => {
+          if (window._aicHuntStopRequested) return;
+          log('[cazador-aic] intento #' + attempt + ' en curso… ' + Math.round((Date.now() - t0) / 1000) +
+              ' s (rebind WinUSB + scan + deauth + observación; detalle en C:\\Users\\Public\\aic_handshake.log)', 'info');
+        }, 10000);
         let r = null;
-        try { r = await window.runAicHandshake({ bssid, ssid, channel }); }
+        try { r = await window.runAicHandshake({ bssid, ssid, channel, forceFresh: true }); }
         catch (e) { log('[cazador-aic] ' + e, 'warn'); }
+        finally { clearInterval(hb); }
+        const secs = Math.round((Date.now() - t0) / 1000);
+        const reused = !!(r && /Captura reutilizada/.test(String(r.message || '')));
+        log('[cazador-aic] intento #' + attempt + ' terminado en ' + secs + ' s: ' +
+            (r && r.success ? '✅ material (hash_count=' + (r.hash_count || 0) + ')'
+                            : 'sin material (hash_count=' + ((r && r.hash_count) || 0) + ')') +
+            (reused ? ' · REUTILIZADA — ojo: sin captura nueva' : ' · captura real') + '.', (r && r.success) ? 'ok' : 'warn');
         if (r && r.success === false && /Ataque bloqueado|sin BSSID válido/i.test(String(r.message || ''))) {
           window._aicHuntStopRequested = true; // no reintentar si el objetivo es inválido (sin BSSID)
           break;
@@ -4272,6 +4342,9 @@ window.startAicHunter = function (bssid, ssid, channel) {
         if (r && r.success) { log('[cazador-aic] ✅ material crackeable obtenido; se para.', 'ok'); break; }
         // pausa interrumpible entre intentos, con backoff suave (no martillar rebinds)
         pauseMs = Math.min(30000, pauseMs + 1000);
+        if (!window._aicHuntStopRequested && window._autoHunt && attempt < maxAttempts) {
+          log('[cazador-aic] próximo intento en ~' + Math.round(pauseMs / 1000) + ' s (pulsa Detener para parar).', 'info');
+        }
         const steps = Math.max(1, Math.floor(pauseMs / 100));
         for (let i = 0; i < steps && !window._aicHuntStopRequested && window._autoHunt; i++) await sleep(100);
       }
