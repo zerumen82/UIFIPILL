@@ -1024,6 +1024,15 @@ fn aic_capture_fresh(pcap: &str) -> bool {
 /// PowerShell 5.1 (`Set-Content -Encoding utf8`) escribe BOM (EF BB BF): sin
 /// quitarlo, `strip_prefix("result=")` fallaba y TODA captura se reportaba como
 /// `result=None` (medido 2026-12-09), ocultando también `result=2`.
+/// ¿La línea del `.cracked` (`<hash22000>:<password>`) corresponde a una
+/// línea del `.22000` indicado? El hash WPA*01/02 no contiene ':'.
+fn cracked_line_matches(hash22000: &str, cracked_line: &str) -> bool {
+    let Some(hash_part) = cracked_line.split(':').next() else { return false };
+    std::fs::read_to_string(hash22000)
+        .map(|t| t.lines().any(|l| l.trim() == hash_part))
+        .unwrap_or(false)
+}
+
 fn read_result_text(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok()
         .map(|s| s.trim_start_matches('\u{feff}').trim().to_string())
@@ -1201,8 +1210,18 @@ async fn finish(
     // registro persistente de etapas agotadas. Antes se gastaba una pasada de
     // `rockyou` suelto y el .22000 nunca entraba en el plan.
     let cracked_path = format!("{hash22000}.cracked");
-    let ya_crackeado = std::fs::read_to_string(&cracked_path).unwrap_or_default()
+    let mut ya_crackeado = std::fs::read_to_string(&cracked_path).unwrap_or_default()
         .lines().map(str::trim).find(|l| !l.is_empty()).map(|s| s.to_string());
+    // El `.cracked` puede ser de OTRO material en la misma ruta compartida
+    // (medido 2026-12-10: intento WIFI2 declaró «ya crackeado» con el hash
+    // de La Fory de una sesión anterior). Solo cuenta si su hash está en el
+    // .22000 actual; si no, es obsoleto: se borra y no hay éxito falso.
+    if let Some(line) = &ya_crackeado {
+        if !cracked_line_matches(hash22000, line) {
+            let _ = std::fs::remove_file(&cracked_path);
+            ya_crackeado = None;
+        }
+    }
     let (success, message) = match &ya_crackeado {
         Some(pw) => (true, format!("✅ Handshake ya crackeado antes: {} (hash={hash22000})", pw)),
         None => (true, format!(
@@ -1688,6 +1707,20 @@ mod tests {
         let (reuse_ok, prev_ok) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
         assert!(reuse_ok);
         assert!(prev_ok.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cracked_line_must_match_current_hash() {
+        // Falso éxito medido 2026-12-10: un `.cracked` de La Fory en la ruta
+        // compartida se daba por bueno en un intento contra WIFI2.
+        let dir = std::env::temp_dir().join(format!("uifipill_crackedmatch_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hash = dir.join("x.22000");
+        std::fs::write(&hash, "WPA*02*aaa*bb*ssid*nonce*frame*00\n").unwrap();
+        let h = hash.to_str().unwrap();
+        assert!(cracked_line_matches(h, "WPA*02*aaa*bb*ssid*nonce*frame*00:secreta"));
+        assert!(!cracked_line_matches(h, "WPA*02*otra*bb*ssid*nonce*frame*00:vieja"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

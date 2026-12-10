@@ -1,5 +1,12 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.101 — sin falsos «ya crackeado» por `.cracked` obsoleto; checkpoint):**
+> verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`, `cargo build --release` 0 warnings,
+> `cargo test --lib` **84 passed / 8 ignored**; NSIS `UIFIPILL_1.0.101_x64-setup.exe` (68.989.976 B)
+> + reinstall `/S` (ProductVersion 1.0.101 verificada; `aic_fw.exe` idéntico). El «ya crackeado»
+> de `finish()` ahora exige que el hash del `.cracked` exista en el `.22000` actual (la ruta es
+> compartida entre redes). Detalle cont. 81.
+>
 > **NOTA 2026-12-10 (versión 1.0.100 — clientes al arrancar/rescan inmediatos + detalle en el log; checkpoint):**
 > verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`; NSIS
 > `UIFIPILL_1.0.100_x64-setup.exe` (69.003.496 B) + reinstall `/S` (ProductVersion 1.0.100
@@ -453,9 +460,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.100**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.101**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.100_x64-setup.exe` (69.003.496 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.101_x64-setup.exe` (68.989.976 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
