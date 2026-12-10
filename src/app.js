@@ -988,6 +988,10 @@ function wpsCell(n) {
   const version = versionRaw === true ? '' : String(versionRaw || '').trim();
   const known = !!(n?.wps_known || info.wps_known || version || n?.wps_version || info.wps_version || n?.wps_locked || info.wps_locked);
   if (!known) {
+    // Visto en la captura pasiva SIN IE WPS: es un «sin WPS» MEDIDO, no un «no medido».
+    if (info.wps_seen || n?.wps_seen) {
+      return `<td class="td-wps" style="color:var(--muted)" title="Medido: beacon visto en la captura pasiva sin IE WPS">sin WPS</td>`;
+    }
     return `<td class="td-wps" style="color:var(--muted)" title="No medido: lanza Wash scan en monitor/canal correcto; no equivale a no WPS">–</td>`;
   }
   const locked = !!(n?.wps_locked ?? info.wps_locked);
@@ -1995,6 +1999,8 @@ window.doScan = async function (opts = {}) {
           .then(() => window.scanAllClientCounts(false))
           .catch((e) => { try { log('[scan-auto] ' + e, 'warn'); } catch (_) {} });
       }, 250);
+    } else {
+      log('[clientes] recuento automático desactivado (checkbox «medir clientes»): las columnas Clientes/WPS quedan «–» hasta pulsar «Contar clientes» / «WPS».', 'info');
     }
   } catch (err) {
     const msg = String(err);
@@ -2194,6 +2200,20 @@ window.scanAllClientCounts = async function (manual) {
     } else if (r && r.route === 'aic') {
       log('[wps] sin IE WPS en la captura pasiva (no medido ≠ sin WPS).', 'info');
     }
+    // Negativo medido: APs vistos sin IE WPS → «sin WPS» (no «–»).
+    const wpsSeen = (r && Array.isArray(r.wps_seen)) ? r.wps_seen : [];
+    let sinWps = 0;
+    wpsSeen.forEach(k0 => {
+      const k = String(k0 || '').toUpperCase();
+      if (!k) return;
+      const cur = (window._wpsInfo || {})[k];
+      if (cur && cur.wps_known) return;
+      window._wpsInfo[k] = { ...(cur || {}), wps_seen: true };
+      const m = lastNets.find(x => String(x.bssid || '').toUpperCase() === k);
+      if (m) m.wps_seen = true;
+      sinWps++;
+    });
+    if (sinWps) log('[wps] ' + sinWps + ' AP(s) vistos sin IE WPS en la pasiva (columna «sin WPS»).', 'info');
     // Las redes sin entrada quedan «–» (con el motivo en el tooltip).
     renderRowsKeepSelection(lastNets);
     refreshSabClients();
@@ -2581,7 +2601,7 @@ window.setIaMode = function (on) {
   const toggle = $('ia-mode-toggle'); if (toggle) toggle.checked = window._iaMode;
   const lbl = $('ia-mode-label'); if (lbl) lbl.style.borderColor = window._iaMode ? 'var(--orange)' : '';
   log(window._iaMode
-    ? 'Modo IA ACTIVADO: Atacar usará solo tool-calling de Ollama; los pasos se ejecutan automáticamente (sin confirmación, todo se registra en consola).'
+    ? 'Modo IA ACTIVADO: Atacar usará solo tool-calling de Ollama; los pasos se ejecutan automáticamente (sin confirmación, todo se registra en consola). Con AIC8800D80 sola el plan es fijo de 1 paso (aic_handshake, sin modelo); el tool-calling real necesita radio monitor + Ollama en localhost:11434 (hermes3:8b/qwen2.5:7b).'
     : 'Modo IA desactivado: Atacar usa el flujo determinista.', 'warn');
   if (window.setIaStatus) window.setIaStatus(window._iaMode ? 'IA: modo tool-calling activo.' : 'Lista para atacar.');
 };
@@ -4271,10 +4291,11 @@ window.startAicHunter = function (bssid, ssid, channel) {
       ' · ' + band + ' (' + freq + ' MHz). Bucle re-deauth + captura hasta M1+M2/PMKID o «Detener».', 'warn');
   (async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    // Configurable; por defecto NO infinito. Con una red sin M2/PMKID, parar
-    // tras `maxAttempts` intentos honestos en vez de reintentar sin fin (medido
-    // 1.0.70: hasta intento #67). `_aicHuntMaxAttempts`/`_aicHuntPauseMs`.
-    const maxAttempts = (typeof window._aicHuntMaxAttempts === 'number' && window._aicHuntMaxAttempts > 0) ? window._aicHuntMaxAttempts : 8;
+    // Sin tope por defecto (decisión usuario 2026-12-10): si «automático» está
+    // marcado, el cazador NO finaliza hasta pulsar Detener (o lograr material).
+    // Solo un _aicHuntMaxAttempts explícito >0 pone límite.
+    // `_aicHuntPauseMs` configura la pausa entre intentos.
+    const maxAttempts = (typeof window._aicHuntMaxAttempts === 'number' && window._aicHuntMaxAttempts > 0) ? window._aicHuntMaxAttempts : Infinity;
     let pauseMs = (typeof window._aicHuntPauseMs === 'number' && window._aicHuntPauseMs >= 0) ? window._aicHuntPauseMs : 5000;
     let attempt = 0;
     // Intentos que SÍ produjeron material (.22000 con hash). Sin esto el cierre
@@ -4306,7 +4327,7 @@ window.startAicHunter = function (bssid, ssid, channel) {
           break;
         }
         const t0 = Date.now();
-        log('[cazador-aic] intento #' + attempt + '/' + maxAttempts + '… (captura fresca, sin reutilizar la anterior)', 'info');
+        log('[cazador-aic] intento #' + attempt + (Number.isFinite(maxAttempts) ? '/' + maxAttempts : '') + '… (captura fresca, sin reutilizar la anterior)', 'info');
         // Latido cada ~10 s: una captura real dura ~75 s y sin esto la consola
         // parece muerta aunque trabaje (petición del usuario, 2026-12-10).
         const hb = setInterval(() => {

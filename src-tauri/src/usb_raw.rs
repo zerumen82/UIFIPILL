@@ -1432,6 +1432,35 @@ pub fn parse_wps_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<crate::commands::Wash
     out
 }
 
+/// BSSIDs vistos en beacons/probe-responses de un pcap DLT105 (a2/TA).
+/// Complementa a `parse_wps_from_raw_dlt105_pcap`: permite distinguir
+/// «sin WPS medido» (visto sin IE WPS) de «no medido» (no visto).
+pub fn seen_bssids_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<String> {
+    fn read_u32le(x: &[u8], off: usize) -> Option<u32> {
+        Some(u32::from_le_bytes(x.get(off..off + 4)?.try_into().ok()?))
+    }
+    if bytes.len() < 24 { return vec![]; }
+    if read_u32le(bytes, 0) != Some(0xa1b2_c3d4) { return vec![]; }
+    if read_u32le(bytes, 20).unwrap_or(0) != 105 { return vec![]; }
+    let mut out: Vec<String> = Vec::new();
+    let mut off = 24usize;
+    while off + 16 <= bytes.len() {
+        let incl = read_u32le(bytes, off + 8).unwrap_or(0) as usize;
+        off += 16;
+        if incl == 0 || incl > bytes.len().saturating_sub(off) { break; }
+        let frame = &bytes[off..off + incl];
+        off += incl;
+        if frame.len() < 24 { continue; }
+        let fc = u16::from_le_bytes([frame[0], frame[1]]);
+        if (fc >> 2) & 3 != 0 { continue; }
+        let sub = (fc >> 4) & 15;
+        if sub != 8 && sub != 5 { continue; }
+        let mac: String = frame[10..16].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+        if !out.contains(&mac) { out.push(mac); }
+    }
+    out
+}
+
 #[command]
 pub async fn aic_wps_scan(
     freqs: String,
@@ -1709,6 +1738,7 @@ mod tests {
         ];
         let mut frame = vec![0u8; 36];
         frame[0] = 0x80; // beacon subtype
+        frame[10..16].copy_from_slice(&[0xd8,0xa7,0x56,0x31,0xbf,0x14]); // a2 = TA/BSSID
         frame[16..22].copy_from_slice(&[0xd8,0xa7,0x56,0x31,0xbf,0x14]);
         frame.extend_from_slice(&[0,4,b'T',b'E',b'S',b'T']);
         frame.extend_from_slice(&[3,1,6]);
@@ -1735,6 +1765,8 @@ mod tests {
         assert!(entries[0].wps_locked);
         assert_eq!(entries[0].channel,Some(6));
         assert_eq!(entries[0].essid,"TEST");
+        // Y el mismo beacon cuenta como «visto» para el negativo WPS.
+        assert_eq!(seen_bssids_from_raw_dlt105_pcap(&pcap), vec!["D8:A7:56:31:BF:14".to_string()]);
     }
 }
 

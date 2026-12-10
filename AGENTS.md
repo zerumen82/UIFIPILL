@@ -1,5 +1,13 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.95 — «sin WPS» medido + cazador sin tope hasta Detener; checkpoint):**
+> verde `npm run lint` (95/87/29/134), `npx vite build`, `cargo build --release` 0 warnings,
+> `cargo test --lib` **85 passed / 9 ignored**, `test:ia` 25 PASS; **134 comandos**;
+> NSIS `UIFIPILL_1.0.95_x64-setup.exe` (71.093.756 B) + reinstall `/S` (ProductVersion
+> 1.0.95 verificada; `aic_fw.exe` instalado idéntico al del repo). Los APs vistos sin IE WPS
+> quedan «sin WPS» medido (no «–»); el cazador automático no finaliza hasta Detener (o
+> lograr material). Detalle en `memory.md` cont. 71.
+>
 > **NOTA 2026-12-10 (versión 1.0.94 — auto-medición preemptible, sesión única Clientes+WPS; checkpoint):**
 > verde `npm run lint` (95/87/29/134), `npx vite build`, `cargo build --release` 0 warnings,
 > `cargo test --lib` **85 passed / 9 ignored**, `test:ia` 25 PASS; **134 comandos**;
@@ -404,9 +412,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.94**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.95**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.94_x64-setup.exe` (71.082.830 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.95_x64-setup.exe` (71.093.756 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

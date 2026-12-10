@@ -395,6 +395,9 @@ pub struct ScanClientsAllResult {
     /// WPS detectado en la MISMA captura pasiva (ruta AIC: IE WPS en beacons).
     /// Vacío en ruta monitor (radiotap): sin segunda sesión (cont. 70).
     pub wps: Vec<crate::commands::WashEntry>,
+    /// BSSIDs vistos (beacon/probe-resp) en la captura AIC: los que estén aquí
+    /// y no en `wps` son «sin WPS medido», no «no medido» (cont. 71).
+    pub wps_seen: Vec<String>,
     /// Redes sin medir y por que (canal no sintonizable, 0 tramas, limite...).
     pub skipped: Vec<SkippedBssid>,
     pub restored_vendor: bool,
@@ -505,7 +508,7 @@ pub async fn scan_clients_all(
     let empty_result = |m: String| ScanClientsAllResult {
         success: false, message: m, route: "none".into(), seconds_per_freq: secs,
         freqs: vec![], packets: 0, pcap: String::new(), pcaps: vec![],
-        per_network: vec![], wps: vec![], skipped: vec![], restored_vendor: true, cancelled: false,
+        per_network: vec![], wps: vec![], wps_seen: vec![], skipped: vec![], restored_vendor: true, cancelled: false,
     };
 
     // BSSID + canal válidos (los canales vienen en paralelo a los BSSID).
@@ -538,6 +541,7 @@ pub async fn scan_clients_all(
     let mut cancelled = false;
     let mut notes: Vec<String> = Vec::new();
     let mut wps_found: Vec<crate::commands::WashEntry> = Vec::new();
+    let mut wps_seen_found: Vec<String> = Vec::new();
 
     // Ruta 1: adaptador monitor Npcap (sin UAC).
     if let Some(guid) = iface_guid.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
@@ -634,6 +638,7 @@ pub async fn scan_clients_all(
                     // WPS en la MISMA sesión pasiva (sin segundo rebind): IE
                     // WPS parseado de los beacons ya capturados (cont. 70).
                     wps_found = crate::usb_raw::parse_wps_from_raw_dlt105_pcap(&bytes);
+                    wps_seen_found = crate::usb_raw::seen_bssids_from_raw_dlt105_pcap(&bytes);
                     packets += st.frames_on_freq as u64;
                     if st.frames_on_freq > 0 {
                         merge_counts(&mut acc, st.per_bssid);
@@ -666,7 +671,7 @@ pub async fn scan_clients_all(
         return ScanClientsAllResult {
             success: false, message: msg, route: "none".into(), seconds_per_freq: secs,
             freqs: vec![], packets, pcap: pcap_path, pcaps, per_network: vec![],
-            wps: wps_found, skipped, restored_vendor, cancelled,
+            wps: wps_found, wps_seen: wps_seen_found, skipped, restored_vendor, cancelled,
         };
     }
 
@@ -704,7 +709,7 @@ pub async fn scan_clients_all(
         msg.clone());
     ScanClientsAllResult {
         success, message: msg, route, seconds_per_freq: secs, freqs: sampled,
-        packets, pcap: pcap_path, pcaps, per_network, wps: wps_found, skipped, restored_vendor, cancelled,
+        packets, pcap: pcap_path, pcaps, per_network, wps: wps_found, wps_seen: wps_seen_found, skipped, restored_vendor, cancelled,
     }
 }
 
