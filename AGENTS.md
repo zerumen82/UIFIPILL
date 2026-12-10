@@ -1,5 +1,13 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-10 (versión 1.0.98 — auto-medición con margen + Detener/cazador coherentes; checkpoint):**
+> verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`; NSIS
+> `UIFIPILL_1.0.98_x64-setup.exe` (69.042.790 B) + reinstall `/S` (ProductVersion 1.0.98
+> verificada; `aic_fw.exe` idéntico). La medición automática de clientes se programa a los
+> 20 s de cada escaneo/rescan/arranque (2 s/canal) y Atacar la cancela o pausa al cazador
+> en vez de rebotar; Detener explica el intento en curso; el perfilador reintenta con
+> backoff tras restaurar la antena. Detalle cont. 74-75.
+>
 > **NOTA 2026-12-10 (versión 1.0.97 — WPS fuera de la UI; clientes reales verificados; checkpoint):**
 > verde `npm run lint` (87 invokes / 127 handlers), `npx vite build`; NSIS
 > `UIFIPILL_1.0.97_x64-setup.exe` (69.020.454 B) + reinstall `/S` (ProductVersion 1.0.97
@@ -430,9 +438,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.97**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.98**
   (reinstalada `/S` currentUser 2026-12-10 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.97_x64-setup.exe` (69.020.454 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.98_x64-setup.exe` (69.042.790 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

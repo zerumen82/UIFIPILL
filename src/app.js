@@ -462,17 +462,21 @@ async function profileTarget(bssid) {
   try {
     const p = await window.__invoke('profile_target', { bssid });
     window._profile = p;
+    window._profileRetryCount = 0;
     renderProfile(p);
   } catch (e) {
-    // Con la antena en WinUSB (captura pasiva AIC en curso) netsh no ve la
-    // red y el backend responde «no visible en el último scan»: no es un
-    // error del objetivo. Se reintenta al liberarse la antena (cont. 70).
-    if (window._aicBusy && !window._profileRetry) {
+    // «No visible» también ocurre recién restaurada la antena (el driver
+    // tarda unos segundos en re-enumerar para netsh): reintentar con
+    // backoff en ambos casos en vez de declarar el BSSID invisible (cont. 75).
+    const retryable = window._aicBusy || /no visible/i.test(String(e));
+    window._profileRetryCount = (window._profileRetryCount || 0) + 1;
+    if (retryable && !window._profileRetry && window._profileRetryCount <= 4) {
       window._profileRetry = true;
-      log('[perfil] antena ocupada por la captura pasiva (netsh no ve la red ahora); reintentando el perfil al liberarse…', 'info');
+      log('[perfil] antena aún no visible para netsh (captura pasiva o re-enumerando tras restaurar); reintentando el perfil en unos segundos…', 'info');
       let tries = 0;
       const retry = () => {
-        if (window._aicBusy && tries < 40) { tries++; setTimeout(retry, 3000); return; }
+        tries++;
+        if (window._aicBusy && tries < 40) { setTimeout(retry, 3000); return; }
         window._profileRetry = false;
         const cur = String(valOrEmpty(($('attack-bssid') || {}).value)).toUpperCase();
         if (cur === String(bssid).toUpperCase()) window.profileTarget(bssid);
@@ -1966,21 +1970,11 @@ window.doScan = async function (opts = {}) {
     }
     $('status-txt').textContent = 'Listo';
     $('count-pill').style.display = 'inline';
-    // E0-35/E0-36: recuento pasivo de clientes por red tras cada escaneo
-    // (decisión usuario 2026-12-10: TAMBIÉN tras el auto-scan de arranque; el
-    // usuario veía las columnas Clientes/WPS siempre en «–» porque este paso
-    // se saltaba al arrancar y nadie pulsaba los botones). Se puede desactivar
-    // con el checkbox «medir clientes». No bloquea el pintado. Tras los
-    // clientes va la medición WPS automática (pasiva por AIC si es la radio).
-    if (window._autoClientsEnabled()) {
-      setTimeout(() => {
-        Promise.resolve()
-          .then(() => window.scanAllClientCounts(false))
-          .catch((e) => { try { log('[scan-auto] ' + e, 'warn'); } catch (_) {} });
-      }, 250);
-    } else {
-      log('[clientes] recuento automático desactivado (checkbox «medir clientes»): las columnas Clientes/WPS quedan «–» hasta pulsar «Contar clientes» / «WPS».', 'info');
-    }
+    // E0-35/E0-36 + cont. 74: la medición automática pasiva se PROGRAMA con
+    // 20 s de margen tras el escaneo (incluido el de arranque). Si el usuario
+    // ataca antes, ni siquiera empieza; si ya empezó, Atacar la precancela.
+    // Antes arrancaba a los 250 ms y bloqueaba el primer ataque ~1 min.
+    window.scheduleAutoMeasure();
   } catch (err) {
     const msg = String(err);
     log(`FATAL: ${msg}`, 'error');
@@ -2151,7 +2145,7 @@ window.scanAllClientCounts = async function (manual) {
     const ifaceGuid = (roles.monitor && roles.monitor.guid) || null;
     log('[clientes] midiendo clientes por red (pasivo, '
       + (ifaceGuid ? 'monitor Npcap' : 'AIC por WinUSB (UAC)') + ')…', 'info');
-    const r = await window.__invoke('scan_clients_all', { bssids, channels, ifaceGuid });
+    const r = await window.__invoke('scan_clients_all', { bssids, channels, ifaceGuid, secondsPerFreq: manual ? null : 2 });
     const secs = (r && r.seconds_per_freq) || 0;
     const stamp = Date.now();
     const measured = new Set();
@@ -2216,6 +2210,32 @@ window.scanAllClientCounts = async function (manual) {
 };
 
 window.scanClientsNow = function () { return window.scanAllClientCounts(true); };
+
+// Programa la medición automática pasiva tras un escaneo (cont. 74): espera
+// 20 s para no pisar el primer ataque del usuario; Atacar la cancela antes
+// de que empiece (simpleAttack limpia el timer) y la precancela si ya va.
+// En modo automático se mide a 2 s/canal (la manual, a 4 s/canal).
+window.scheduleAutoMeasure = function () {
+  if (!window._autoClientsEnabled()) {
+    log('[clientes] recuento automático desactivado (checkbox «medir clientes»): las columnas Clientes/WPS quedan «–» hasta pulsar «Contar clientes» / «WPS».', 'info');
+    return;
+  }
+  if (window._autoMeasureTimer) clearTimeout(window._autoMeasureTimer);
+  window._autoMeasureTimer = setTimeout(async () => {
+    window._autoMeasureTimer = null;
+    if (window._autoMeasureSkip) {
+      window._autoMeasureSkip = false;
+      log('[auto] medición automática omitida: hay un ataque en curso.', 'info');
+      return;
+    }
+    if (window._aicBusy || _attackBusy || window._aicHuntActive || window._hunterActive) {
+      log('[auto] medición automática omitida: captura/ataque en curso (botón «Contar clientes» disponible).', 'warn');
+      return;
+    }
+    log('[clientes] medición automática pasiva en segundo plano (~1 min, 2 s/canal; Atacar la precancela)…', 'info');
+    try { await window.scanAllClientCounts(false); } catch (e) { log('[scan-auto] ' + e, 'warn'); }
+  }, 20000);
+};
 
 // Detiene el recuento al terminar el canal actual (no deja la radio en monitor).
 window.stopClientsScan = function () {
@@ -3992,6 +4012,14 @@ window.simpleAttack = async function () {
   // B3: un ataque manual rearma el crack delegado aunque antes se pulsara
   // «Detener» (ese flag frena al cazador, no al botón Atacar).
   window._aicCancelRequested = false;
+  // Atacar gana a la medición automática pendiente: si el timer de 20 s aún
+  // no ha disparado, se cancela y la medición ni siquiera empieza (cont. 74).
+  if (window._autoMeasureTimer) {
+    clearTimeout(window._autoMeasureTimer);
+    window._autoMeasureTimer = null;
+    window._autoMeasureSkip = true;
+    log('[auto] medición automática pendiente cancelada por el ataque.', 'info');
+  }
   // NOTA: aquí había `if (!activeNet && ...)` con `activeNet` SIN DECLARAR en
   // todo el repo → ReferenceError en la 1ª línea → el clic no hacía nada y el
   // error ni caía en el try/catch. La validación real (objetivo O material
@@ -4041,6 +4069,26 @@ window.simpleAttack = async function () {
       return;
     }
     log('[auto] antena liberada; sigue el ataque.', 'ok');
+  } else if (window._aicBusy && window._aicHuntActive) {
+    // Cazador AIC en plena captura: Atacar lo pausa (el intento en curso no
+    // se puede matar desde JS; al terminar no habrá más intentos) y espera
+    // a que la antena se libere, en vez de rebotar con «captura en curso».
+    log('[auto] cazador AIC en curso: se pausa para atacar (el intento en curso terminará solo; sin más intentos hasta que acabe este ataque)…', 'warn');
+    try { pauseHunterForAttack(); } catch (e) { /* el guard de abajo sigue mandando */ }
+    const waitStart = Date.now();
+    let lastBeat = 0;
+    while (window._aicBusy && Date.now() - waitStart < 150000) {
+      if (Date.now() - lastBeat >= 10000) {
+        lastBeat = Date.now();
+        log('[auto] esperando a que termine el intento del cazador… ' + Math.round((Date.now() - waitStart) / 1000) + ' s', 'info');
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (window._aicBusy) {
+      log('El intento del cazador no terminó en 150 s; pulsa Detener y reintenta el ataque.', 'error');
+      return;
+    }
+    log('[auto] cazador pausado y antena liberada; sigue el ataque.', 'ok');
   } else if (window._aicBusy) {
     log('Hay una captura AIC en curso. Espera a que restaure la antena o pulsa Detener; no se lanza otra en paralelo.', 'warn');
     return;
@@ -4407,13 +4455,17 @@ window.simplePwnagotchiKit = async function () {
 
 window.simpleStop = async function () {
   window._huntAllStop = true; // E0-29: corta también la caza masiva
+  const hadAicHunter = !!window._aicHuntActive;
   stopHunter('Detener');
+  if (hadAicHunter) {
+    log('[cazador-aic] detenido solicitado: el intento en curso terminará solo (la captura AIC ya lanzada no se puede matar desde JS) y no habrá más intentos.', 'warn');
+  }
   window._simpleStop = true;
   window._autoStop = true;
   log('Detener solicitado por el usuario.', 'warn');
   if ($('simple-stage')) $('simple-stage').textContent = 'Deteniendo…';
   try { await window.__invoke('crack_plan_cancel'); } catch {}
-  try { await window.cancelCurrentAttack(); } catch {}
+  try { if (currentAttackId) await window.cancelCurrentAttack(); } catch {}
   // native_capture es síncrona (~60s) y no cancelable; el cierre se normaliza al terminar el paso.
 };
 
@@ -5290,11 +5342,8 @@ window.usbRawScan = async function () {
     log('[usb-scan] ' + lastNets.length + ' redes en la tabla — clic para elegir objetivo (canal auto para ataques TX).', 'ok');
     window._usbAlive = true;
     renderHero();
-    // E0-35/E0-36: mismo recuento pasivo automático que el escaneo netsh
-    // (respeta el checkbox «medir clientes»).
-    if (window._autoClientsEnabled()) {
-      setTimeout(() => { try { window.scanAllClientCounts(false); } catch (e) {} }, 250);
-    }
+    // E0-35/E0-36: mismo recuento pasivo automático (con margen, cont. 74).
+    window.scheduleAutoMeasure();
     return true;
   } catch (e) {
     log('[usb-scan] FALLO: ' + e, 'error');
