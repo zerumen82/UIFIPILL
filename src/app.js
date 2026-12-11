@@ -1255,6 +1255,7 @@ window.runAicHandshake = async function (opts) {
   }
   window._aicBusy = true;
   try {
+    window._aicPhase = 'captura'; // 1.0.111: latido del cazador por fase
     const r = await window.__invoke('aic_handshake', {
       bssid, freq, ssid, client: client || null,
       count: parseInt(o.count, 10) || 8,
@@ -1278,6 +1279,7 @@ window.runAicHandshake = async function (opts) {
       // espere 120 s mientras corre el plan (CPU/GPU, no radio).
       window._aicBusy = false;
       try {
+        window._aicPhase = 'crack';
         const pc = await window.autoCrackHandshake(r.hash22000, ssid, bssid);
         // 1.0.108: el plan ya corrió en este ataque (anti-doble-plan en la
         // etapa 5 de simpleAttack); `pc=null` = no corrió (M-13/guarda).
@@ -1302,6 +1304,7 @@ window.runAicHandshake = async function (opts) {
     return fail(String(e));
   } finally {
     window._aicBusy = false;
+    window._aicPhase = '';
     window._aicLastCaptureEnd = Date.now(); // para que doScan espere la re-enumeracion
   }
 };
@@ -2858,7 +2861,19 @@ window.checkPmfGate = async function (bssid, channel) {
   applyPmfGate('Comprobando PMF (802.11w)…');
   try {
     const rep = await window.__invoke('detect_adapters');
-    const ad = window.uifipillPickRoles((rep && rep.adapters) || []).monitor;
+    const roles0 = window.uifipillPickRoles((rep && rep.adapters) || []);
+    const ad = roles0.monitor;
+    if (!ad && window.uifipillIsAic(roles0.any)) {
+      // 1.0.111: única radio = AIC8800D80. Por Npcap nunca medirá PMF
+      // (monitor sin RX medido): no repetir el WARN en cada ataque. El
+      // MFPR real lo lee el worker del beacon RSN durante la captura.
+      // Se conserva la caché (_pmfCheckedFor) para avisar una sola vez.
+      window._pmfInfo = { mfpr: null, mfpc: null, beacons: 0, error: 'sin monitor Npcap (radio AIC)' };
+      window._pmfBlocked = false;
+      applyPmfGate('⚠ PMF sin medir por Npcap (radio AIC): deauth permitido; el worker verificará MFPR desde el beacon RSN.');
+      log('[PMF] ' + key + ': sin monitor Npcap (radio AIC8800D80); PMF se verificará desde el beacon RSN en la captura. No se repite por objetivo.', 'info');
+      return true;
+    }
     if (!ad) throw new Error('sin adaptador monitor/Npcap');
     // El gate solo es fiable si la radio está en monitor y EN EL CANAL del objetivo.
     const ch = parseInt(channel) || selectedChannel() || 0;
@@ -4284,8 +4299,14 @@ window.startAicHunter = function (bssid, ssid, channel) {
         // parece muerta aunque trabaje (petición del usuario, 2026-12-10).
         const hb = setInterval(() => {
           if (window._aicHuntStopRequested) return;
+          // 1.0.111: distinguir fase captura de fase crack (el auto-crack
+          // puede durar 5 min tras terminar la captura; antes el latido
+          // seguía diciendo «scan+deauth» y parecía una captura eterna).
+          const fase = window._aicPhase === 'crack'
+            ? 'fase crack: captura terminada, plan dirigido en curso (auto-crack acotado a 5 min)'
+            : 'rebind WinUSB + scan + deauth + observación; detalle en C:\\Users\\Public\\aic_handshake.log';
           log('[cazador-aic] intento #' + attempt + ' en curso… ' + Math.round((Date.now() - t0) / 1000) +
-              ' s (rebind WinUSB + scan + deauth + observación; detalle en C:\\Users\\Public\\aic_handshake.log)', 'info');
+              ' s (' + fase + ')', 'info');
         }, 10000);
         let r = null;
         // 1.0.108: parámetros VARIADOS por intento (antes siempre 8/8/12) y

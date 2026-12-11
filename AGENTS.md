@@ -1,5 +1,16 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.111 — micro-fix PMF/latido tras log 15:19-16:14; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test --lib` **93 passed / 8 ignored**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.111_x64-setup.exe` (69.027.395 B) + reinstall `/S`
+> (ProductVersion 1.0.111 verificada).
+> Confirmado al aire: clientes 8/8 canales con 6 redes con clientes, variantes
+> y multi-candidato visibles, captura WIFI2 con archivado por BSSID. Micro-fix:
+> PMF por Npcap ya no repite el WARN en modo solo-AIC (una vez por objetivo,
+> MFPR desde el beacon RSN del worker) y el latido del cazador distingue fase
+> captura vs crack. Detalle cont. 95.
+>
 > **NOTA 2026-12-11 (versión 1.0.110 — revisión escéptica de 1.0.109 + otra antena; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **93 passed / 8 ignored**,

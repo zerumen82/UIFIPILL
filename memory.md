@@ -6689,3 +6689,19 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 **Release 1.0.110:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.110_x64-setup.exe`, **69.071.132 B**. Instalado `/S`, `ProductVersion=1.0.110`; hashes repo=instalado en `aic_fw.exe` y en los 3 .ps1.
 
 **Pendientes honestos:** con DOS unidades AIC a la vez, la resolución elige la primera presente por VID&PID (y `aic_fw` abre la primera por VID:PID): no se garantiza que sean la misma unidad ni se soporta selección explícita; la RT73 (monitor por GUID) no usa InstanceId y no cambia; los scripts históricos de laboratorio `e1_*`/`fix_*` conservan instancias fijas (no son rutas de la app); el retry de canal ante un CFM perdido sigue sin ejercitarse en vivo (la prueba de hoy entró al primer intento).
+
+## 2026-12-11 (cont. 95) - Log 15:19-16:14: clientes 8/8 confirmados en vivo; micro-fix PMF/latido; release 1.0.111
+
+**Verificado al aire con el log del usuario (sobre 1.0.110):** medición de clientes «19 redes medidas · 6 con clientes · 2905 tramas · **8/8 canales** × 4 s · ruta aic» con detalle por red (TP-Link F0:92…, La Fory 3, Livebox 2, WIFI2, sagemcomDEF0, vodafoneAA1238-5G) — la corrección 1.0.109 del monmulti queda confirmada en uso real. Reintentos variados visibles (2/3 count=16/observe=25, 3/3 count=24/scan=15), multi-candidato (cliente distinto por intento), cazador parado a los 3 sin efecto en Livebox, y **captura lograda en WIFI2** (cazador intento #3, 16:11:02) con archivo por BSSID creado (`archive\58-b6-33-31-98-78.22000` verificado en disco, SHA/fecha). Crack al cortar el log: rockyou SKIP por ledger (2026-12-10 17:04) → best64 en curso; sin `.cracked` posterior (verificado en disco: sin entradas nuevas en el ledger esa tarde).
+
+**Livebox6-34D0 (CH112):** 6 intentos, `reassoc=0` siempre (flood=141 en uno) — el mismo cliente que ignora deauth+flood de cont.89; sin MFPR=1 en el diagnóstico del worker. Intento 1 vio M1+M3 naturales sin M2 del cliente (A-MPDU D-21 o banda; sin evidencia nueva que lo distinga).
+
+**Micro-fix 1.0.111 (aprobado tras el log):**
+- `checkPmfGate`: con única radio AIC ya no lanza el WARN «sin adaptador monitor/Npcap» en cada ataque; informa una vez por objetivo (info), conserva caché y no bloquea (fail-open como antes). El MFPR real sigue viniendo del beacon RSN leído por el worker. Sin AIC ni adaptadores, el WARN honesto se mantiene.
+- Latido del cazador por fases: `runAicHandshake` marca `_aicPhase` (`captura`→`crack`→limpieza en finally) y el latido distingue «rebind+scan+deauth» de «fase crack: captura terminada, plan en curso» (antes el auto-crack de 5 min parecía una captura eterna de 280 s).
+
+**Verificación:** lint OK (87/86/127, pre y post-bump); vite OK; repros cont.95 (4/4; contra 1.0.110 falla con el WARN exacto del log), cont.94 (1/1), cont.93 (3/3), cont.92 (4/4), cont.91 (6/6), cont.90 (4/4), cont.89 (5/5), cont.88 (9/9); `cargo test --lib` **93 passed / 8 ignored**; clippy lib 0 warnings (sin cambios Rust en esta release salvo bump).
+
+**Release 1.0.111:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.111_x64-setup.exe`, **69.027.395 B**. Instalado `/S`, `ProductVersion=1.0.111` verificada.
+
+**Pendientes honestos:** el crack de WIFI2 quedó sin clave en las etapas recorridas (material archivado; relanzable con el plan manual o `crackLedgerClear()` si se quiere reintentar rockyou); Livebox sigue sin vía de deauth efectiva (RF/cliente, D-21 para el M2 en A-MPDU); los intentos fallidos con variantes duran 80-150 s (coste aceptado de la robustez 1.0.108).
