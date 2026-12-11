@@ -11,6 +11,7 @@ param(
     [int]$Count = 5,
     [string]$Pcap = '',
     [string]$SsidHex = '',
+    [string]$Pin = '12345670',
     [string]$AltBssid = '',
     [int]$AltFreq = 0,
     [string]$AltPcap = '',
@@ -139,6 +140,15 @@ try {
         $freqArg = if ($Freqs) { $Freqs } else { "$Freq" }
         $pcapArg = if ($Pcap) { $Pcap } else { 'C:\Users\Public\aic_mon.pcap' }
         $args = @('monmulti', $freqArg, "$secs", $pcapArg)
+    } elseif ($Mode -eq 'wpsprobe') {
+        # Prototipo WPS enrollee PIN (un intento): aic_wps_probe BSSID FREQ SSIDHEX PIN.
+        $args = @('aic_wps_probe', $Bssid, "$Freq", $SsidHex, $Pin)
+    } elseif ($Mode -eq 'staprobe') {
+        # Sonda vif STA (iter.6 WPS): canal STA + auth, sin asociar todavia.
+        $args = @('aic_sta_probe', $Bssid, "$Freq")
+    } elseif ($Mode -eq 'stafilter') {
+        # Sonda MM_SET_FILTER en vif STA (iter.6c WPS): FREQ BSSID SSIDHEX.
+        $args = @('aic_sta_filter_probe', "$Freq", $Bssid, $SsidHex)
     } elseif ($Mode -eq 'capture') {
         # D-13: deauth (count>0) + captura EAPOL a .pcap (arg 11).
         # Sin -Client: descubre el cliente del AP en el scan (universal).

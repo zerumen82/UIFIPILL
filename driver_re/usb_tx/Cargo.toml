@@ -137,6 +137,10 @@ path = "src/rt73_tx.rs"
 
 [dependencies]
 rusb = "0.9"
+sha2 = "0.10"
+hmac = "0.12"
+num-bigint = "0.4"
+rand = "0.8"
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Devices_Usb", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_IO"] }
 [[bin]]
 name = "rt73_probe"

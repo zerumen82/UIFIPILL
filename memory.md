@@ -6739,3 +6739,18 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.113:** versión en los 6 sitios + README; ficheros nuevos en `tools/wordlists/`.
 
 **Pendientes honestos:** listas grandes tipo crackstation (~16 GB) o rockyou2021/2024 completos no se embarcan (tamaño del instalador); el usuario puede soltar cualquier `.txt` en `tools/wordlists/` (o con prefijo `candidates`/`passgan`…) y aparecerá como etapa sin tocar código; la cobertura española real sigue siendo la etapa `dict_ssid` (generada del objetivo) + la top-150.
+
+## 2026-12-11 (cont. 98) - Prototipo WPS PIN nativo (reapertura D-04 acordada): bloqueado en assoc, no en el protocolo
+
+**Contexto:** el usuario preguntó si hay manera de hacer reaver en Windows y aprobó prototipo mínimo. reaver.exe sigue inviable (Npcap sendpacket rc=-1/#85 + AIC sin RX monitor Npcap; WSL2/usbipd ya medido roto). Se implementó enrollee WPS PIN moderno en el worker `aic_fw` (fuente: hostap `wps_enrollee.c`/`wps_common.c` del fork t6x/reaver-wps-fork-t6x): M1 enrollee (DH 1536 grupo hostap-dh5, primo RFC3526, g=2) → M2 registrador → derivación (DHKey=SHA256(shared192), KDK=HMAC(DHKey, Enonce||EMAC||Rnonce), KDF "Wi-Fi Easy and Secure Key Derivation" → AuthKey/KEK/EMSK, PSK1/2 por mitades del PIN, E-Hash1/2, Authenticator=HMAC(AuthKey, Mprev||Mcurr)[..8]) → M3. Transporte EAP Expanded/WFA. Deps nuevas: sha2/hmac/num-bigint/rand. Tests: checksum PIN, simetría DH, KDF/TLV (30 tests worker).
+
+**Iteraciones en vivo contra La Fory 3H (propia, d8:a7:56:31:bf:13 @2412), PIN dummy 12345670:**
+1. Monitor vif + NEED_CFM + MAC aleatoria + IE WPS: sin AssocResp ni Identity.
+2. Idem sin IE WPS: TX `cfm(txdone=true status=1)` — transmitido, **sin ACK** (bit3 `acknowledged` a 0).
+3. Fixed-rate + MAC MON_M: el AP responde al **auth** (seq=2 status=0, decodificado en hex) y lo **retransmite ~35 veces** esperando el ACK 802.11 que la vif monitor nunca genera; nunca procesa el assoc (8 intentos en 8 s).
+4. Vif STA: `MM_SET_CHANNEL_REQ` **aceptado** (CFM status=0 con params tipo monitor) — conocimiento nuevo. Pero el firmware **no entrega ni una trama RX al host** (ni beacons ni data): su MLME consume todo.
+5. `MM_SET_FILTER_REQ` (4 candidatos: [01,01,01,01], [FF×4], [0F,0,0,0], [1F,0,0,0]): CFM id=15 len=0 aceptado en todos, **0 tramas entregadas** en todos. Formato/efecto del filtro no resuelto (puede requerir otro layout o aplicarse en ADD_IF).
+
+**Veredicto:** el bloqueo es de asociación a nivel MLME/firmware, no del protocolo WPS (auth demostrado; M1/M3 escritos y testeados unitariamente). En APs tolerantes el assoc en monitor SÍ responde (WIFI2 vía clientless, medido hoy en la app), así que el flujo monitor podría completar contra un AP propio tolerante — no probado. D-04 sigue cerrada para la app; el código queda en el worker como prototipo dormido (modos `aic_wps_probe`, `aic_sta_probe`, `aic_sta_filter_probe` + rama ps1 `wpsprobe`/`staprobe`/`stafilter`), sin comando Tauri ni UI.
+
+**Pendientes honestos:** probar el flujo monitor contra un AP propio tolerante (WIFI2 respondió assoc vía clientless); sondear formato real de MM_SET_FILTER (layout rwnx no confirmado) o canal STA pre-ADD_IF; Pixie-dust no evaluado (solo APs con nonce débil, raro hoy). Antena verificada OK tras cada sesión (netsh visible; dos veces necesitó `pnputil /restart-device` por el lag post-restore ya conocido).
