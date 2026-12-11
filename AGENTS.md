@@ -1,5 +1,18 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.107 — auditoría escéptica 1.0.105/1.0.106; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **92 passed / 8 ignored**,
+> `cargo test --bin aic_fw` **26 passed**, `cargo build --release` **0 warnings**,
+> `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.107_x64-setup.exe` (69.013.608 B) + reinstall `/S`
+> (ProductVersion 1.0.107 verificada; `aic_fw.exe` idéntico SHA256).
+> Drenaje anti-doble-plan tras timeout del auto-crack + anti-solape backend,
+> Detener resuelve waiters y watchdog limpia `_simpleOrchestrating`, doScan
+> pospuesto se reprograma, cazador inmune a `r=null`, contador de canales =
+> pedidas∩muestreadas y perfilador sin quemar presupuesto en duplicados.
+> Detalle cont. 91; sin hardware nuevo.
+>
 > **NOTA 2026-12-11 (versión 1.0.106 — revisión log 23:55-00:07; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **90 passed / 8 ignored**,

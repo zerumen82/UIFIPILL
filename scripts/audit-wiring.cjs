@@ -72,7 +72,10 @@ if (/\bactiveNet\b/.test(appCode)) {
 // para addAttackResult → ReferenceError al terminar cada ataque. Deben estar
 // declarados antes del `try {` de simpleAttack.
 const saStart = appSrc.indexOf('window.simpleAttack = async function () {');
-const saTry = appSrc.indexOf('\n  try {', saStart);
+// 1.0.107: hay un `try` menor antes del principal (pausa del cazador
+// envuelta); el marcador inequívoco del try del pipeline es su 1er comentario.
+const saTryMarker = appSrc.indexOf('\n  try {\n    // Material provisto', saStart);
+const saTry = saTryMarker >= 0 ? saTryMarker : appSrc.indexOf('\n  try {', saStart);
 if (saStart >= 0 && saTry > saStart) {
   const preTry = appSrc.slice(saStart, saTry);
   for (const name of ['bssid', 'ssid', 'ch']) {

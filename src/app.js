@@ -499,16 +499,20 @@ async function profileTarget(bssid) {
     const retryable = window._aicBusy || /no visible/i.test(String(e));
     if (!window._profileRetryForKeys) window._profileRetryForKeys = Object.create(null);
     if (!window._profileRetryCountsByKey) window._profileRetryCountsByKey = Object.create(null);
+    const keyRetryActive = !!window._profileRetryForKeys[retryKey];
+    // 1.0.107: una llamada duplicada mientras la cadena está activa NO
+    // incrementa el presupuesto (antes ~40 re-clics lo agotaban con ~1
+    // ronda real gastada) ni toca estado visible.
+    if (retryable && keyRetryActive) return;
     const keyCount = retryable ? ((window._profileRetryCountsByKey[retryKey] || 0) + 1) : 0;
     window._profileRetryCountsByKey[retryKey] = keyCount;
-    const keyRetryActive = !!window._profileRetryForKeys[retryKey];
     // 1.0.105: tras una sesión AIC la re-enumeración de netsh puede tardar
     // >30 s (medido 2026-12-10: restaurado 22:36:53, aún ciego a las
     // 22:37:25 con 10 reintentos agotados). Mientras el fin de captura AIC
     // sea reciente (<120 s), presupuesto amplio (40 rondas ≈120 s); si no, 10.
     const recentAicEnd = window._aicLastCaptureEnd && (Date.now() - window._aicLastCaptureEnd < 120000);
     const maxRounds = recentAicEnd ? 40 : 10;
-    if (retryable && !keyRetryActive && keyCount <= maxRounds) {
+    if (retryable && keyCount <= maxRounds) {
       window._profileRetryForKeys[retryKey] = 1;
       window._profileRetry = true; // compat histórico
       window._profileRetryFor = retryKey; // compat histórico
@@ -527,7 +531,9 @@ async function profileTarget(bssid) {
       setTimeout(retry, 3000);
       return;
     }
-    if (retryable && keyRetryActive) return; // ya hay un reintento en curso para este objetivo
+    // 1.0.107: cadena agotada -> contador a cero para que la próxima
+    // selección del mismo BSSID nazca fresca (y el aviso único se rearme).
+    window._profileRetryCountsByKey[retryKey] = 0;
     log(`Perfilador: ${e}`, 'warn');
     if (box) box.style.display = 'none';
     clearRecommendations();
@@ -1279,6 +1285,11 @@ window.runAicHandshake = async function (opts) {
         if (pc && pc.success && !r.cracked) {
           r.cracked = r.hash22000 + '.cracked';
           log('[aic] crack automático confirmó la clave; marcado cracked (simpleAttack no relanza el plan).', 'ok');
+        } else if (pc && pc.timeout) {
+          // 1.0.107: el auto-crack ya quemó 5 min y se cortó (con drenaje):
+          // la etapa 5 NO debe relanzar el mismo plan en este ataque.
+          r.crack_timed_out = true;
+          log('[aic] auto-crack cortado por timeout (5 min); la etapa 5 no relanzará el plan en este ataque.', 'warn');
         }
       } catch (e) { log('[aic] plan de crack: ' + e, 'warn'); }
     }
@@ -1483,10 +1494,22 @@ async function autoCrackHandshake(hashFile, ssid, bssid) {
     // Techo de 5 min por handshake: una pasada masiva no puede quedarse
     // horas en un solo AP. Si se agota, se cancela el plan de verdad.
     const done = await doneP;
+    if (done && done.detenido) {
+      log('[auto-crack] plan detenido por el usuario.', 'warn');
+      return { success: false, detenido: true };
+    }
     if (done && done.timeout) {
+      // 1.0.107 drenaje: registrar la espera de la completion del plan
+      // cancelado ANTES de cancelar y aguardarla (acotada). Sin esto, esa
+      // completion tardía resolvía el waiter de un segundo plan en la
+      // etapa 5 (mismo id `crack_plan`) y la UI se desbloqueaba con el
+      // plan #2 huérfano. La marca timeout impide además el relanzado.
+      const drainedP = waitForAttack('crack_plan', 60000);
       try { await window.__invoke('crack_plan_cancel'); } catch (e) {}
-      log('[auto-crack] plan cortado tras 5 min (límite de la pasada automática).', 'warn');
-      return null;
+      const drained = await drainedP;
+      log('[auto-crack] plan cortado tras 5 min (límite de la pasada automática).'
+        + (drained && !drained.timeout ? ' Terminación confirmada; no se relanza en este ataque.' : ' Sin confirmación de terminación en 60 s.'), 'warn');
+      return { success: false, timeout: true };
     }
     const p = (done && done.p) || {};
     if (p.success) {
@@ -2011,6 +2034,24 @@ async function recoverScanIfMonitor() {
 // ── Scan handler ──────────────────────────────────────────────────────────
 // `opts.auto` = escaneo de arranque (no dispara el recuento de clientes: evita
 // rebindear la antena ~30 s nada mas abrir, E0-36).
+// 1.0.107: tras un escaneo pospuesto por captura en curso, re-disparar
+// doScan cuando la antena se libere (un solo timer pendiente, tope ~120 s).
+// Sin esto el status quedaba en "pospuesto" hasta el rescan manual.
+let _scanRetryTimer = null;
+function scheduleScanRetryAfterBusy() {
+  if (_scanRetryTimer) return;
+  let tries = 0;
+  const tick = () => {
+    _scanRetryTimer = null;
+    if (window._aicBusy || window._autoMeasuring) {
+      if (++tries <= 24) _scanRetryTimer = setTimeout(tick, 5000);
+      return;
+    }
+    window.doScan();
+  };
+  _scanRetryTimer = setTimeout(tick, 5000);
+}
+
 window.doScan = async function (opts = {}) {
   const btn = $('scanBtn');
   if (btn) { btn.disabled = true; btn.textContent = 'Escaneando…'; }
@@ -2033,7 +2074,7 @@ window.doScan = async function (opts = {}) {
       // Mismo caso transitorio que networks==0 pero por la vía `error`:
       // reintentar netsh tras una sesión AIC antes de rendirse (cont. 83).
       const sinceCapE = window._aicLastCaptureEnd ? (Date.now() - window._aicLastCaptureEnd) : 1e9;
-      const huntE = !!(window._aicHuntActive || window._hunterPaused);
+      const huntE = !!(window._aicHuntActive || window._hunterPaused || window._aicBusy || window._autoMeasuring); // 1.0.107
       if (sinceCapE < 120000 || huntE) {
         log('[scan] netsh aún sin redes tras captura AIC; reintentando…', 'info');
         const retryStartE = Date.now();
@@ -2056,6 +2097,7 @@ window.doScan = async function (opts = {}) {
           renderHeader(`${ms} ms · ${(lastNets || []).length} red(es) conservadas (captura en curso)`);
           $('status-txt').textContent = 'Escaneo pospuesto (captura en curso)';
           $('count-pill').style.display = 'inline';
+          scheduleScanRetryAfterBusy(); // 1.0.107
           return;
         }
         log(`ERROR: ${result.error}`, 'error');
@@ -2123,6 +2165,7 @@ window.doScan = async function (opts = {}) {
         renderHeader(`${ms} ms · ${(lastNets || []).length} red(es) conservadas (captura en curso)`);
         $('status-txt').textContent = 'Escaneo pospuesto (captura en curso)';
         $('count-pill').style.display = 'inline';
+        scheduleScanRetryAfterBusy(); // 1.0.107
         return;
       }
       // Sin límites: netsh ve 0 redes → scan USB crudo automático (hopping 1-13).
@@ -2710,6 +2753,10 @@ function armAttackWatchdog() {
   _attackWatchdog = setTimeout(() => {
     log('Watchdog: ataque sin respuesta 10 min — liberando lock de UI.', 'warn');
     currentAttackId = null;
+    // 1.0.107 último recurso: sin esto, si la orquestación quedó esperando
+    // un evento que nunca llega, el single-flight bloquea todo Atacar
+    // hasta reiniciar la app.
+    window._simpleOrchestrating = false;
     setAttackRunning(false);
   }, ATTACK_WATCHDOG_MS);
 }
@@ -4105,17 +4152,27 @@ window.startAutoAttack = async function () {
 
 
 // Helper: espera a que termine un ataque bg (attack-completed/attack-error) por id.
+// 1.0.107: registro de esperas vivas para que Detener las resuelva al
+// instante (sin esto, una espera sin completion/evento perdido colgaba la
+// orquestación para siempre; el watchdog tampoco limpiaba el flag).
+const _attackWaiters = new Set();
+window._resolveAttackWaiters = function () {
+  const payload = { ok: false, detenido: true };
+  for (const f of [..._attackWaiters]) { try { f(payload); } catch (e) {} }
+};
 function waitForAttack(id, timeoutMs) {
   return new Promise((resolve) => {
     let done = false;
     let un1 = null, un2 = null, timer = null;
     const finish = (payload) => {
       if (done) return; done = true;
+      _attackWaiters.delete(finish);
       try { if (un1) un1(); } catch {}
       try { if (un2) un2(); } catch {}
       if (timer) clearTimeout(timer);
       resolve(payload);
     };
+    _attackWaiters.add(finish);
     listen('attack-completed', (e) => {
       const p = e.payload || e || {};
       if (p.id === id) finish({ ok: true, p });
@@ -4181,7 +4238,7 @@ window.startAicHunter = function (bssid, ssid, channel) {
     // decía «sin material crackeable» aunque se hubiera capturado EAPOL
     // (medido 2026-12-07: vodafone/TP-Link capturaron y el mensaje mentía).
     let materialAttempts = 0;
-    let noEffectStreak = 0; // 1.0.105: intentos seguidos "deauth sin efecto"
+    let noEffectStreak = parseInt(window._aicNoEffectStreak, 10) || 0; // 1.0.107: persiste tras pausa/reanudación
     let waitLogged = false;
     try {
       while (!window._aicHuntStopRequested && window._autoHunt) {
@@ -4231,20 +4288,23 @@ window.startAicHunter = function (bssid, ssid, channel) {
         }
         if (r && ((r.hash_count || 0) > 0 || r.crack_delegated)) materialAttempts++;
         if (window._aicHuntStopRequested || !window._autoHunt) break;
-        if (r && r.success) { log('[cazador-aic] ✅ material crackeable obtenido; se para.', 'ok'); break; }
+        if (r && r.success) { window._aicNoEffectStreak = 0; log('[cazador-aic] ✅ material crackeable obtenido; se para.', 'ok'); break; }
         // 1.0.105 tope aprobado: 3 intentos seguidos con el diagnóstico
         // "deauth sin efecto observado" (reassoc=0) paran el bucle en vez de
         // martillar el mismo deauth inútil hasta Detener (medido: Livebox #1-#7).
         if (!r || !r.success) {
-          if (/sin efecto observado/i.test(String(r.message || ''))) {
+          if (/sin efecto observado/i.test(String((r && r.message) || ''))) {
             noEffectStreak++;
+            window._aicNoEffectStreak = noEffectStreak; // 1.0.107: persiste tras pausa/reanudación
             log('[cazador-aic] intento sin efecto observado (deauth sin reassoc): ' + noEffectStreak + '/3 seguidos.', 'warn');
             if (noEffectStreak >= 3) {
+              window._aicNoEffectStreak = 0;
               log('[cazador-aic] 3 intentos seguidos con deauth sin efecto (reassoc=0): bucle parado. Revisa PMF del AP/cliente, canal/banda o cliente presente, o pulsa Atacar para reintentar manualmente.', 'warn');
               break;
             }
           } else {
             noEffectStreak = 0;
+            window._aicNoEffectStreak = 0;
           }
         }
         // pausa interrumpible entre intentos, con backoff suave (no martillar rebinds)
@@ -4340,9 +4400,11 @@ window.simpleAttack = async function () {
     : null;
   const entrySnap = {
     bssid: snapBssidRaw,
-    ssid: valOrEmpty($('ultra-ssid')?.value)
-      || (snapNet && snapNet.ssid && !/oculta/i.test(snapNet.ssid) ? snapNet.ssid : '')
-      || (window._profile && window._profile.ssid) || '',
+    // 1.0.107: el SSID del snapshot debe pertenecer a ESTE BSSID (red del
+    // scan primero; ultra-ssid solo si ultra-bssid coincide con el snapshot).
+    ssid: (snapNet && snapNet.ssid && !/oculta/i.test(snapNet.ssid) ? snapNet.ssid : '')
+      || (snapBssidRaw && String(valOrEmpty($('ultra-bssid')?.value)).toUpperCase() === snapBssidRaw.toUpperCase() ? valOrEmpty($('ultra-ssid')?.value) : '')
+      || (window._profile && window._profile.ssid && snapBssidRaw && String(window._profile.bssid || '').toUpperCase() === snapBssidRaw.toUpperCase() ? window._profile.ssid : ''),
     channel: parseInt(snapNet && snapNet.channel, 10) || parseInt(selectedChannel(), 10) || 0,
   };
   // B3: un ataque manual rearma el crack delegado aunque antes se pulsara
@@ -4426,7 +4488,7 @@ window.simpleAttack = async function () {
     log('[auto] antena liberada; sigue el ataque.', 'ok');
   }
 
-  pauseHunterForAttack();
+  try { pauseHunterForAttack(); } catch (e) { /* 1.0.107: un fallo aquí no debe dejar _simpleOrchestrating pegado */ }
   // E0-20 fase 1 + D-19: registro de objetivo (sin avisos) + gate PMF antes de TX.
   // El registro definitivo ocurre tras resolver `bssid`, no con clic en red.
 
@@ -4456,6 +4518,7 @@ window.simpleAttack = async function () {
   // addAttackResult. Dentro del try eran `let` de ámbito de bloque y el
   // finally las leía → ReferenceError al terminar CADA ataque (arnés detectado).
   let cracked = false;
+  let aicCrackTimedOut = false; // 1.0.107: auto-crack AIC cortado por timeout
   let hashFile = null;
   let natGuid = null;
   let natPcap = null;
@@ -4604,6 +4667,7 @@ const m = await window.__invoke('activate_monitor', { ifaceGuid: natGuid, channe
             // .cracked se devuelve aunque hashcat falle (OpenCL ausente) y el
             // fichero quede vacio: NO debe contar como clave encontrada.
             if (r && r.success && r.cracked) cracked = true;
+            if (r && r.crack_timed_out) aicCrackTimedOut = true;
             if (!r || !r.success) log('[AIC] sin material en este intento; pulsa Atacar para reintentar (cliente o clientless).', 'warn');
           } else {
             log('[AIC] falta SSID o canal: el handshake de 1 paso necesita ambos (red oculta: escribe el SSID).', 'warn');
@@ -4697,7 +4761,10 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
 
     // 5) Crack (plan dirigido real, bg, cancelable)
     if (cracked && hashFile) log('[crack] omitido: el handshake AIC ya obtuvo y crackeó el material.', 'ok');
-    if (hashFile && !cracked) {
+    // 1.0.107: auto-crack AIC cortado por timeout (5 min, con drenaje): no
+    // relanzar el mismo plan aquí (doble plan + waiters cruzados).
+    if (hashFile && !cracked && aicCrackTimedOut) log('[crack] omitido: el auto-crack AIC ya probó 5 min y se cortó por timeout; el material queda en ' + hashFile + ' (relánzalo desde el panel de crack si quieres seguir).', 'warn');
+    if (hashFile && !cracked && !aicCrackTimedOut) {
       try {
         const s = await window.__invoke('inspect_hash', { hashPath: hashFile });
         if (!s || (!(s.total > 0) && !((s.pmkid || 0) > 0) && !((s.challenge || 0) > 0))) {
@@ -4732,11 +4799,16 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
           // Registrar la espera ANTES de invocar (1.0.105): un plan
           // ya-crackeado emite attack-completed en ms y el waiter tardío
           // lo perdía para siempre (waitForAttack sin timeout aquí).
-          const doneP = waitForAttack('crack_plan');
+          const doneP = waitForAttack('crack_plan', 60 * 60 * 1000);
           const r = await window.__invoke('crack_plan_run_bg', { hashFile, ssid: ssid || '', bssid: bssid || '', externalGenerator });
           log(`[crack] Plan en ejecución (${r.stages} etapas).`, 'info');
           const done = await doneP;
-          if (done && done.p) {
+          if (done && done.timeout) {
+            // 1.0.107 red de seguridad: sin completion en 60 min se cancela
+            // y el finally desbloquea (antes: espera eterna + flag pegado).
+            try { await window.__invoke('crack_plan_cancel'); } catch (e) {}
+            log('[crack] Espera del plan agotada (60 min) sin completion del backend: se cancela el plan y se desbloquea la UI.', 'warn');
+          } else if (done && done.p) {
             cracked = !!done.p.success;
             const summary = done.p.stdout || '';
             if (summary) log(`[crack] resultado:\n${summary}`, cracked ? 'ok' : 'warn');
@@ -4746,7 +4818,7 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
             } else if (!window._simpleStop) {
               log('Sin coincidencia con las etapas disponibles. Puedes añadir rockyou.txt/reglas, un .txt de candidatas (p.ej. PassGAN/PassGPT) en tools/ o hashcat v8+ (PCFG).', 'warn');
             }
-          } else if (window._simpleStop) {
+          } else if (window._simpleStop || (done && done.detenido)) {
             log('[crack] Plan detenido.', 'warn');
           } else {
             log('[crack] Plan terminó sin resultado claro.', 'warn');
@@ -4834,6 +4906,9 @@ window.simpleStop = async function () {
   log('Detener solicitado por el usuario.', 'warn');
   if ($('simple-stage')) $('simple-stage').textContent = 'Deteniendo…';
   try { await window.__invoke('crack_plan_cancel'); } catch {}
+  // 1.0.107: resolver al instante cualquier espera de crack en curso
+  // (auto-crack/etapa 5) para que Detener nunca quede colgado de un evento.
+  try { if (window._resolveAttackWaiters) window._resolveAttackWaiters(); } catch (e) {}
   try { if (currentAttackId) await window.cancelCurrentAttack(); } catch {}
   // native_capture es síncrona (~60s) y no cancelable; el cierre se normaliza al terminar el paso.
 };

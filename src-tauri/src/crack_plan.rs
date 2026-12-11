@@ -1041,7 +1041,13 @@ pub async fn crack_plan_run_bg(
     let attack_id = "crack_plan".to_string();
     let cancel = std::sync::Arc::new(AtomicBool::new(false));
     {
+        // 1.0.107 anti-solape: un segundo plan mientras corre otro pisaba
+        // PLAN_CANCEL y los waiters por id se cruzaban (doble plan tras el
+        // timeout del auto-crack). Se rechaza con error accionable.
         let mut g = PLAN_CANCEL.lock().unwrap();
+        if g.is_some() {
+            return Err("Ya hay un plan de crack en curso: espera a que termine o pulsa Detener antes de lanzar otro (no se solapan dos planes).".into());
+        }
         *g = Some(cancel.clone());
     }
     let _ = app.emit("attack-started", serde_json::json!({ "id": attack_id, "bg": true, "cmdline": "[plan] crack_plan_run_bg" }));
@@ -1140,8 +1146,9 @@ pub async fn crack_plan_run_bg(
             "stderr": "",
             "exit_code": if cracked { 0 } else { 1 }
         }));
-        let mut g = PLAN_CANCEL.lock().unwrap();
-        *g = None;
+        // 1.0.107: solo limpiar si el handle sigue siendo el de ESTE plan
+        // (antes un plan tardío borraba el handle de un plan más nuevo).
+        clear_plan_cancel_if_current(&cancel);
     });
     Ok(serde_json::json!({ "attack_id": attack_id_ret, "stages": stages_count }))
 }
@@ -1165,6 +1172,16 @@ pub fn request_plan_cancel() -> bool {
         true
     } else {
         false
+    }
+}
+
+/// Limpia `PLAN_CANCEL` solo si el handle registrado sigue siendo el de
+/// `cancel` (1.0.107): la terminación tardía de un plan viejo no debe
+/// borrar el handle de un plan lanzado después.
+fn clear_plan_cancel_if_current(cancel: &std::sync::Arc<AtomicBool>) {
+    let mut g = PLAN_CANCEL.lock().unwrap();
+    if g.as_ref().is_some_and(|cur| std::sync::Arc::ptr_eq(cur, cancel)) {
+        *g = None;
     }
 }
 
@@ -1513,6 +1530,19 @@ mod tests {
         let p2 = build_plan(&hs, "Red", "AA:BB:CC:DD:EE:FF", None);
         assert!(!p2.cracked_already); // `.cracked` ajeno no cuenta
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plan_cancel_clear_only_clears_own_handle() {
+        // 1.0.107: la limpieza tardía de un plan viejo no debe borrar el
+        // handle de un plan más nuevo registrado después.
+        let a = std::sync::Arc::new(AtomicBool::new(false));
+        let b = std::sync::Arc::new(AtomicBool::new(false));
+        { *PLAN_CANCEL.lock().unwrap() = Some(a.clone()); }
+        clear_plan_cancel_if_current(&b);
+        assert!(PLAN_CANCEL.lock().unwrap().is_some(), "un plan ajeno no debe limpiar el handle vigente");
+        clear_plan_cancel_if_current(&a);
+        assert!(PLAN_CANCEL.lock().unwrap().is_none(), "el dueño sí debe limpiar su handle");
     }
 
     #[test]

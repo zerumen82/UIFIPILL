@@ -486,6 +486,14 @@ fn emit_progress(
     let _ = tauri::Emitter::emit(app, "clients-progress", p);
 }
 
+/// Nº de frecuencias PEDIDAS que además se muestrearon (1.0.107): el
+/// contador visible debe ser la intersección, no `min(sampled, pedidas)`
+/// (eso ocultaba una sustitución: 7 pedidas vistas + 1 incidental fuera
+/// del cap se leía como «8/8» en vez de «7/8»).
+fn sampled_shown_count(sampled: &[u16], freqs: &[u16]) -> usize {
+    sampled.iter().filter(|f| freqs.contains(f)).count()
+}
+
 /// Redes no medidas con su motivo (E0-36). Sin esto la UI solo podia decir «–».
 fn build_skipped(
     pairs: &[([u8; 6], u16, String)],
@@ -745,7 +753,7 @@ pub async fn scan_clients_all(
     // 1.0.106: `sampled` puede superar a las pedidas (AP oído de refilón en
     // un canal adyacente en la ruta AIC): el contador visible nunca supera
     // a las pedidas (antes se leía "9/8 canales").
-    let sampled_shown = sampled.len().min(freqs.len());
+    let sampled_shown = sampled_shown_count(&sampled, &freqs); // 1.0.107: pedidas∩muestreadas
     let mut msg = if cancelled {
         format!("⏹️ Recuento detenido: parcial {}/{} canal(es) medidos · {} red(es), {} con clientes · ruta {route}.",
             sampled_shown, freqs.len(), per_network.len(), with_clients)
@@ -795,6 +803,16 @@ mod tests {
 
     // F1 cont.88: `sampled` por frecuencia NO implica que todos los BSSID del
     // canal estén medidos. Con A visto en CH1/F, B sigue skipped si B no se vio.
+    #[test]
+    fn sampled_shown_counts_only_requested_and_sampled() {
+        // 1.0.107: 7 pedidas muestreadas + 1 incidental fuera del cap = 7, no 8.
+        let freqs = [2412u16, 2437, 2462, 2472, 5180, 5200, 5220, 5240];
+        let sampled = [2412u16, 2437, 2462, 2472, 5180, 5200, 5220, 5500];
+        assert_eq!(sampled_shown_count(&sampled, &freqs), 7);
+        assert_eq!(sampled_shown_count(&[], &freqs), 0);
+        assert_eq!(sampled_shown_count(&freqs, &freqs), 8);
+    }
+
     #[test]
     fn shared_channel_only_marks_seen_bssids_as_sampled() {
         let ap_a = [0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0x01];

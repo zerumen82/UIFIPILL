@@ -6619,3 +6619,21 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 **Release 1.0.106:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.106_x64-setup.exe`, **69.002.225 B**. Instalado `/S`, `ProductVersion=1.0.106`, `aic_fw.exe` SHA256 repo = instalado `84AE7DEDDAB97E3F359CF719EB8EE5C4FCEDDF4DE71EBAB4854CD9AB085B6020`.
 
 **Pendientes honestos:** sin re-test hardware/UAC/RF; la precancelación de la medición AIC sigue sin acortar la sesión monmulti (limitación declarada en el propio log); el tope del cazador y el anti-doble-plan quedan verificados por repro/tests, no por un log real posterior todavía.
+
+## 2026-12-11 (cont. 91) - Auditoría escéptica 1.0.105/1.0.106 corregida; release 1.0.107
+
+**Método:** auditoría escéptica independiente sobre 1.0.105/1.0.106 con repros JS propios (5/5 CONFIRMADO) + verificación del usuario («seguro?») con segunda pasada completa sin truncar. Aprobado por el usuario: completo 1-6.
+
+**Hallazgos corregidos:**
+- **ALTA — timeout de auto-crack (5 min) → doble plan:** al cortar el plan cancelado no había waiter registrado; su completion tardía (`attack-completed` id `crack_plan`) resolvía la espera del plan de la etapa 5 y dejaba el plan #2 huérfano. Fix: drenaje con espera registrada ANTES de `crack_plan_cancel` (60 s), marca `timeout:true`/`r.crack_timed_out` que impide el relanzado en la etapa 5 (con timeout de seguridad de 60 min + rama `detenido`). Backend: `crack_plan_run_bg` rechaza si hay un `PLAN_CANCEL` vivo (anti-solape) y `clear_plan_cancel_if_current` limpia solo su propio handle (test `plan_cancel_clear_only_clears_own_handle`).
+- **MEDIA — sesión _simpleOrchestrating pegada:** el watchdog no lo limpiaba y `pauseHunterForAttack()` sin envolver podía lanzar. Fix: registro `_attackWaiters` + `window._resolveAttackWaiters()` (Detener resuelve al instante), watchdog limpia `_simpleOrchestrating`, pausa envuelta en try.
+- **doScan pospuesto no reprogramaba:** si la antena seguía AIC ocupada al rendirse, nadie reintentaba. Fix: `scheduleScanRetryAfterBusy()` en ambas ramas de posposición; `huntE` incluye `_aicBusy/_autoMeasuring`.
+- **Cazador con `r=null`:** `TypeError` tras un throw de `runAicHandshake` mataba el bucle silenciosamente. Fix: guarda `String((r && r.message) || '')` + streak `window._aicNoEffectStreak` persistente tras pausa/reanudación (reset al agotar o al lograr material).
+- **Contador de canales:** `sampled.len().min(freqs.len())` ocultaba sustituciones (7 pedidas + 1 incidental = «8/8»). Fix: intersección pedidas∩muestreadas (`sampled_shown_count`, test Rust nuevo).
+- **Perfilador:** llamadas duplicadas quemaban el presupuesto (~40 re-clics agotaban la cadena con ~1 ronda real). Fix: duplicado con cadena activa retorna sin incrementar; contador a cero al agotar para que la próxima selección nazca fresca. Bonus 1.0.107: SSID del snapshot atado al BSSID (ultra-ssid/_profile solo si su BSSID coincide).
+
+**Verificación:** `npm run lint` OK (87/86/127; auditor de cableado ajustado: su búsqueda del `try` de simpleAttack ahora ancla en el comentario `// Material provisto` con fallback — probado que sigue detectando la regresión sin el `let bssid`); `npx vite build` OK; `cargo test` completo OK; `cargo test --lib` **92 passed / 8 ignored**; `cargo test --bin aic_fw` **26 passed**; `cargo build --release` **0 warnings**; `cargo clippy --release --lib` **0 warnings**; repros JS cont.91 (6/6, con antes/después contra el `app.js` de 1.0.106: falla en el test 1 con `listeners=0`), cont.90 (4/4), cont.89 (5/5) y cont.88 (9/9).
+
+**Release 1.0.107:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.107_x64-setup.exe`, **69.013.608 B**. Instalado `/S`, `ProductVersion=1.0.107`, `aic_fw.exe` SHA256 repo = instalado `84AE7DEDDAB97E3F359CF719EB8EE5C4FCEDDF4DE71EBAB4854CD9AB085B6020`.
+
+**Pendientes honestos:** sin re-test hardware/UAC/RF; mejoras de éxito de ataques quedan como plan aprobado para 1.0.108 (reintentos variados, multi-candidato en worker, archivado .22000 por BSSID, M-13 solo tras plan completado, ledger con fecha/aviso en preview).
