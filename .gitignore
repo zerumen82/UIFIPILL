@@ -113,3 +113,6 @@ add.py
 *.cjs
 aiwl_*
 q003_*
+
+# Wordlists bundled en tools/wordlists/ (SecLists, MIT): versionadas con
+# `git add -f` (el ignore de tools/ no permite re-incluir con negaciones).
