@@ -1491,6 +1491,64 @@ pub async fn aic_mon_capture(
 
 // ── WPS por RX real AIC8800D80 (sin Npcap monitor) ──────────────────────────
 
+/// Entrada WPS de UN beacon/probe-response 802.11 (sin radiotap), o None
+/// si no lleva IE WPS. Espejo de la lógica de
+/// `parse_wps_from_raw_dlt105_pcap` para reusarla vía walk_pcap en la
+/// ruta monitor DLT127 (1.0.114). Acepta subtipo WPS 1 y 4.
+pub(crate) fn wps_entry_from_beacon(frame: &[u8]) -> Option<crate::commands::WashEntry> {
+    fn read_u16be(x: &[u8], off: usize) -> Option<u16> {
+        Some(u16::from_be_bytes(x.get(off..off + 2)?.try_into().ok()?))
+    }
+    if frame.len() < 36 { return None; }
+    let fc0 = frame[0];
+    let sub = (fc0 >> 4) & 15;
+    if (fc0 >> 2) & 3 != 0 || (sub != 8 && sub != 5) { return None; }
+    let bssid = frame[16..22].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+    let mut entry = crate::commands::WashEntry {
+        bssid, channel: None, rssi: None,
+        wps_version: String::new(), wps_locked: false, essid: String::new(),
+    };
+    let mut found_wps = false;
+    let mut tags = &frame[36..];
+    while tags.len() >= 2 {
+        let id = tags[0];
+        let n = tags[1] as usize;
+        if tags.len() < 2 + n { break; }
+        let val = &tags[2..2 + n];
+        match id {
+            0 if entry.essid.is_empty() => entry.essid = String::from_utf8_lossy(val).to_string(),
+            3 if !val.is_empty() => entry.channel = Some(val[0]),
+            221 if val.len() >= 4
+                && val[0] == 0x00 && val[1] == 0x50 && val[2] == 0xf2 && (val[3] == 4 || val[3] == 1) => {
+                found_wps = true;
+                let mut x = &val[4..];
+                while x.len() >= 4 {
+                    let aid = read_u16be(x, 0).unwrap_or(0);
+                    let an = read_u16be(x, 2).unwrap_or(0) as usize;
+                    if x.len() < 4 + an { break; }
+                    let av = &x[4..4 + an];
+                    match aid {
+                        0x104a if !av.is_empty() => {
+                            let v = av[0];
+                            entry.wps_version = match v {
+                                0x10 => "1.0".into(),
+                                0x20 => "2.0".into(),
+                                _ => format!("{}.{}", v >> 4, v & 0x0f),
+                            };
+                        }
+                        0x1057 if !av.is_empty() => entry.wps_locked = av[0] != 0,
+                        _ => {}
+                    }
+                    x = &x[4 + an..];
+                }
+            }
+            _ => {}
+        }
+        tags = &tags[2 + n..];
+    }
+    if found_wps { Some(entry) } else { None }
+}
+
 pub fn parse_wps_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<crate::commands::WashEntry> {
     fn read_u32le(x: &[u8], off: usize) -> Option<u32> {
         Some(u32::from_le_bytes(x.get(off..off + 4)?.try_into().ok()?))
@@ -1762,6 +1820,39 @@ mod tests {
         std::fs::write(&hash, "").unwrap();
         assert!(archive_material(&dir, "48:22:54:88:29:D6", pcap.to_str().unwrap(), hash.to_str().unwrap()).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wps_entry_from_beacon_parses_subtypes_1_and_4() {
+        // Beacon con SSID+DS+IE WPS (subtipo 1 y 4), AP locked, versión 2.0.
+        let mk = |subtype: u8| -> Vec<u8> {
+            let mut f = vec![0x80, 0x00];
+            f.extend_from_slice(&[0u8; 2]);
+            f.extend_from_slice(&[0xFF; 6]);
+            f.extend_from_slice(&[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]);
+            f.extend_from_slice(&[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]);
+            f.extend_from_slice(&[0u8; 10]);
+            f.extend_from_slice(&[0x64, 0x00]);
+            f.extend_from_slice(&[0x31, 0x04]);
+            f.push(0); f.push(5); f.extend_from_slice(b"WIFI2");
+            f.push(3); f.push(1); f.push(6);
+            let mut wps = vec![0x00, 0x50, 0xF2, subtype];
+            wps.extend_from_slice(&[0x10, 0x4A, 0x00, 0x01, 0x20]); // Version len=1 (spec)
+            wps.extend_from_slice(&[0x10, 0x57, 0x00, 0x01, 0x01]);
+            f.push(221); f.push(wps.len() as u8); f.extend_from_slice(&wps);
+            f
+        };
+        for subtype in [1u8, 4u8] {
+            let e = wps_entry_from_beacon(&mk(subtype)).expect("con IE WPS");
+            assert_eq!(e.bssid, "AA:BB:CC:DD:EE:FF");
+            assert_eq!(e.essid, "WIFI2");
+            assert_eq!(e.channel, Some(6));
+            assert_eq!(e.wps_version, "2.0");
+            assert!(e.wps_locked);
+        }
+        let mut plain = mk(1);
+        plain.truncate(36 + 7 + 3);
+        assert!(wps_entry_from_beacon(&plain).is_none());
     }
 
     #[test]

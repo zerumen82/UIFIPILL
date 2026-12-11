@@ -1,5 +1,15 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.114 — RT73 desplazaba la ruta AIC; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **97 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.114_x64-setup.exe` (72.732.406 B) + reinstall `/S`
+> (ProductVersion 1.0.114 verificada).
+> Con AIC presente se prefiere su handshake/caza aunque haya monitor RT73 (el
+> burst Npcap exigía RT3070 TX y moría; medido 22:56 contra TP-Link). WPS
+> también parseado en ruta monitor (radiotap), no solo AIC. Detalle cont. 99.
+>
 > **NOTA 2026-12-11 (versión 1.0.113 — más diccionarios bundled SecLists; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **96 passed / 8 ignored**,

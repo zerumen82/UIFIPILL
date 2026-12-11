@@ -4389,12 +4389,16 @@ window.maybeStartAutoHunt = async function (bssid, ssid, channel) {
   try {
     const rep = await window.__invoke('detect_adapters');
     const roles = window.uifipillPickRoles((rep && rep.adapters) || []);
-    if (!roles.monitor) {
+    // 1.0.114: misma preferencia que simpleAttack — con AIC presente la
+    // caza va por la AIC (probada) aunque haya monitor; la caza Npcap
+    // exige RT3070 TX preparado.
+    const hasAic = ((rep && rep.adapters) || []).some(a => window.uifipillIsAic(a));
+    if (!roles.monitor || hasAic) {
       // Sin monitor, la caza con AIC8800D80 ES el handshake de 1 paso: usa un
       // cliente real si existe (deauth) y si no, la vía clientless (auth+assoc
       // -> M1/PMKID). Una sola pasada por ataque para no encadenar UACs.
       const any = roles.any;
-      if (window.uifipillIsAic(any) && ssid && window.channelToFreqMhz(channel)) {
+      if (hasAic && ssid && window.channelToFreqMhz(channel)) {
         window._aicHuntLast = { bssid, t: Date.now() };
         // `pauseHunterForAttack` puso stop-requested para pausar; aquí reanudar
         // no es Detener. `_simpleStop` ya se comprobó arriba.
@@ -4695,7 +4699,13 @@ window.simpleAttack = async function () {
         const roles = detRoles.roles;
         const ad = roles.monitor;
         aicOnly = !ad && window.uifipillIsAic(roles.any);
-        if (ad) {
+        // 1.0.114: con AIC presente se prefiere SIEMPRE su handshake de
+        // 1 paso probado, aunque haya monitor (RT73): la ruta burst exige
+        // TX por RT3070 preparado y sin él el ataque moría en pasivo
+        // (medido 2026-12-11 22:56: TP-Link por AIC ayer sí, hoy con RT73
+        // enchufada no). El monitor queda para PMF/medicion.
+        const hasAic = adapters.some(a => window.uifipillIsAic(a));
+        if (ad && !hasAic) {
           natGuid = ad.guid.trim();
           setStage(`Activando modo monitor (${ad.chipset || ad.name || 'adaptador'})…`, 22);
           try {
@@ -4716,11 +4726,13 @@ const m = await window.__invoke('activate_monitor', { ifaceGuid: natGuid, channe
           } catch (e) {
             log('[monitor] ' + e, 'warn');
           }
-        } else if (aicOnly) {
-          // AIC8800D80 sola: monitor Npcap = 0 tramas (medido). La vía real es
+        } else if (aicOnly || hasAic) {
+          // AIC8800D80: monitor Npcap = 0 tramas (medido). La vía real es
           // `aic_handshake` (deauth + EAPOL + .22000, WinUSB/UAC); el crack lo
           // hace después el plan dirigido.
-          log('[AIC] Única radio = AIC8800D80 (monitor sin RX medido). Se usa el handshake de 1 paso por WinUSB.', 'warn');
+          log(hasAic && ad
+            ? '[AIC] AIC8800D80 presente junto a monitor: se prefiere el handshake de 1 paso probado por WinUSB.'
+            : '[AIC] Única radio = AIC8800D80 (monitor sin RX medido). Se usa el handshake de 1 paso por WinUSB.', 'warn');
           if (bssid && ssid && ch) {
             setStage('Handshake AIC (deauth + EAPOL + .22000)…', 30);
             // 1.0.108: reintentos VARIADOS dentro del mismo Atacar (antes un

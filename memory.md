@@ -6754,3 +6754,20 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Veredicto:** el bloqueo es de asociación a nivel MLME/firmware, no del protocolo WPS (auth demostrado; M1/M3 escritos y testeados unitariamente). En APs tolerantes el assoc en monitor SÍ responde (WIFI2 vía clientless, medido hoy en la app), así que el flujo monitor podría completar contra un AP propio tolerante — no probado. D-04 sigue cerrada para la app; el código queda en el worker como prototipo dormido (modos `aic_wps_probe`, `aic_sta_probe`, `aic_sta_filter_probe` + rama ps1 `wpsprobe`/`staprobe`/`stafilter`), sin comando Tauri ni UI.
 
 **Pendientes honestos:** probar el flujo monitor contra un AP propio tolerante (WIFI2 respondió assoc vía clientless); sondear formato real de MM_SET_FILTER (layout rwnx no confirmado) o canal STA pre-ADD_IF; Pixie-dust no evaluado (solo APs con nonce débil, raro hoy). Antena verificada OK tras cada sesión (netsh visible; dos veces necesitó `pnputil /restart-device` por el lag post-restore ya conocido).
+
+## 2026-12-11 (cont. 99) - RT73 enchufada: la ruta AIC quedaba desplazada por el monitor (error confirmado); release 1.0.114
+
+**Log del usuario (22:52):** con la RT73 conectada, la medición por monitor Npcap funcionó (8/8, cliente E6:29 de TP-Link visto) y el PMF se midió real (MFPR=0), pero al atacar TP-Link la app: (a) no encontró clientes en 20 s (`detect_clients` — el cliente estaba dormido en esa ventana; el mismo clasificador amplio `sta_of_frame` lo había visto minutos antes en la medición), (b) cayó a broadcast y murió en «RT3070 no accesible por WinUSB» (la RT3070 está de adorno/phantom Unknown), (c) pasivo 60 s sin handshake, y (d) el cazador Npcap murió igual. **Ayer sin RT73, TP-Link por AIC capturó y archivó.**
+
+**Causa raíz:** en `simpleAttack`, `aicOnly = !ad && isAic(any)` — con monitor presente (RT73) la ruta AIC probada nunca se intentaba, y la ruta burst exige RT3070 TX preparado. Enchufar la RT73 **empeoraba** los ataques. Segundo error: la ruta monitor de `scan_clients_all` no parseaba WPS (cont.70: solo AIC) → con RT73 la medición perdía la info WPS («no se ve si alguien tiene WPS»).
+
+**Cambios 1.0.114 (aprobados tras el log):**
+- `simpleAttack` y `maybeStartAutoHunt`: con AIC presente (`hasAic` sobre la lista completa) se prefiere su handshake/caza probados aunque haya monitor; el monitor queda para PMF/monitor-measurement. Log explícito de la preferencia.
+- Ruta monitor: parseo WPS desde los pcaps radiotap ya capturados (`wps_from_monitor_bytes` vía `walk_pcap` + helper compartido `wps_entry_from_beacon` en usb_raw, subtipos WPS 1 y 4), con fusión por BSSID igual que la ruta AIC. Verificado contra el pcap real de las 22:52 (IEs WPS presentes en TP-Link/FibraValencia).
+- Nota: `detect_clients` NO era Data-only (mismo `sta_of_frame` amplio); el 0 de las 22:56 fue cliente dormido en ventana, no bug de filtro.
+
+**Verificación:** lint OK (87/86/127); vite OK; repro cont.99 (2/2; contra 1.0.113 falla reproduciendo el bug: `hs=0` + activa monitor RT73); suites cont.88–96 verdes; `cargo test` completo OK; `cargo test --lib` **97 passed / 8 ignored** (+test del helper WPS subtipos 1/4); build release 0 warnings; clippy lib 0 warnings.
+
+**Release 1.0.114:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.114_x64-setup.exe`, **72.732.406 B**. Instalado `/S`, `ProductVersion=1.0.114` verificada.
+
+**Pendientes honestos:** con AIC+RT73 el ataque vuelve a la ruta AIC (verificable re-atacando TP-Link); el burst Npcap sigue exigiendo RT3070 TX preparado (sin cambios); el prototipo WPS PIN (cont.98) sigue dormido en el worker — con RT73 monitor RX pasivo no se evaluó flujo dual TX-AIC/RX-RT73 (no desbloquea el ACK del assoc estricto).

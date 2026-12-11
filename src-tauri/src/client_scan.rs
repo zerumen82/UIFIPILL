@@ -198,6 +198,41 @@ pub struct ChannelScanStats {
     pub off_channel: usize,
 }
 
+/// Fusiona una entrada WPS en la lista por BSSID (mismo criterio que el
+/// parser DLT105 de usb_raw: rellena huecos, OR en locked).
+fn merge_wps_entry(list: &mut Vec<crate::commands::WashEntry>, e: crate::commands::WashEntry) {
+    if let Some(idx) = list.iter().position(|x| x.bssid == e.bssid) {
+        if list[idx].essid.is_empty() { list[idx].essid = e.essid; }
+        if list[idx].channel.is_none() { list[idx].channel = e.channel; }
+        if list[idx].wps_version.is_empty() { list[idx].wps_version = e.wps_version; }
+        list[idx].wps_locked |= e.wps_locked;
+    } else {
+        list.push(e);
+    }
+}
+
+/// WPS + BSSIDs vistos en un pcap de la ruta monitor (DLT127 radiotap, vía
+/// walk_pcap). 1.0.114: antes la ruta monitor no parseaba WPS (solo la AIC
+/// DLT105) y con RT73 enchufada la app perdía la detección WPS de la
+/// medición automática, medido 2026-12-11 22:53.
+fn wps_from_monitor_bytes(bytes: &[u8]) -> (Vec<crate::commands::WashEntry>, Vec<String>) {
+    let mut entries: Vec<crate::commands::WashEntry> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let _ = walk_pcap(bytes, |w, _chan| {
+        if w.len() < 36 { return; }
+        let fc = u16::from_le_bytes([w[0], w[1]]);
+        if (fc >> 2) & 3 != 0 { return; }
+        let sub = (fc >> 4) & 15;
+        if sub != 8 && sub != 5 { return; }
+        let bssid = mac_str(&w[16..22]);
+        if !seen.contains(&bssid) { seen.push(bssid); }
+        if let Some(e) = crate::usb_raw::wps_entry_from_beacon(w) {
+            merge_wps_entry(&mut entries, e);
+        }
+    });
+    (entries, seen)
+}
+
 /// BSSIDs realmente vistos en beacon/probe-response en la frecuencia pedida.
 /// `sampled` por frecuencia no implica `sampled` por BSSID (F1 cont.88).
 fn seen_aps_from_pcap(bytes: &[u8], aps: &[[u8; 6]], freq: Option<u16>) -> Vec<String> {
@@ -417,8 +452,8 @@ pub struct ScanClientsAllResult {
     /// Evidencia de cada canal medido (E0-36; `pcap` = el ultimo).
     pub pcaps: Vec<String>,
     pub per_network: Vec<BssidClientList>,
-    /// WPS detectado en la MISMA captura pasiva (ruta AIC: IE WPS en beacons).
-    /// Vacío en ruta monitor (radiotap): sin segunda sesión (cont. 70).
+    /// WPS detectado en la MISMA captura pasiva (IE WPS en beacons). Ambas
+    /// rutas (AIC DLT105 y monitor DLT127): sin segunda sesión (1.0.114).
     pub wps: Vec<crate::commands::WashEntry>,
     /// BSSIDs vistos (beacon/probe-resp) en la captura AIC: los que estén aquí
     /// y no en `wps` son «sin WPS medido», no «no medido» (cont. 71).
@@ -632,6 +667,13 @@ pub async fn scan_clients_all(
                             }
                             pcaps.push(cap.output_file.clone());
                             pcap_path = cap.output_file;
+                            // 1.0.114: WPS también en ruta monitor, del mismo
+                            // pcap ya capturado (sin segunda sesión).
+                            let (wps_e, wps_seen_e) = wps_from_monitor_bytes(&bytes);
+                            for e in wps_e { merge_wps_entry(&mut wps_found, e); }
+                            for s in wps_seen_e {
+                                if !wps_seen_found.contains(&s) { wps_seen_found.push(s); }
+                            }
                             emit_progress(&app, "channel-done", "monitor", Some(ch), Some(*f), done, total,
                                 format!("CH{ch}: {} tramas", st.frames_on_freq));
                         } else {
