@@ -596,22 +596,30 @@ fn start_monitor_vif_mac(h: &DeviceHandle<Context>, buf: &mut [u8], mac: [u8; 6]
 }
 
 fn set_monitor_channel(h: &DeviceHandle<Context>, buf: &mut [u8], freq: u16) -> bool {
-    if let Some(p) = send_c(
-        h,
-        buf,
-        "ME_MONITOR",
-        ME_CONFIG_MONITOR_REQ,
-        TASK_ME,
-        &build_monitor_params(freq),
-        ME_CONFIG_MONITOR_REQ + 1,
-        1500,
-    ) {
-        println!("  idx={} chan={}", p.first().copied().unwrap_or(0xff),
-             hex_str(&p[1.min(p.len())..p.len().min(11)]));
-        true
-    } else {
-        false
+    // 1.0.109: reintentos con timeout creciente. Medido 2026-12-11: el
+    // salto 2.4→5 GHz no obtuvo CFM en 1.5 s y la sesión monmulti se
+    // abortaba en la 1ª frecuencia (medición de clientes 1/8 canales).
+    for attempt in 0..3 {
+        let ms = if attempt == 0 { 1500 } else { 2500 };
+        if let Some(p) = send_c(
+            h,
+            buf,
+            "ME_MONITOR",
+            ME_CONFIG_MONITOR_REQ,
+            TASK_ME,
+            &build_monitor_params(freq),
+            ME_CONFIG_MONITOR_REQ + 1,
+            ms,
+        ) {
+            println!("  idx={} chan={}", p.first().copied().unwrap_or(0xff),
+                 hex_str(&p[1.min(p.len())..p.len().min(11)]));
+            return true;
+        }
+        if attempt < 2 {
+            std::thread::sleep(Duration::from_millis(300));
+        }
     }
+    false
 }
 
 fn pcap_global_header() -> [u8; 24] {
@@ -858,19 +866,25 @@ fn monitor_p(h: &DeviceHandle<Context>, buf: &mut [u8], freq: u16, secs: u64, pc
     monitor_listen(h, v, freq, secs, &mut pcap)
 }
 
-fn monitor_multi_p(h: &DeviceHandle<Context>, buf: &mut [u8], freqs: &[u16], secs: u64, pcap_path: Option<&str>) -> usize {
-    let Some(v) = start_monitor_vif(h, buf) else { return 0 };
+/// Devuelve (total_frames, canales_escuchados_de_verdad). 1.0.109: un
+/// canal que no se pudo sintonizar se SALTA (antes `break`: la sesión
+/// entera moría en la 1ª frecuencia problemática y la medición de clientes
+/// se quedaba en 1/8 canales, medido 2026-12-11 12:06).
+fn monitor_multi_p(h: &DeviceHandle<Context>, buf: &mut [u8], freqs: &[u16], secs: u64, pcap_path: Option<&str>) -> (usize, usize) {
+    let Some(v) = start_monitor_vif(h, buf) else { return (0, 0) };
     let mut total = 0;
+    let mut listened = 0usize;
     let mut pcap = open_mon_pcap(pcap_path);
     for &freq in freqs {
         if !set_monitor_channel(h, buf, freq) {
-            println!("monitor channel {freq} MHz: configuration failed; stopping");
-            break;
+            println!("monitor channel {freq} MHz: configuration failed; se SALTA esta frecuencia y se sigue con el resto");
+            continue;
         }
+        listened += 1;
         total += monitor_listen(h, v, freq, secs, &mut pcap);
     }
-    println!("monitor multi: total frames={total}");
-    total
+    println!("monitor multi: total frames={total} listened={listened}/{} channels", freqs.len());
+    (total, listened)
 }
 
 fn parse_beac(payload: &[u8]) -> (String, Option<u8>) {
@@ -2345,8 +2359,8 @@ fn main() {
         }
         let sec = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(12u64);
         let pcap = std::env::args().nth(4);
-        let n = monitor_multi_p(&h, &mut buf, &freqs, sec, pcap.as_deref());
-        println!("monitor multi: {} frames across {} channels", n, freqs.len());
+        let (n, listened) = monitor_multi_p(&h, &mut buf, &freqs, sec, pcap.as_deref());
+        println!("monitor multi: {} frames across {} listened channels (de {} pedidas)", n, listened, freqs.len());
         return;
     }
     if md == "mon" {

@@ -194,21 +194,33 @@ finally {
     if ($switched) {
         $restored=$false
         $deadline=(Get-Date).AddSeconds(45)
+        $iter=0; $updLogged=$false
         do {
             $svc=Get-Prop $InstanceId 'DEVPKEY_Device_Service'
             $inf=Get-Prop $InstanceId 'DEVPKEY_Device_DriverInfPath'
             if ($svc -match $VendorService -and $inf -eq $VendorInf) { $restored=$true; break }
-            if ($svc -notmatch $VendorService -or $inf -ne $VendorInf) {
+            # 1.0.109: UpdateDriver cada ~16 s con su retorno registrado una
+            # vez (antes: cada 2 s y el retorno se descartaba en silencio).
+            if (($iter % 8) -eq 0) {
                 $reboot=$false
-                [AicDriverSwitch]::UpdateDriverForPlugAndPlayDevices([IntPtr]::Zero,'USB\VID_A69C&PID_8D83',$VendorInfPath,1,[ref]$reboot) | Out-Null
+                $updOk=[AicDriverSwitch]::UpdateDriverForPlugAndPlayDevices([IntPtr]::Zero,'USB\VID_A69C&PID_8D83',$VendorInfPath,1,[ref]$reboot)
+                if (-not $updOk -and -not $updLogged) { Log "UpdateDriverForPlugAndPlayDevices sin efecto (retorno=$updOk, reboot=$reboot)"; $updLogged=$true }
             }
+            $iter++
             Start-Sleep -Seconds 2
         } while ((Get-Date) -lt $deadline)
         if (-not $restored) {
             & pnputil /add-driver $VendorInfPath /install 2>&1 | ForEach-Object { Log "$_" }
-            Start-Sleep -Seconds 5
-            $svc=Get-Prop $InstanceId 'DEVPKEY_Device_Service'; $inf=Get-Prop $InstanceId 'DEVPKEY_Device_DriverInfPath'
-            if ($svc -match $VendorService -and $inf -eq $VendorInf) { $restored=$true }
+            # 1.0.109: reiniciar el dispositivo y SONDEAR el binding hasta
+            # 30 s (medido 2026-12-11: un solo chequeo a los 5 s declaró
+            # CRITICAL con el paquete instalado pero aún no conmutado).
+            & pnputil /restart-device $InstanceId 2>&1 | ForEach-Object { Log "$_" }
+            $deadline2=(Get-Date).AddSeconds(30)
+            do {
+                $svc=Get-Prop $InstanceId 'DEVPKEY_Device_Service'; $inf=Get-Prop $InstanceId 'DEVPKEY_Device_DriverInfPath'
+                if ($svc -match $VendorService -and $inf -eq $VendorInf) { $restored=$true; break }
+                Start-Sleep -Seconds 2
+            } while ((Get-Date) -lt $deadline2)
         }
         if (-not $restored) { $resultCode=2; Log "CRITICAL: vendor no restaurado: $(Get-Binding)" } else { Log "Vendor restored: $(Get-Binding)" }
     }

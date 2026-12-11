@@ -1,5 +1,18 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.109 — medición de clientes muerta + antena atrapada; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **93 passed / 8 ignored**,
+> `cargo test --bin aic_fw` **27 passed**, `cargo build --release` **0 warnings**,
+> `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.109_x64-setup.exe` (69.025.818 B) + reinstall `/S`
+> (ProductVersion 1.0.109 verificada; `aic_fw.exe` idéntico SHA256).
+> Monmulti ya no aborta al primer canal sin CFM (reintentos + salta y sigue,
+> resumen honesto listened=X/Y), restore reforzado con restart-device + poll
+> de 30 s y retorno de UpdateDriver registrado, reintento único de restore
+> tras result=2 en backend y `_ensureAdapterForAttack` en simpleAttack.
+> Antena restaurada a vendor en vivo antes del release. Detalle cont. 93.
+>
 > **NOTA 2026-12-11 (versión 1.0.108 — E0-39 máximo éxito de ataques; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **93 passed / 8 ignored**,

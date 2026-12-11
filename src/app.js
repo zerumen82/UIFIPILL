@@ -4402,6 +4402,29 @@ window.maybeStartAutoHunt = async function (bssid, ssid, channel) {
   } catch (e) { log('[auto-caza] no se pudo iniciar: ' + e, 'warn'); return false; }
 };
 
+// 1.0.109: si un result=2 anterior dejó la AIC en WinUSB, detect_adapters
+// no ve NINGÚN adaptador (netsh ciego) y la ruta AIC ni se intentaba:
+// Atacar moría con «sin adaptador» (medido 2026-12-11 12:18). Sin
+// adaptadores visibles se intenta UNA restauración vendor (idempotente;
+// fast-fail en el script si el device no está) y se re-detecta.
+window._ensureAdapterForAttack = async function () {
+  const detect = async () => {
+    try { const rep = await window.__invoke('detect_adapters'); return (rep && rep.adapters) || []; }
+    catch (e) { return []; }
+  };
+  let adapters = await detect();
+  let roles = window.uifipillPickRoles(adapters);
+  if (roles.monitor || roles.any) return { adapters, roles };
+  log('[antena] Sin adaptadores WiFi visibles: posible AIC atrapada en WinUSB tras un restore fallido; restaurando vendor una vez…', 'warn');
+  try {
+    const rr = await window.__invoke('aic_vendor_restore');
+    if (rr && !rr.success) log('[antena] restore vendor: ' + (rr.message || 'sin éxito'), 'warn');
+  } catch (e) { log('[antena] restore vendor: ' + e, 'warn'); }
+  adapters = await detect();
+  roles = window.uifipillPickRoles(adapters);
+  return { adapters, roles };
+};
+
 // ── Ataque simple (UI: logs + Atacar/Detener) ───────────────────────────
 window.simpleAttack = async function () {
   // 1.0.106 single-flight: un segundo clic mientras esta instancia aún
@@ -4642,9 +4665,12 @@ window.simpleAttack = async function () {
       setStage('Buscando adaptador con modo monitor…', 18);
       let aicOnly = false;
       try {
-        const rep = await window.__invoke('detect_adapters');
-        const adapters = (rep && rep.adapters) || [];
-        const roles = window.uifipillPickRoles(adapters);
+        // 1.0.109: con la AIC atrapada en WinUSB no hay adaptadores que
+        // detectar; _ensureAdapterForAttack restaura el vendor una vez y
+        // re-detecta antes de rendirse (si no, ni la ruta AIC se intentaba).
+        const detRoles = await window._ensureAdapterForAttack();
+        const adapters = detRoles.adapters;
+        const roles = detRoles.roles;
         const ad = roles.monitor;
         aicOnly = !ad && window.uifipillIsAic(roles.any);
         if (ad) {

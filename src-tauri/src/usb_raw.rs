@@ -484,6 +484,14 @@ pub async fn aic_vendor_restore() -> UsbRawResult {
     .unwrap_or_else(|_| UsbRawResult { success: false, message: "join error".into(), output: String::new() })
 }
 
+/// 1.0.109: reintento ÚNICO de restauración del vendor cuando una captura
+/// termina en result=2. Medido 2026-12-11 12:07: la sesión de medición de
+/// clientes dejaba la antena en WinUSB y toda la UI moría después («sin
+/// adaptadores») hasta pulsar «Restaurar antena» a mano. Idempotente.
+async fn retry_vendor_restore_once() -> bool {
+    aic_vendor_restore().await.success
+}
+
 /// Prepara el RT3070 para TX raw (netr28ux → WinUSB) lanzando
 /// `winusb_prepare.ps1` auto-elevado (UAC). NO toca la alimentación ni hace
 /// kick FIRMWARE(8): solo cambia el binding de driver (reversible con
@@ -1009,8 +1017,13 @@ pub async fn aic_handshake(
         .or_else(|| result_code_from_log(&log_text));
     let mut out = finish(&pcap, &hash22000, ssid.as_str(), log_text, alt_pcap, alt_hash, prev_valid).await;
     if result_code == Some(2) {
-        out.success = false;
-        out.message = format!("⚠️ La captura terminó pero el driver vendor NO se restauró (result=2, CRITICAL): la antena sigue en WinUSB. Usa «Restaurar antena». {}", out.message);
+        // 1.0.109: un reintento de restore antes de declarar la antena muerta.
+        if retry_vendor_restore_once().await {
+            out.message = format!("⚠️ La captura terminó con result=2 (vendor no restaurado a la primera) pero SÍ en el reintento automático: la antena vuelve a ser WiFi. {}", out.message);
+        } else {
+            out.success = false;
+            out.message = format!("⚠️ La captura terminó pero el driver vendor NO se restauró (result=2, CRITICAL): la antena sigue en WinUSB. Usa «Restaurar antena». {}", out.message);
+        }
     } else if result_code != Some(0) {
         out.success = false;
         out.message = format!("⚠️ Captura con avisos (result={result_code:?}). {}", out.message);
@@ -1413,8 +1426,15 @@ pub async fn aic_mon_capture(
         .and_then(|s| s.strip_prefix("result=").map(|v| v.trim().to_string()))
         .and_then(|v| v.parse::<i32>().ok())
         .or_else(|| result_code_from_log(&log_text));
-    let restored_vendor = result_code == Some(0)
+    let mut restored_vendor = result_code == Some(0)
         || (result_code != Some(2) && log_text.contains("Vendor restored:"));
+    // 1.0.109: result=2 → UN reintento de restore antes de devolver (la
+    // antena atrapada en WinUSB mataba la sesión entera de la UI, 12:07).
+    let mut recovered = false;
+    if !restored_vendor && result_code == Some(2) && retry_vendor_restore_once().await {
+        restored_vendor = true;
+        recovered = true;
+    }
     let pcap_len = std::fs::metadata(&pcap).map(|m| m.len()).unwrap_or(0);
     if pcap_len <= 24 {
         let res = read_result_text(&result_file).unwrap_or_default();
@@ -1426,7 +1446,7 @@ pub async fn aic_mon_capture(
     let conv = crate::pcap_convert::convert_pcap_to_22000_with_ssid(
         pcap_m.clone(), hash_m.clone(), if ssid.is_empty() { None } else { Some(ssid.as_str()) }).await;
     let hash_count = count_wpa_lines(&std::fs::read_to_string(&hash22000).unwrap_or_default());
-    let success = result_code == Some(0) && restored_vendor;
+    let success = restored_vendor && (result_code == Some(0) || recovered);
     let mut message = if hash_count > 0 {
         format!("✅ Monitor AIC capturado y convertido: {hash_count} hash(es) en {hash22000}. Crack con el plan dirigido.")
     } else {
@@ -1439,6 +1459,8 @@ pub async fn aic_mon_capture(
         } else {
             message = format!("⚠️ Captura OK pero sin confirmación de restauración del vendor (result={result_code:?}). Verifica con usb_raw_restore. {message}");
         }
+    } else if recovered {
+        message = format!("⚠️ Captura OK; el vendor no se restauró a la primera (result=2) pero sí en el reintento automático. {message}");
     } else if result_code != Some(0) {
         message = format!("⚠️ Captura con avisos (result={result_code:?}). {message}");
     }
@@ -1679,17 +1701,26 @@ pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, 
     let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
     let log_text = std::fs::read_to_string(log).unwrap_or_default();
     let combined = if output.is_empty() { log_text.clone() } else { output.clone() };
-    let restored_vendor = result_code == Some(0) || (result_code != Some(2) && log_text.contains("Vendor restored:"));
+    let mut restored_vendor = result_code == Some(0) || (result_code != Some(2) && log_text.contains("Vendor restored:"));
     let result_code = match result_code { Some(c) => c, None => return fail(format!("❌ sin resultado (¿UAC cancelado?). {combined}")) };
+    // 1.0.109: result=2 → un reintento de restore (misma causa raíz que en
+    // aic_mon_capture: la antena quedaba atrapada en WinUSB).
+    let mut recovered = false;
+    if !restored_vendor && result_code == 2 && retry_vendor_restore_once().await {
+        restored_vendor = true;
+        recovered = true;
+    }
     let clients = parse_aic_clients(&combined);
     let mut message = if !clients.is_empty() {
         format!("✅ {} cliente(s) visto(s); el más activo `{}`.", clients.len(), clients[0].mac)
     } else { "⚠️ Ningún cliente visto (¿tráfico/ventana/2,4 vs 5 GHz?). No se transmitió.".into() };
-    if result_code == 2 {
+    if result_code == 2 && recovered {
+        message = format!("⚠️ El vendor no se restauró a la primera (result=2) pero sí en el reintento automático. {message}");
+    } else if result_code == 2 {
         message = format!("⚠️ CRITICAL: el driver vendor NO se restauró (result=2); la antena sigue en WinUSB. Usa «Restaurar antena». {message}");
     }
 
-    AicScanClientsResult { success: result_code == 0 && restored_vendor, message, clients, restored_vendor, output: combined }
+    AicScanClientsResult { success: restored_vendor && (result_code == 0 || recovered), message, clients, restored_vendor, output: combined }
 }
 
 #[cfg(test)]
