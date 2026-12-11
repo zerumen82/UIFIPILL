@@ -6719,3 +6719,23 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 **Release 1.0.112:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.112_x64-setup.exe`, **69.044.390 B**. Instalado `/S`, `ProductVersion=1.0.112` verificada.
 
 **Pendientes honestos:** la clave de WIFI2 puede no estar en NINGUNA etapa (si es aleatoria/fuerte, ni el plan reordenado la encontrará — el material archivado permite relanzar el plan completo manual cuando se quiera); el cap por etapa en modo acotado está verificado por tests/compilación, no ejercitado en un auto-crack real todavía (la próxima captura lo mostrará con líneas `[plan] TIMEOUT` si aplica); TP-Link (`48:22…`, rockyou agotado 2026-12-08) tiene el mismo diagnóstico probable.
+
+## 2026-12-11 (cont. 97) - Más diccionarios bundled (SecLists); release 1.0.113
+
+**Petición del usuario:** «¿hay más diccionarios que puedas poner?» — Sí. La app ya autodetectaba wordlists extra por nombre/prefijo pero no traía ninguna además de rockyou (y los nombres de la wishlist no coincidían con los ficheros actuales de SecLists: guiones vs `_`).
+
+**Añadido (`tools/wordlists/`, empaquetado vía `../tools/wordlists/*`, tamaños verificados contra la API de GitHub):**
+- `Pwdb_top-1000000.txt` (8.755.171 B, 1M líneas) — general compilado de leaks
+- `probable-v2_top-12000.txt` (100.206 B) — top probable v2
+- `probable-v2-wpa-top4800.txt` (45.276 B) — específica WPA (SecLists WiFi-WPA)
+- `darkweb2017_top-10000.txt` (82.603 B)
+- `Spanish_Pwdb_common-password-list-top-150.txt` (1.198 B) — la única lista española en SecLists (top-150; no hay top-10k/100k español allí)
+Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` corregida a los nombres reales + alias legacy.
+
+**Diagnóstico inmediato sobre el hash de WIFI2:** ninguna de las tres probadas contiene la clave (`probable-v2-wpa-top4800`, `Spanish top-150`, `Pwdb top-1000000` → Exhausted 0/1 las tres). Quedan para cobertura de capturas futuras; la clave de WIFI2, o es patrón de etapas posteriores (máscaras/híbridos, ahora alcanzables en auto-crack tras 1.0.112) o no está en diccionario alguno.
+
+**Verificación:** parser/tamaños = API; `cargo test` completo + `--lib` **96 passed / 8 ignored** (test nuevo `plan_includes_bundled_seclists_wordlists`); clippy lib 0 warnings; lint OK (87/86/127, sin cambios JS en esta release); NSIS **72.633.329 B** (+3,6 MB) + install `/S`, `ProductVersion=1.0.113`, las 5 wordlists presentes en `_up_\tools\wordlists\` con tamaño exacto.
+
+**Release 1.0.113:** versión en los 6 sitios + README; ficheros nuevos en `tools/wordlists/`.
+
+**Pendientes honestos:** listas grandes tipo crackstation (~16 GB) o rockyou2021/2024 completos no se embarcan (tamaño del instalador); el usuario puede soltar cualquier `.txt` en `tools/wordlists/` (o con prefijo `candidates`/`passgan`…) y aparecerá como etapa sin tocar código; la cobertura española real sigue siendo la etapa `dict_ssid` (generada del objetivo) + la top-150.

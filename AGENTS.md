@@ -1,5 +1,17 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.113 — más diccionarios bundled SecLists; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **96 passed / 8 ignored**,
+> `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.113_x64-setup.exe` (72.633.329 B) + reinstall `/S`
+> (ProductVersion 1.0.113 verificada; 5 wordlists SecLists en
+> `_up_\tools\wordlists\` con tamaño exacto).
+> Nuevas etapas automáticas: Pwdb top-1M, probable-v2 top-12000, WPA top-4800,
+> darkweb2017 top-10000 y española top-150 (wishlist corregida a nombres
+> reales); ninguna contiene la clave de WIFI2 (probado, Exhausted 0/1).
+> Detalle cont. 97.
+>
 > **NOTA 2026-12-11 (versión 1.0.112 — handshake sí, clave no: plan reordenado; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **95 passed / 8 ignored**,

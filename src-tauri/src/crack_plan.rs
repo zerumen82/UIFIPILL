@@ -214,10 +214,19 @@ fn find_wordlist(name_fragment: &str) -> Option<String> {
 /// Busca wordlists adicionales y exportaciones de candidatas (p.ej. PassGAN/PassGPT)
 /// colocadas por el usuario en tools/ o tools/wordlists/.
 fn find_extra_wordlists(exclude: Option<&str>) -> Vec<(String, String)> {
+    // 1.0.113: nombres REALES actuales de SecLists (bundled en
+    // tools/wordlists/) + alias legacy por si el usuario suelta ficheros
+    // con los nombres antiguos. Orden: baratas/targeted primero.
     let names = [
+        "probable-v2-wpa-top4800.txt",
+        "probable-v2_top-12000.txt",
+        "Spanish_Pwdb_common-password-list-top-150.txt",
+        "darkweb2017_top-10000.txt",
+        "Pwdb_top-1000000.txt",
+        "xato-net-10-million-passwords-1000000.txt",
+        "10-million-password-list-top-1000000.txt",
         "probable-v2-top1575.txt",
         "probable-v2-top12000.txt",
-        "10-million-password-list-top-1000000.txt",
         "darkweb2017-top10000.txt",
         "passwords.txt",
         "common.txt",
@@ -1807,6 +1816,34 @@ mod tests {
         let mask_ssid = p.stages.iter().position(|s| s.id.starts_with("mask_ssid"));
         assert!(mask_ssid.map(|m| m < best64).unwrap_or(false), "máscara del SSID antes que best64: {:?}", mask_ssid);
         assert!(pos("rockyou_best66").expect("best66") > pos("rockyou").expect("rockyou"), "best66 al final");
+        std::env::remove_var("UIFIPILL_LEDGER_PATH");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plan_includes_bundled_seclists_wordlists() {
+        // 1.0.113: las wordlists bundled en tools/wordlists/ (SecLists)
+        // aparecen como etapas wordlist_path detectadas. Si faltan los
+        // ficheros en el repo este test debe fallar ruidosamente.
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("uifipill_wl_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::env::set_var("UIFIPILL_LEDGER_PATH", dir.join("ledger.json"));
+        let hash = dir.join("h.22000");
+        std::fs::write(&hash, "WPA*02*mic*112233445566*aabbccddeeff*4d69*nonce*eframe*00\n").unwrap();
+        let p = build_plan(&hash.to_string_lossy(), "WIFI2", "58:B6:33:31:98:78", None);
+        for id in [
+            "wl_probable_v2_wpa_top4800_txt",
+            "wl_probable_v2_top_12000_txt",
+            "wl_pwdb_top_1000000_txt",
+            "wl_darkweb2017_top_10000_txt",
+            "wl_spanish_pwdb_common_password_list_top_150_txt",
+        ] {
+            let st = p.stages.iter().find(|s| s.id == id);
+            assert!(st.map(|s| s.enabled).unwrap_or(false),
+                "etapa bundled {} debe existir y estar habilitada (ids: {:?})", id,
+                p.stages.iter().map(|s| s.id.clone()).collect::<Vec<_>>());
+        }
         std::env::remove_var("UIFIPILL_LEDGER_PATH");
         let _ = std::fs::remove_dir_all(&dir);
     }
