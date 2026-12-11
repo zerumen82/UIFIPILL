@@ -6705,3 +6705,17 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 **Release 1.0.111:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.111_x64-setup.exe`, **69.027.395 B**. Instalado `/S`, `ProductVersion=1.0.111` verificada.
 
 **Pendientes honestos:** el crack de WIFI2 quedó sin clave en las etapas recorridas (material archivado; relanzable con el plan manual o `crackLedgerClear()` si se quiere reintentar rockyou); Livebox sigue sin vía de deauth efectiva (RF/cliente, D-21 para el M2 en A-MPDU); los intentos fallidos con variantes duran 80-150 s (coste aceptado de la robustez 1.0.108).
+
+## 2026-12-11 (cont. 96) - «Handshake sí, clave no» (WIFI2): rockyou agotado de verdad + plan reordenado; release 1.0.112
+
+**Diagnóstico con evidencia (a petición del usuario):** hash archivado `58-b6-33-31-98-78.22000` estructuralmente válido (WPA*02, MIC/ANonce ≠ 0, ESSID `WIFI2`, STA = cliente del intento ganador). hashcat directo sobre ese fichero: **rockyou completo → Exhausted, 0/1, 473,5 kH/s** — la clave NO está en rockyou y el SKIP del ledger (2026-12-10) era correcto. El plan no la encontró porque, tras saltar rockyou, entraba en `rockyou+best64` (14.344.391×64 ≈ 918 M ≈ 32 min a esa tasa) y el auto-crack de 5 min se cortaba dentro (~15% de la etapa) sin llegar a best66/dict_ssid/híbridos/máscaras.
+
+**Cambios 1.0.112 (plan aprobado: reordenar + cap por etapa):**
+- Nuevo orden en `build_plan`: keygen → dict_ssid + máscaras del patrón del SSID (`mask_ssid_*`, ≤10^6) → rockyou → extras → máscaras genéricas → híbridos (rockyou+1d, dict+4d) → externos → **best64/best66 al final** → pcfg. Tests nuevos de orden y de presupuesto.
+- Modo acotado (`bounded`, solo lo pide el auto-crack): cap por etapa `stage_budget_secs` (keyspace/473000, suelo 20 s, techo 90 s; sin keyspace 60 s). `run_hashcat` devuelve -3 al vencer (mata el hijo, sin tocar el ledger) y el bucle registra `[plan] TIMEOUT … no agotada, se sigue`. El plan manual/etapa 5 no se acota (None). Sin cambios de firma para otros callers (bruteforce pasa None).
+
+**Verificación:** lint OK (87/86/127); vite OK; `cargo test` completo OK; `cargo test --lib` **95 passed / 8 ignored** (+2 nuevos: orden y presupuesto); `cargo build --release` 0 warnings; clippy lib 0 warnings; repros cont.96 (bounded:true en auto-crack; contra 1.0.111 falla), cont.95 (4/4), cont.94 (1/1), cont.93 (3/3), cont.92 (4/4), cont.91 (6/6), cont.90 (4/4), cont.89 (5/5), cont.88 (9/9).
+
+**Release 1.0.112:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.112_x64-setup.exe`, **69.044.390 B**. Instalado `/S`, `ProductVersion=1.0.112` verificada.
+
+**Pendientes honestos:** la clave de WIFI2 puede no estar en NINGUNA etapa (si es aleatoria/fuerte, ni el plan reordenado la encontrará — el material archivado permite relanzar el plan completo manual cuando se quiera); el cap por etapa en modo acotado está verificado por tests/compilación, no ejercitado en un auto-crack real todavía (la próxima captura lo mostrará con líneas `[plan] TIMEOUT` si aplica); TP-Link (`48:22…`, rockyou agotado 2026-12-08) tiene el mismo diagnóstico probable.

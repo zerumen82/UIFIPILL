@@ -365,6 +365,18 @@ fn current_year() -> i32 {
         .unwrap_or(2026)
 }
 
+/// 1.0.112: presupuesto por etapa en modo acotado (auto-crack), a la tasa
+/// MEDIDA de esta GPU en -m 22000 (473 kH/s): ~lo que tardaría el espacio
+/// completo, con suelo 20 s y techo 90 s. Sin esto, best64 (918 M ≈
+/// 32 min) consumía los 5 min del auto-crack y las etapas posteriores
+/// (híbridos/máscaras) nunca se alcanzaban (WIFI2, 2026-12-11).
+fn stage_budget_secs(keyspace: Option<u64>) -> u64 {
+    match keyspace {
+        Some(ks) => (ks / 473_000).clamp(20, 90),
+        None => 60,
+    }
+}
+
 pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: Option<&str>) -> CrackPlan {
     let cracked_already = read_cracked_matching(hash_file).is_some();
     let hc_ok = hashcat_prog().is_ok();
@@ -661,19 +673,27 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         });
     }
 
-    // M-10: orden por probabilidad/coste. Antes las máscaras iban primero y
-    // el plan se pasaba horas en ?d×10 antes de tocar rockyou/reglas (medido
-    // en el log de sagemcomDEF0, 2026-11-24). Orden estable: keygen →
-    // wordlists → PCFG → máscaras → externos.
-    stages.sort_by_key(|s| match s.kind.as_str() {
-        "keygen" => 0,
-        "wordlist" | "wordlist_rule" | "wordlist_path" | "dict_ssid" => 1,
-        // Híbridos después de los diccionarios puros (si la clave está en la
-        // wordlist, no hace falta mutarla) y antes de las máscaras.
-        "hybrid_wordlist" | "dict_ssid_hybrid" => 2,
-        "mask" => 3,
-        "pcfg" => 4,
-        _ => 5,
+    // M-10 + 1.0.112: orden por probabilidad/coste REAL. Antes rockyou y
+    // best64/best66 compartían prioridad 1 y best64 (918 M ≈ 32 min) se
+    // comía el presupuesto del auto-crack (5 min) sin llegar a las etapas
+    // con patrón (medido 2026-12-11 en WIFI2: handshake válido, clave no
+    // encontrada pese a estar tras best64 en el orden). Ahora: keygen →
+    // dict_ssid + máscaras del patrón del SSID (baratas/dirigidas) →
+    // rockyou → máscaras genéricas → híbridos → externos → reglas
+    // best64/best66 AL FINAL. Orden estable dentro de cada prioridad.
+    stages.sort_by_key(|s| {
+        if s.id.starts_with("mask_ssid") { return 1; }
+        match s.kind.as_str() {
+            "keygen" => 0,
+            "dict_ssid" => 1,
+            "wordlist" | "wordlist_path" => 2,
+            "mask" => 3,
+            "hybrid_wordlist" | "dict_ssid_hybrid" => 4,
+            "external_wordlist" | "external_feed" | "external_slow" => 5,
+            "wordlist_rule" => 6,
+            "pcfg" => 7,
+            _ => 8,
+        }
     });
 
     // E0-33: no repetir lo que ya se agotó para ESTE AP con el MISMO material.
@@ -706,6 +726,7 @@ async fn run_hashcat(
     args: Vec<String>,
     attack_id: &str,
     cancel: &std::sync::Arc<AtomicBool>,
+    deadline: Option<std::time::Instant>,
 ) -> (i32, String, String) {
     let prog = match hashcat_prog() { Ok(p) => p, Err(e) => return (-1, String::new(), e) };
     let shell = app.shell();
@@ -725,7 +746,34 @@ async fn run_hashcat(
     let mut stderr = String::new();
     let mut exit_code = -1i32;
     use tauri_plugin_shell::process::CommandEvent;
-    while let Some(event) = rx.recv().await {
+    loop {
+        // 1.0.112: deadline por etapa en modo acotado. Al vencer se mata el
+        // hijo y se devuelve -3 (la etapa NO se marca agotada; el bucle del
+        // plan sigue con la siguiente). El cancel global sigue siendo -2.
+        let ev = match deadline {
+            Some(d) => {
+                let now = std::time::Instant::now();
+                if now >= d {
+                    let st = app.state::<crate::AppState>();
+                    if let Some(ch) = st.running_attacks.lock().unwrap().remove(attack_id) {
+                        let _ = ch.kill();
+                    }
+                    return (-3, stdout, "stage-timeout".into());
+                }
+                match tokio::time::timeout(d - now, rx.recv()).await {
+                    Ok(ev) => ev,
+                    Err(_) => {
+                        let st = app.state::<crate::AppState>();
+                        if let Some(ch) = st.running_attacks.lock().unwrap().remove(attack_id) {
+                            let _ = ch.kill();
+                        }
+                        return (-3, stdout, "stage-timeout".into());
+                    }
+                }
+            }
+            None => rx.recv().await,
+        };
+        let Some(event) = ev else { break };
         if cancel.load(Ordering::Relaxed) {
             let st = app.state::<crate::AppState>();
             if let Some(ch) = st.running_attacks.lock().unwrap().remove(attack_id) {
@@ -806,10 +854,11 @@ struct StageCtx<'a> {
     bssid: &'a str,
     external_generator: Option<&'a str>,
     cancel: &'a std::sync::Arc<AtomicBool>,
+    deadline: Option<std::time::Instant>,
 }
 
 async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
-    let StageCtx { app, attack_id, stage, hash_file, ssid, bssid, external_generator, cancel } = ctx;
+    let StageCtx { app, attack_id, stage, hash_file, ssid, bssid, external_generator, cancel, deadline } = ctx;
     if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
     // hashcat se lanza con current_dir(tools/): una ruta relativa como
     // "./captura.22000" no existe allí → "No hashes loaded". Resolverla
@@ -844,7 +893,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             std::fs::write(&tmp, candidates.join("\n")).map_err(|e| e.to_string())?;
             emit_progress(app, attack_id, &format!("[plan] {}: verificando {} candidato(s)…\n", stage.label, candidates.len()));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), hash_file.to_string(), tmp.to_string_lossy().into_owned()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             let _ = std::fs::remove_file(&tmp);
@@ -857,7 +907,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !valid_mask(&mask) { return Err("Máscara inválida".into()); }
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "3".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), mask];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada por máscara.".into())); }
@@ -868,7 +919,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let wl = find_wordlist("rockyou.txt").ok_or("rockyou.txt no encontrado")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada en diccionario.".into())); }
@@ -885,7 +937,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
                 .ok_or("Wordlist no encontrada")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada en diccionario.".into())); }
@@ -900,7 +953,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let rule = find_rule(rule_name).ok_or(format!("{} no encontrada", rule_name))?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-r".into(), rule, "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con regla.".into())); }
@@ -910,7 +964,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
         "pcfg" => {
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "4".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if se.contains("Unknown option") || (se.contains("-a") && se.contains("4")) || se.contains("Invalid attack mode") {
@@ -939,7 +994,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
                 args.push(hash_file.to_string());
                 args.push(r.path.clone());
             }
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con el diccionario del objetivo.".into())); }
@@ -951,7 +1007,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let mask = hybrid_mask(stage).ok_or("Máscara híbrida desconocida")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "6".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl, mask.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con híbrido wordlist+dígitos.".into())); }
@@ -963,7 +1020,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Wordlist externa no encontrada".into()); }
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), ext.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con wordlist externa.".into())); }
@@ -975,7 +1033,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Feed externo no encontrado".into()); }
             emit_progress(app, attack_id, &format!("[plan] Feed externo {}…\n", ext));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "8".into(), ext.to_string(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if se.contains("Unknown option") || se.contains("Invalid attack mode") || se.contains("No such file or directory") && se.contains("feed") {
@@ -990,7 +1049,8 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Generador externo no encontrado".into()); }
             emit_progress(app, attack_id, &format!("[plan] Generador externo {}…\n", ext));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "--slow-candidates".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), ext.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel).await;
+            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
             if se.contains("Unknown option") || se.contains("--slow-candidates") {
@@ -1020,7 +1080,9 @@ pub async fn crack_plan_run_bg(
     ssid: String,
     bssid: String,
     external_generator: Option<String>,
+    bounded: Option<bool>,
 ) -> Result<serde_json::Value, String> {
+    let bounded = bounded.unwrap_or(false);
     if !Path::new(&hash_file).exists() {
         return Err(format!("No existe el hash: {}", hash_file));
     }
@@ -1084,10 +1146,14 @@ pub async fn crack_plan_run_bg(
                     lines.push(msg);
                     continue;
                 }
+                // 1.0.112: cap por etapa solo en modo acotado (auto-crack).
+                let stage_deadline = if bounded {
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(stage_budget_secs(st.keyspace)))
+                } else { None };
                 match run_stage(StageCtx {
                     app: &app2, attack_id: &attack_id, stage: st, hash_file: &hash_file,
                     ssid: &ssid, bssid: &bssid, external_generator: external_generator.as_deref(),
-                    cancel: &cancel,
+                    cancel: &cancel, deadline: stage_deadline,
                 }).await {
                     Ok((true, msg)) => {
                         let line = format!("[plan] OK {} — {}", st.label, msg);
@@ -1105,6 +1171,13 @@ pub async fn crack_plan_run_bg(
                         // E0-33: agotada de verdad (no cancelada) => no se repite
                         // para este AP mientras el material no cambie.
                         crack_ledger::record_exhausted(&bssid, &st.id, st.keyspace, stage_material(st, &ssid, &bssid, external_generator.as_deref()));
+                    }
+                    Err(e) if e == "stage-timeout" => {
+                        // 1.0.112: etapa acotada en modo auto: NO se agotó (no
+                        // va al ledger) y el plan sigue con la siguiente.
+                        let line = format!("[plan] TIMEOUT {} — acotado en modo automático; no agotada, se sigue.", st.label);
+                        emit_progress(&app2, &attack_id, &format!("{}\n", line));
+                        lines.push(line);
                     }
                     Err(e) if e.contains("FALSO NEGATIVO EVITADO") => {
                         // No lanzar más etapas: todas caerían por el mismo lock
@@ -1401,7 +1474,7 @@ pub async fn crack_bruteforce_digits(
                     hash_file2.clone(), mask.clone(),
                 ]
             };
-            let (code, so, se) = run_hashcat(&app2, args, &attack_id2, &cancel).await;
+            let (code, so, se) = run_hashcat(&app2, args, &attack_id2, &cancel, None).await;
             if let Err(e) = check_hashcat_instance(&format!("{so}\n{se}")) { msg = e; break; }
             if read_cracked(&hash_file2).is_some() {
                 won = true;
@@ -1703,6 +1776,39 @@ mod tests {
                     "las máscaras demasiado grandes deben explicar por qué se saltan");
             }
         }
+    }
+
+    #[test]
+    fn stage_budget_scales_and_caps() {
+        // 1.0.112: rockyou cabe (~30 s a 473 kH/s); best64 se capa a 90 s.
+        assert_eq!(stage_budget_secs(None), 60);
+        assert_eq!(stage_budget_secs(Some(14_344_391)), 30);
+        assert_eq!(stage_budget_secs(Some(918_040_064)), 90);
+        assert_eq!(stage_budget_secs(Some(500)), 20);
+    }
+
+    #[test]
+    fn plan_orders_cheap_targeted_stages_before_best_rules() {
+        // 1.0.112: dict_ssid / máscara del SSID / rockyou / híbrido 1d ANTES
+        // que best64/best66 (918 M): el auto-crack de 5 min debe alcanzar
+        // las etapas con patrón (medido en WIFI2, 2026-12-11).
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("uifipill_order_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::env::set_var("UIFIPILL_LEDGER_PATH", dir.join("ledger.json"));
+        let hash = dir.join("h.22000");
+        std::fs::write(&hash, "WPA*02*mic*112233445566*aabbccddeeff*4d69*nonce*eframe*00\n").unwrap();
+        let p = build_plan(&hash.to_string_lossy(), "Livebox-1234", "34:8A:AE:11:22:33", None);
+        let pos = |id: &str| p.stages.iter().position(|s| s.id == id);
+        let best64 = pos("rockyou_best64").expect("best64 presente");
+        assert!(pos("dict_ssid").expect("dict_ssid") < best64, "dict_ssid antes que best64");
+        assert!(pos("rockyou").expect("rockyou") < best64, "rockyou antes que best64");
+        assert!(pos("hybrid_rockyou_1d").expect("hybrid1d") < best64, "híbrido 1d antes que best64");
+        let mask_ssid = p.stages.iter().position(|s| s.id.starts_with("mask_ssid"));
+        assert!(mask_ssid.map(|m| m < best64).unwrap_or(false), "máscara del SSID antes que best64: {:?}", mask_ssid);
+        assert!(pos("rockyou_best66").expect("best66") > pos("rockyou").expect("rockyou"), "best66 al final");
+        std::env::remove_var("UIFIPILL_LEDGER_PATH");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

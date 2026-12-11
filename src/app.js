@@ -1500,6 +1500,7 @@ async function autoCrackHandshake(hashFile, ssid, bssid) {
     const doneP = waitForAttack('crack_plan', 5 * 60 * 1000);
     const r = await window.__invoke('crack_plan_run_bg', {
       hashFile, ssid: ssid || '', bssid: bssid || '', externalGenerator: null,
+      bounded: true, // 1.0.112: cap por etapa (best64 ya no se come los 5 min)
     });
     // Techo de 5 min por handshake: una pasada masiva no puede quedarse
     // horas en un solo AP. Si se agota, se cancela el plan de verdad.

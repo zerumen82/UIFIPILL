@@ -1,5 +1,17 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.112 — handshake sí, clave no: plan reordenado; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **95 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.112_x64-setup.exe` (69.044.390 B) + reinstall `/S`
+> (ProductVersion 1.0.112 verificada).
+> Diagnóstico WIFI2 con evidencia: material válido, clave fuera de rockyou
+> (exhausted probado a mano, 473 kH/s) y best64 (918 M ≈ 32 min) comiéndose el
+> auto-crack de 5 min. Ahora: etapas baratas/targeted primero (dict_ssid,
+> máscara del SSID, rockyou), best64/best66 al final, y cap por etapa (20-90 s)
+> en modo acotado sin marcar agotada. Detalle cont. 96.
+>
 > **NOTA 2026-12-11 (versión 1.0.111 — micro-fix PMF/latido tras log 15:19-16:14; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test --lib` **93 passed / 8 ignored**, `cargo clippy --release --lib` **0 warnings**;
