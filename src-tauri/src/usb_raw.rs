@@ -848,11 +848,20 @@ pub async fn aic_deauth(
     let auth = parse_aic_kick(&combined, "auth=").unwrap_or(0) as u32;
     let max_gap_ms = parse_aic_kick(&combined, "max_gap_ms=").unwrap_or(0);
     let frames_sent = parse_aic_kick(&combined, "sent=").unwrap_or(0) as u32;
-    let restored_vendor = log_text.contains("Vendor restored:");
+    let mut restored_vendor = log_text.contains("Vendor restored:");
     let result_code = match result_code { Some(c) => c, None => return fail(format!("❌ El script elevado no produjo resultado (¿UAC cancelado?). Log: {log}\n{combined}")) };
+    // 1.0.110: result=2 → un reintento de restore (fleco de la revisión
+    // 1.0.109: este comando no lo tenía y la antena quedaba en WinUSB).
+    let mut recovered = false;
+    if !restored_vendor && result_code == 2 && retry_vendor_restore_once().await {
+        restored_vendor = true;
+        recovered = true;
+    }
 
     let effect = assoc > 0 || auth > 0;
-    let message = if result_code == 2 {
+    let message = if result_code == 2 && recovered {
+        format!("⚠️ acción ejecutada; el vendor no se restauró a la primera (result=2) pero sí en el reintento automático. Log {log}")
+    } else if result_code == 2 {
         format!("⚠️ acción ejecutada pero vendor NO restaurado (CRITICAL). Verifica con usb_raw_restore. Log {log}")
     } else if result_code != 0 {
         format!("❌ deauth no completado (result={result_code}). Log {log}")
@@ -863,7 +872,7 @@ pub async fn aic_deauth(
     };
 
     AicDeauthResult {
-        success: result_code == 0 && effect,
+        success: (result_code == 0 || recovered) && effect,
         message,
         output: combined,
         assoc, auth, max_gap_ms, frames_sent, restored_vendor,
@@ -1439,9 +1448,15 @@ pub async fn aic_mon_capture(
     if pcap_len <= 24 {
         let res = read_result_text(&result_file).unwrap_or_default();
         let code = read_result_text(&format!("{result_file}.code")).unwrap_or_default();
-        return fail(format!(
+        // 1.0.110: `restored_vendor` honesto también aquí (antes el fail
+        // hardcodeaba false aunque el reintento hubiera restaurado).
+        let mut m = format!(
             "❌ pcap vacío ({pcap_len} B) (result='{}' code='{}'). Log: {log}\n{log_text}",
-            res.trim(), code.trim()));
+            res.trim(), code.trim());
+        if recovered { m = format!("{m} (vendor restaurado en el reintento automático)"); }
+        return AicMonResult {
+            success: false, message: m, pcap, hash22000, hash_count: 0, restored_vendor,
+        };
     }
     let conv = crate::pcap_convert::convert_pcap_to_22000_with_ssid(
         pcap_m.clone(), hash_m.clone(), if ssid.is_empty() { None } else { Some(ssid.as_str()) }).await;

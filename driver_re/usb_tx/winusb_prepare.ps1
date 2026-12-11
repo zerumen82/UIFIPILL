@@ -19,6 +19,15 @@ $dir  = $PSScriptRoot
 $inst = 'USB\VID_148F&PID_3070\1.0'
 $hwid = 'USB\VID_148F&PID_3070'
 
+# 1.0.110: otra unidad RT3070 (otro puerto) tiene otro sufijo de instancia:
+# resolver por VID&PID si el exacto \1.0 no está presente.
+if (-not (Get-PnpDevice -InstanceId $inst -PresentOnly -ErrorAction SilentlyContinue)) {
+    $alt3070 = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
+        Where-Object { $_.InstanceId -like 'USB\VID_148F&PID_3070\*' } |
+        Select-Object -First 1
+    if ($alt3070) { L "inst por defecto no presente; usando detectado: $($alt3070.InstanceId)"; $inst = $alt3070.InstanceId }
+}
+
 # Localiza el INF: recursos planos junto al exe, layout del repo o workspace dev.
 $infCands = @(
     (Join-Path $dir 'rt3070_winusb.inf'),

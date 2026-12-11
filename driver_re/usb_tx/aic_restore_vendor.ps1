@@ -26,6 +26,14 @@ Set-Content $LogPath "=== AIC restore vendor $InstanceId -> $VendorService/$Vend
 
 # 1.0.109: fast-fail si el AIC no está (la UI lo invoca como sonda cuando
 # no ve adaptadores; sin esto esperaría los 45 s del bucle en vano).
+# 1.0.110: otra unidad AIC8800 tiene OTRO InstanceId (sufijo distinto):
+# resolver por VID&PID antes de declarar ausencia.
+if (-not (Get-PnpDevice -InstanceId $InstanceId -ErrorAction SilentlyContinue)) {
+    $alt = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
+        Where-Object { $_.InstanceId -like 'USB\VID_A69C&PID_8D83\*' } |
+        Select-Object -First 1
+    if ($alt) { Log "InstanceId por defecto no presente; usando detectado: $($alt.InstanceId)"; $InstanceId = $alt.InstanceId }
+}
 if (-not (Get-PnpDevice -InstanceId $InstanceId -ErrorAction SilentlyContinue)) {
     Log "ERROR: dispositivo AIC no presente ($InstanceId)"
     Write-Output "ERROR: dispositivo AIC no presente"

@@ -57,6 +57,15 @@ if (-not $VendorInfPath) { $VendorInfPath = Join-Path $env:windir "INF\$VendorIn
 Set-Content $LogPath "=== AIC8800D80 aic_deauth E0-32 $Bssid/$Freq client=$Client ===" -Encoding utf8
 Write-Ascii $ResultPath 'result=pending'
 
+# 1.0.110: otra unidad AIC8800 (otro puerto/serie) tiene OTRO InstanceId
+# (sufijo distinto de \20220103): resolver por VID&PID si el exacto no está.
+if (-not (Get-PnpDevice -InstanceId $InstanceId -PresentOnly -ErrorAction SilentlyContinue)) {
+    $alt = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
+        Where-Object { $_.InstanceId -like 'USB\VID_A69C&PID_8D83\*' } |
+        Select-Object -First 1
+    if ($alt) { Log "InstanceId por defecto no presente; usando detectado: $($alt.InstanceId)"; $InstanceId = $alt.InstanceId }
+}
+
 $usbCat = [System.IO.Path]::ChangeExtension($UsbInf, '.cat')
 
 Add-Type -TypeDefinition @'

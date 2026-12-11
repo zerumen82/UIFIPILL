@@ -1,5 +1,16 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.110 — revisión escéptica de 1.0.109 + otra antena; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **93 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.110_x64-setup.exe` (69.071.132 B) + reinstall `/S`
+> (ProductVersion 1.0.110 verificada; `aic_fw.exe` y los 3 .ps1 idénticos SHA256).
+> Reintento tras result=2 también en `aic_deauth`, `restored_vendor` honesto en
+> el fail de `aic_mon_capture`, y resolución de InstanceId por VID&PID (otra
+> unidad AIC/RT3070 ya no da «no presente»). Probado en vivo: monmulti 3/3
+> canales y restore con InstanceId falso resuelto. Detalle cont. 94.
+>
 > **NOTA 2026-12-11 (versión 1.0.109 — medición de clientes muerta + antena atrapada; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **93 passed / 8 ignored**,

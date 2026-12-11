@@ -6674,3 +6674,18 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 **Release 1.0.109:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.109_x64-setup.exe`, **69.025.818 B**. Instalado `/S`, `ProductVersion=1.0.109`, `aic_fw.exe` SHA256 repo = instalado `D57A4B6E5EB80F377EFFE0BFCA68491D321E019FF0F012C4248BAD115F182FFE`. Antena restaurada a vendor antes del release (verificado por netsh/PnP).
 
 **Pendientes honestos:** sin re-test al aire de la lógica nueva (reintentos de canal/restore se verifican por tests+repros; la próxima medición de arranque debe mostrar canales >1 y, si hay result=2, el reintento automático en el log); `_ensureAdapterForAttack` solo está en `simpleAttack` (`maybeStartAutoHunt` conserva el camino viejo); la causa última del CFM perdido en el salto 2.4→5 GHz no está aislada (timeout demasiado justo es la hipótesis de trabajo).
+
+## 2026-12-11 (cont. 94) - Revisión escéptica de 1.0.109 + flecos y otra-antena; release 1.0.110
+
+**Método:** a petición del usuario («revisa a fondo porque no me fio»), re-auditoría sin fiarse de la verificación previa: diffs completos de `b8ec5d4` releídos, parseo PS real de los .ps1, hashes repo↔instalado, harness de INTEGRACIÓN cont.94 (simpleAttack extraído con mocks, código real de roles/helper) y prueba EN VIVO con hardware (scripts/binarios instalados): monmulti `2427,5180,2437` → **listened=3/3, 1284 tramas (817 en 5180 al primer intento, sin CFM perdido), Vendor restored, result=0**, antena verificada por netsh. La prueba en vivo sobrescribió `aic_mon.log`.
+
+**Hallazgos de la revisión (corregidos en 1.0.110, aprobados por el usuario):**
+- El comando `aic_deauth` no tenía el reintento tras result=2 (sí handshake/mon/scan_clients) → reintento único + mensaje honesto + `success` no penalizado si recupera.
+- `aic_mon_capture` con pcap vacío devolvía `restored_vendor:false` hardcodeado aunque el reintento hubiera restaurado → el fail construye el resultado con el valor real (+nota en el mensaje).
+- **Otra unidad de antena no funcionaba igual**: `aic_deauth.ps1` y `aic_restore_vendor.ps1` fijaban `InstanceId = USB\VID_A69C&PID_8D83\20220103` (el backend nunca lo pasa); una AIC8800 distinta (otro puerto/serie → otro sufijo) habría dado «no presente» aunque `aic_fw` (abre por VID:PID) sí la veía. Idem `winusb_prepare.ps1` (RT3070) con `\1.0`. Fix: si el InstanceId exacto no está presente, se resuelve el primero presente por `VID&PID\*` y se loguea. Probado en vivo: restore con InstanceId falso `\99999999` → resolvió la unidad real (`\20220103`) → `OK vendor restored`, exit 0.
+
+**Verificación:** lint OK (87/86/127, también post-bump); `cargo test` completo + `--lib` **93 passed**; `cargo build --release` 0 warnings; `cargo clippy --release --lib` 0 warnings; parser PS: 0 errores en los 3 scripts; repros JS cont.94 (integración, 1/1), cont.93 (3/3), cont.92 (4/4), cont.91 (6/6), cont.90 (4/4), cont.89 (5/5), cont.88 (9/9).
+
+**Release 1.0.110:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.110_x64-setup.exe`, **69.071.132 B**. Instalado `/S`, `ProductVersion=1.0.110`; hashes repo=instalado en `aic_fw.exe` y en los 3 .ps1.
+
+**Pendientes honestos:** con DOS unidades AIC a la vez, la resolución elige la primera presente por VID&PID (y `aic_fw` abre la primera por VID:PID): no se garantiza que sean la misma unidad ni se soporta selección explícita; la RT73 (monitor por GUID) no usa InstanceId y no cambia; los scripts históricos de laboratorio `e1_*`/`fix_*` conservan instancias fijas (no son rutas de la app); el retry de canal ante un CFM perdido sigue sin ejercitarse en vivo (la prueba de hoy entró al primer intento).
