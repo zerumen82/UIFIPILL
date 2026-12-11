@@ -6771,3 +6771,18 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.114:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.114_x64-setup.exe`, **72.732.406 B**. Instalado `/S`, `ProductVersion=1.0.114` verificada.
 
 **Pendientes honestos:** con AIC+RT73 el ataque vuelve a la ruta AIC (verificable re-atacando TP-Link); el burst Npcap sigue exigiendo RT3070 TX preparado (sin cambios); el prototipo WPS PIN (cont.98) sigue dormido en el worker — con RT73 monitor RX pasivo no se evaluó flujo dual TX-AIC/RX-RT73 (no desbloquea el ACK del assoc estricto).
+
+## 2026-12-12 (cont. 100) - Log 00:07: watchdog liberaba la UI a mitad de ataque y Detener no cortaba la espera; release 1.0.115
+
+**Log del usuario (sesión sin RT73, desenchufada por él):** medición AIC correcta (8/8, 5 redes con clientes, WPS 32/28). Ataque a Livebox CH100: intento 1 (102 s) y 2 (277 s) legítimos sin efecto; intento 3 en curso cuando a los 10 min el **watchdog liberó el lock de UI** — el ataque seguía vivo en backend (terminó 00:20:57 `result=0`, verificado en `aic_handshake.log`). El usuario seleccionó otra red y pulsó Atacar/Detener ×3: la espera «captura AIC en curso» ignoraba `_simpleStop` y seguía hasta 150 s. Además: la BSSID de Q003 (`ca:c9…`) contada como cliente de TP-Link en la medición.
+
+**Cambios 1.0.115 (aprobados: los tres):**
+- Watchdog: si `_aicBusy` (backend legítimamente ocupado; 3 variantes ≈ 12-15 min > 10 min fijos), **no libera**: loga y se rearma. Sin busy, comportamiento anterior intacto.
+- Las 4 esperas de antena (simpleAttack ×2, runAicHandshake, maybeStartAutoHunt) respetan `_simpleStop`/`_aicHuntStopRequested` y abortan con log «detenido por el usuario durante la espera» (antes: hasta 150 s sordas a Detener).
+- `clients_by_bssid_from_pcap`: una BSSID del conjunto escaneado nunca cuenta como cliente de otra red del conjunto (test nuevo).
+
+**Verificación:** lint OK (87/86/127); vite OK; repro cont.100 (2/2; contra 1.0.114 el watchdog libera con busy y la espera ignora Detener); suites cont.88–99 verdes; `cargo test` completo OK; `cargo test --lib` **98 passed / 8 ignored** (+exclusión BSSID); clippy lib 0 warnings; NSIS + install verificados.
+
+**Release 1.0.115:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.115_x64-setup.exe`, **72.743.383 B**. Instalado `/S`, `ProductVersion=1.0.115` verificada.
+
+**Pendientes honestos:** las variantes hacen intentos fallidos de 100-280 s (coste de robustez 1.0.108; el restore del backend a veces suma ~45-90 s — flaky conocido, con reintento 1.0.109 cubierto); el watchdog sigue siendo de 10 min para ataques sin captura AIC (p. ej. crack de etapa 5 tiene su propio timeout de 60 min); Livebox sigue sin vía de deauth efectiva (RF/cliente, cont.89/95).

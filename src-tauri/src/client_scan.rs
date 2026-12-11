@@ -306,6 +306,11 @@ pub fn clients_by_bssid_from_pcap(
         } else { return; };
         let Some(ap) = aps.iter().find(|a| a.as_slice() == bssid_bytes) else { return; };
         if let Some((_, sta)) = sta_of_frame(w, ap) {
+            // 1.0.115: una BSSID conocida del escaneo NO es cliente de
+            // otra red (medido 2026-12-12: la BSSID de Q003 contada como
+            // cliente de TP-Link; el guard de sta_is_client solo cubre
+            // APs del mismo router).
+            if aps.iter().any(|a| a.as_slice() == sta) { return; }
             *counts.entry(*ap).or_default().entry(mac_str(sta)).or_insert(0) += 1;
         }
     });
@@ -1025,6 +1030,36 @@ mod tests {
         }
         let st = clients_by_bssid_from_pcap(&pcap, &[ap], 3, None);
         assert_eq!(st.per_bssid.get("AC:3B:77:87:DE:B7"),
+            Some(&vec!["CC:B1:1A:0B:F8:B4".to_string()]));
+    }
+
+    #[test]
+    fn known_ap_bssid_is_not_counted_as_client_of_another_ap() {
+        // 1.0.115: la BSSID de Q003 (otra red del escaneo) aparecía como
+        // cliente de TP-Link (medido 2026-12-12 00:09): una BSSID del
+        // conjunto `aps` nunca cuenta como STA de otra red del conjunto.
+        let ap1 = [0x48, 0x22, 0x54, 0x88, 0x29, 0xd6];
+        let ap2 = [0xca, 0xc9, 0xa3, 0x31, 0x98, 0xea];
+        let sta = [0xcc, 0xb1, 0x1a, 0x0b, 0xf8, 0xb4];
+        let mut pcap = pcap_header(105);
+        let mut push = |p: &mut Vec<u8>, a1: &[u8; 6], a2: &[u8; 6], n: usize| {
+            for _ in 0..n {
+                let mut frame = vec![0u8; 32];
+                frame[0] = 0x94;
+                frame[4..10].copy_from_slice(a1);
+                frame[10..16].copy_from_slice(a2);
+                p.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+                p.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                p.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                p.extend_from_slice(&frame);
+            }
+        };
+        // ap2 actuando de "cliente" de ap1 (BlockAck AP->ap2): NO cuenta.
+        push(&mut pcap, &ap2, &ap1, 4);
+        // cliente real de ap1: SÍ cuenta.
+        push(&mut pcap, &sta, &ap1, 4);
+        let st = clients_by_bssid_from_pcap(&pcap, &[ap1, ap2], 3, None);
+        assert_eq!(st.per_bssid.get("48:22:54:88:29:D6"),
             Some(&vec!["CC:B1:1A:0B:F8:B4".to_string()]));
     }
 

@@ -1250,7 +1250,8 @@ window.runAicHandshake = async function (opts) {
     }
     log('[aic] otra captura AIC en curso; se espera a que termine (máx 120 s)…', 'warn');
     const waitUntil = Date.now() + 120000;
-    while (window._aicBusy && Date.now() < waitUntil) await new Promise((r) => setTimeout(r, 500));
+    while (window._aicBusy && !window._simpleStop && Date.now() < waitUntil) await new Promise((r) => setTimeout(r, 500));
+    if (window._simpleStop) return fail('detenido por el usuario durante la espera');
     if (window._aicBusy) return fail('captura AIC en curso (timeout esperando a que se libere)');
   }
   window._aicBusy = true;
@@ -2770,6 +2771,15 @@ const ATTACK_WATCHDOG_MS = 10 * 60 * 1000;
 function armAttackWatchdog() {
   if (_attackWatchdog) clearTimeout(_attackWatchdog);
   _attackWatchdog = setTimeout(() => {
+    // 1.0.115: con una captura AIC en curso el backend está ocupado de
+    // forma legítima (las 3 variantes de simpleAttack superan los 10 min
+    // de sobra: medido 2026-12-12, el watchdog liberó la UI a mitad del
+    // intento 3 y se montó un segundo ataque encima). Rearmar y esperar.
+    if (window._aicBusy) {
+      log('Watchdog: la captura AIC sigue en curso; no se libera el lock (backend ocupado).', 'info');
+      armAttackWatchdog();
+      return;
+    }
     log('Watchdog: ataque sin respuesta 10 min — liberando lock de UI.', 'warn');
     currentAttackId = null;
     // 1.0.107 último recurso: sin esto, si la orquestación quedó esperando
@@ -4384,7 +4394,7 @@ window.maybeStartAutoHunt = async function (bssid, ssid, channel) {
     window._aicHuntTarget = { bssid, ssid, channel };
     // pequeña espera interrumpible para que el bucle anterior salga y libere el device
     const waitUntil = Date.now() + 8000;
-    while (window._aicBusy && Date.now() < waitUntil) { await new Promise((r) => setTimeout(r, 200)); }
+    while (window._aicBusy && !window._aicHuntStopRequested && !window._simpleStop && Date.now() < waitUntil) { await new Promise((r) => setTimeout(r, 200)); }
   }
   try {
     const rep = await window.__invoke('detect_adapters');
@@ -4524,12 +4534,17 @@ window.simpleAttack = async function () {
     try { window.stopClientsScan(); } catch (e) { /* ya hay log en stopClientsScan */ }
     const waitStart = Date.now();
     let lastBeat = 0;
-    while (window._aicBusy && Date.now() - waitStart < 120000) {
+    while (window._aicBusy && !window._simpleStop && Date.now() - waitStart < 120000) {
       if (Date.now() - lastBeat >= 10000) {
         lastBeat = Date.now();
         log('[auto] esperando a que termine la medición cancelada… ' + Math.round((Date.now() - waitStart) / 1000) + ' s', 'info');
       }
       await new Promise((r) => setTimeout(r, 500));
+    }
+    if (window._simpleStop) {
+      log('Ataque detenido por el usuario durante la espera.', 'warn');
+      clearOrch();
+      return;
     }
     if (window._aicBusy) {
       log('La medición automática no se liberó en 120 s; pulsa Detener y reintenta el ataque.', 'error');
@@ -4546,12 +4561,17 @@ window.simpleAttack = async function () {
     try { pauseHunterForAttack(); } catch (e) { /* el guard de abajo sigue mandando */ }
     const waitStart = Date.now();
     let lastBeat = 0;
-    while (window._aicBusy && Date.now() - waitStart < 150000) {
+    while (window._aicBusy && !window._simpleStop && Date.now() - waitStart < 150000) {
       if (Date.now() - lastBeat >= 10000) {
         lastBeat = Date.now();
         log('[auto] esperando a que termine la captura AIC… ' + Math.round((Date.now() - waitStart) / 1000) + ' s', 'info');
       }
       await new Promise((r) => setTimeout(r, 500));
+    }
+    if (window._simpleStop) {
+      log('Ataque detenido por el usuario durante la espera.', 'warn');
+      clearOrch();
+      return;
     }
     if (window._aicBusy) {
       log('La captura AIC en curso no terminó en 150 s; pulsa Detener y reintenta el ataque.', 'error');

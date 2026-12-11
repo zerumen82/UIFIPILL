@@ -1,5 +1,17 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-12 (versión 1.0.115 — watchdog/Detener no liberaban ni cortaban; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **98 passed / 8 ignored**,
+> `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.115_x64-setup.exe` (72.743.383 B) + reinstall `/S`
+> (ProductVersion 1.0.115 verificada).
+> El watchdog ya no libera la UI con una captura AIC en curso (3 variantes
+> superan sus 10 min; medido 00:19:43 con el backend legítimo en vuelo), las
+> esperas de antena respetan Detener al instante, y una BSSID conocida ya no
+> cuenta como cliente de otra red (Q003 en la medición de TP-Link).
+> Detalle cont. 100.
+>
 > **NOTA 2026-12-11 (versión 1.0.114 — RT73 desplazaba la ruta AIC; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **97 passed / 8 ignored**,
