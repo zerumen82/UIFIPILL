@@ -392,4 +392,18 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   usuario** — sin toggle, sin `ia.js`, sin comandos `ollama_*`/`ia_memory_*`/
   `generate_dictionary_ai` (127 comandos). El ataque es solo el flujo
   determinista; el auditor guarda una anti-regresión para que no vuelva.
+- **E0-39 - Maximizar éxito de ataques (2026-12-11, cont. 92; plan aprobado
+  por el usuario tras la captura TP-Link de las 00:06)**: la captura AIC
+  funciona cuando el cliente responde en ventana; el éxito se pierde en
+  (a) un solo intento sin variación por Atacar, (b) deauth solo al cliente
+  #1 candidato, (c) flood tardío tras 3 ciclos, (d) `.22000` compartido en
+  TEMP pisado por la siguiente captura, (e) M-13 marcaba el AP «analizado»
+  antes de lanzar el plan (timeout/detenido = nunca reintenta en sesión),
+  (f) la etapa 5 relanzaba el plan completo tras un auto-crack sin éxito.
+  CA: reintentos variados en simpleAttack/cazador (count/observe/scan por
+  intento + canal refrescado de lastNets), multi-candidato (hasta 3) y
+  flood temprano tras el ciclo 1 en `aic_deauth_client`, archivado del
+  material por BSSID junto a la captura, M-13 solo tras plan completado,
+  `crack_attempted` anti-doble-plan y detalle SKIP (con fecha del ledger)
+  en el log del auto-crack. Verificación HW pendiente (lógica por tests).
 

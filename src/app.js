@@ -1279,6 +1279,9 @@ window.runAicHandshake = async function (opts) {
       window._aicBusy = false;
       try {
         const pc = await window.autoCrackHandshake(r.hash22000, ssid, bssid);
+        // 1.0.108: el plan ya corrió en este ataque (anti-doble-plan en la
+        // etapa 5 de simpleAttack); `pc=null` = no corrió (M-13/guarda).
+        r.crack_attempted = !!pc;
         // 1.0.105: propagar el éxito del auto-crack. El backend devuelve
         // `cracked=""` (no crackea), así que sin esto simpleAttack creía que
         // faltaba crackear y relanzaba el plan (doble plan medido 23:17).
@@ -1474,6 +1477,10 @@ async function autoCrackHandshake(hashFile, ssid, bssid) {
     return null;
   }
   if (key) window._autoCrackTried.add(key);
+  // 1.0.108 (M-13): la marca actúa de guarda en vuelo; si el plan NO
+  // completa (timeout/detenido/error) se retira para poder reintentar en
+  // esta sesión (antes quedaba «analizado» para siempre tras un corte).
+  const unmarkTried = () => { if (key) window._autoCrackTried.delete(key); };
   // 1.0.105: si esto corre DENTRO de simpleAttack, la orquestación sigue viva
   // tras el crack (etapa 5 + finally): no soltar su lock ni reanudar cazador aquí.
   const orchestrating = !!window._simpleOrchestrating;
@@ -1495,7 +1502,8 @@ async function autoCrackHandshake(hashFile, ssid, bssid) {
     // horas en un solo AP. Si se agota, se cancela el plan de verdad.
     const done = await doneP;
     if (done && done.detenido) {
-      log('[auto-crack] plan detenido por el usuario.', 'warn');
+      unmarkTried();
+      log('[auto-crack] plan detenido por el usuario (no queda marcado como analizado: podrás reintentarlo).', 'warn');
       return { success: false, detenido: true };
     }
     if (done && done.timeout) {
@@ -1507,6 +1515,7 @@ async function autoCrackHandshake(hashFile, ssid, bssid) {
       const drainedP = waitForAttack('crack_plan', 60000);
       try { await window.__invoke('crack_plan_cancel'); } catch (e) {}
       const drained = await drainedP;
+      unmarkTried(); // 1.0.108: el timeout no prueba que el AP esté analizado
       log('[auto-crack] plan cortado tras 5 min (límite de la pasada automática).'
         + (drained && !drained.timeout ? ' Terminación confirmada; no se relanza en este ataque.' : ' Sin confirmación de terminación en 60 s.'), 'warn');
       return { success: false, timeout: true };
@@ -1522,10 +1531,16 @@ async function autoCrackHandshake(hashFile, ssid, bssid) {
       const probed = (out.match(/^\[plan\] -- /gm) || []).length;
       log('[auto-crack] plan terminado sin clave · ' + ((r && r.stages) || 0) + ' etapas: ' +
           probed + ' probadas, ' + skips + ' omitidas (ya agotadas para este AP u otro motivo).', 'warn');
-      if (skips) log('[auto-crack] window.crackLedgerClear() borra el registro de etapas agotadas si el material cambió.', 'info');
+      if (skips) {
+        // 1.0.108: detalle visible de QUÉ se saltó y cuándo (el backend ya
+        // incluye la fecha del ledger en cada línea SKIP).
+        out.split('\n').filter(l => /^\[plan\] SKIP /.test(l)).slice(0, 3)
+          .forEach(l => log('[auto-crack] ' + l.trim(), 'info'));
+        log('[auto-crack] window.crackLedgerClear() borra el registro de etapas agotadas si el material cambió.', 'info');
+      }
     }
     return p;
-  } catch (e) { log('[auto-crack] ' + e, 'error'); return null; }
+  } catch (e) { unmarkTried(); log('[auto-crack] ' + e, 'error'); return null; }
   finally {
     // 1.0.105: con orquestación viva manda su finally (etapa 5/lock/cazador);
     // soltar aquí el lock dejaba la UI desbloqueada y sin watchdog a media
@@ -4273,7 +4288,16 @@ window.startAicHunter = function (bssid, ssid, channel) {
               ' s (rebind WinUSB + scan + deauth + observación; detalle en C:\\Users\\Public\\aic_handshake.log)', 'info');
         }, 10000);
         let r = null;
-        try { r = await window.runAicHandshake({ bssid, ssid, channel, forceFresh: true }); }
+        // 1.0.108: parámetros VARIADOS por intento (antes siempre 8/8/12) y
+        // canal refrescado desde el último scan si el AP se movió de canal.
+        const hv = attempt % 3 === 2 ? { count: 16, observeSecs: 25 }
+          : attempt % 3 === 0 ? { count: 24, scanSecs: 15, observeSecs: 25 } : {};
+        let chNow = channel;
+        try {
+          const nn = (typeof lastNets !== 'undefined' ? lastNets : []).find(x => String(x.bssid || '').toUpperCase() === String(bssid).toUpperCase());
+          if (nn && nn.channel) chNow = nn.channel;
+        } catch (e) { /* sin lista: canal del arranque */ }
+        try { r = await window.runAicHandshake(Object.assign({ bssid, ssid, channel: chNow, forceFresh: true }, hv)); }
         catch (e) { log('[cazador-aic] ' + e, 'warn'); }
         finally { clearInterval(hb); }
         const secs = Math.round((Date.now() - t0) / 1000);
@@ -4519,6 +4543,7 @@ window.simpleAttack = async function () {
   // finally las leía → ReferenceError al terminar CADA ataque (arnés detectado).
   let cracked = false;
   let aicCrackTimedOut = false; // 1.0.107: auto-crack AIC cortado por timeout
+  let aicCrackAttempted = false; // 1.0.108: el auto-crack AIC ya ejecutó el plan en este ataque
   let hashFile = null;
   let natGuid = null;
   let natPcap = null;
@@ -4650,7 +4675,23 @@ const m = await window.__invoke('activate_monitor', { ifaceGuid: natGuid, channe
           log('[AIC] Única radio = AIC8800D80 (monitor sin RX medido). Se usa el handshake de 1 paso por WinUSB.', 'warn');
           if (bssid && ssid && ch) {
             setStage('Handshake AIC (deauth + EAPOL + .22000)…', 30);
-            const r = await window.runAicHandshake({ bssid, ssid, channel: ch });
+            // 1.0.108: reintentos VARIADOS dentro del mismo Atacar (antes un
+            // solo intento 8/8/12: si el cliente tardaba o el burst no
+            // bastaba había que pulsar Atacar de nuevo a mano). Para al
+            // lograr material, al detener o ante objetivo inválido.
+            const aicVariants = [
+              {},
+              { count: 16, observeSecs: 25 },
+              { count: 24, scanSecs: 15, observeSecs: 25 },
+            ];
+            let r = null;
+            for (let vi = 0; vi < aicVariants.length; vi++) {
+              if (window._simpleStop) break;
+              if (vi > 0) log('[AIC] reintento variado ' + (vi + 1) + '/' + aicVariants.length + ' (count=' + (aicVariants[vi].count || 8) + ', observe=' + (aicVariants[vi].observeSecs || 12) + 's, scan=' + (aicVariants[vi].scanSecs || 8) + 's)…', 'warn');
+              r = await window.runAicHandshake(Object.assign({ bssid, ssid, channel: ch, forceFresh: vi > 0 }, aicVariants[vi]));
+              if (r && r.success) break;
+              if (r && /Ataque bloqueado|sin BSSID válido/i.test(String(r.message || ''))) break;
+            }
             // Solo heredar el .22000 si hay material real (success + no vacio).
             // Antes se ponia la ruta aunque no se hubiera generado hash y el
             // crack luego fallaba con "No existe el hash"/"0 lineas WPA*".
@@ -4668,6 +4709,7 @@ const m = await window.__invoke('activate_monitor', { ifaceGuid: natGuid, channe
             // fichero quede vacio: NO debe contar como clave encontrada.
             if (r && r.success && r.cracked) cracked = true;
             if (r && r.crack_timed_out) aicCrackTimedOut = true;
+            if (r && r.crack_attempted) aicCrackAttempted = true; // 1.0.108
             if (!r || !r.success) log('[AIC] sin material en este intento; pulsa Atacar para reintentar (cliente o clientless).', 'warn');
           } else {
             log('[AIC] falta SSID o canal: el handshake de 1 paso necesita ambos (red oculta: escribe el SSID).', 'warn');
@@ -4764,7 +4806,10 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
     // 1.0.107: auto-crack AIC cortado por timeout (5 min, con drenaje): no
     // relanzar el mismo plan aquí (doble plan + waiters cruzados).
     if (hashFile && !cracked && aicCrackTimedOut) log('[crack] omitido: el auto-crack AIC ya probó 5 min y se cortó por timeout; el material queda en ' + hashFile + ' (relánzalo desde el panel de crack si quieres seguir).', 'warn');
-    if (hashFile && !cracked && !aicCrackTimedOut) {
+    // 1.0.108: si el auto-crack AIC ya ejecutó el plan completo en este
+    // ataque (sin timeout), relanzarlo aquí repetía minutos de GPU.
+    if (hashFile && !cracked && !aicCrackTimedOut && aicCrackAttempted) log('[crack] omitido: el auto-crack AIC ya ejecutó el plan completo en este ataque sin encontrar la clave; no se relanza (material en ' + hashFile + ').', 'warn');
+    if (hashFile && !cracked && !aicCrackTimedOut && !aicCrackAttempted) {
       try {
         const s = await window.__invoke('inspect_hash', { hashPath: hashFile });
         if (!s || (!(s.total > 0) && !((s.pmkid || 0) > 0) && !((s.challenge || 0) > 0))) {

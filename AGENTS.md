@@ -1,5 +1,17 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-11 (versión 1.0.108 — E0-39 máximo éxito de ataques; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **93 passed / 8 ignored**,
+> `cargo test --bin aic_fw` **27 passed**, `cargo build --release` **0 warnings**,
+> `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.108_x64-setup.exe` (69.022.253 B) + reinstall `/S`
+> (ProductVersion 1.0.108 verificada; `aic_fw.exe` nuevo idéntico SHA256).
+> Reintentos variados en Atacar/cazador, worker multi-candidato (hasta 3) con
+> flood temprano tras ciclo 1, archivado `.22000` por BSSID, M-13 solo tras
+> plan completado y anti-doble-plan por `crack_attempted`. Detalle cont. 92;
+> sin hardware nuevo (verificación al aire pendiente).
+>
 > **NOTA 2026-12-11 (versión 1.0.107 — auditoría escéptica 1.0.105/1.0.106; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **92 passed / 8 ignored**,

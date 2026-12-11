@@ -953,6 +953,11 @@ pub async fn aic_handshake(
         let out = std::fs::read_to_string(log).unwrap_or_default();
         let mut r = finish(&pcap_m, &hash_m, ssid.as_str(), out, alt_pcap, alt_hash, prev_valid).await;
         r.message = format!("♻️ Captura reutilizada (mismo objetivo, <90 s y con material válido; no se re-capturó). {}", r.message);
+        if r.hash_count > 0 {
+            if let Some(ap) = archive_material(&dir, &bssid, &r.pcap, &r.hash22000) {
+                r.message = format!("{} Archivo por BSSID: {}", r.message, ap);
+            }
+        }
         return r;
     }
 
@@ -1009,6 +1014,13 @@ pub async fn aic_handshake(
     } else if result_code != Some(0) {
         out.success = false;
         out.message = format!("⚠️ Captura con avisos (result={result_code:?}). {}", out.message);
+    }
+    // 1.0.108: archivar por BSSID (la ruta principal compartida la pisa la
+    // siguiente captura de OTRO AP; el material de este queda a salvo).
+    if out.hash_count > 0 {
+        if let Some(ap) = archive_material(&dir, &bssid, &out.pcap, &out.hash22000) {
+            out.message = format!("{} Archivo por BSSID: {}", out.message, ap);
+        }
     }
     out
 }
@@ -1165,6 +1177,29 @@ fn aic_capture_diagnostics(log_text: &str) -> String {
 // Convierte el/los pcap a .22000 y los fusiona. NO lanza hashcat (E0-33): el
 // crack lo hace el plan dirigido. Veredicto honesto: hash listo, EAPOL parcial
 // o pcap sin material.
+/// 1.0.108: archiva el material de una captura junto a su BSSID
+/// (`<dir>/archive/<bssid>.22000` + `.pcap`) para que la siguiente captura
+/// de OTRO AP no pise el hash de este (la ruta principal es compartida y
+/// efímera en TEMP). Devuelve la ruta archivada del `.22000`, si la hubo.
+fn archive_material(dir: &std::path::Path, bssid: &str, pcap: &str, hash22000: &str) -> Option<String> {
+    let stem: String = bssid.trim().to_lowercase().chars()
+        .map(|c| if c == ':' { '-' } else { c })
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    let stem = if stem.is_empty() { "unknown".to_string() } else { stem };
+    let text = std::fs::read_to_string(hash22000).ok()?;
+    if count_wpa_lines(&text) == 0 { return None; }
+    let adir = dir.join("archive");
+    std::fs::create_dir_all(&adir).ok()?;
+    let apath = adir.join(format!("{stem}.22000"));
+    std::fs::copy(hash22000, &apath).ok()?;
+    let plen = std::fs::metadata(pcap).map(|m| m.len()).unwrap_or(0);
+    if plen > 24 {
+        let _ = std::fs::copy(pcap, adir.join(format!("{stem}.pcap")));
+    }
+    Some(apath.to_string_lossy().into_owned())
+}
+
 async fn finish(
     pcap: &str,
     hash22000: &str,
@@ -1660,6 +1695,28 @@ pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_material_copies_by_bssid_and_skips_empty() {
+        // 1.0.108: el material queda por BSSID aunque la ruta principal se
+        // pise después con la captura de otro AP.
+        let dir = std::env::temp_dir().join(format!("uifipill_archive_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hash = dir.join("aic_handshake.pcap.22000");
+        let pcap = dir.join("aic_handshake.pcap");
+        std::fs::write(&hash, "WPA*02*mic*aa*bb*ssid*nonce*frame*00\n").unwrap();
+        std::fs::write(&pcap, vec![0u8; 100]).unwrap();
+        let ap = archive_material(&dir, "48:22:54:88:29:D6", pcap.to_str().unwrap(), hash.to_str().unwrap())
+            .expect("con material debe archivar");
+        assert!(ap.ends_with("archive\\48-22-54-88-29-d6.22000") || ap.ends_with("archive/48-22-54-88-29-d6.22000"), "ruta: {ap}");
+        assert!(std::path::Path::new(&ap).exists());
+        assert!(dir.join("archive").join("48-22-54-88-29-d6.pcap").exists());
+        // sin líneas WPA no se archiva nada
+        std::fs::write(&hash, "").unwrap();
+        assert!(archive_material(&dir, "48:22:54:88:29:D6", pcap.to_str().unwrap(), hash.to_str().unwrap()).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn count_wpa_lines_only_counts_crackeable_material() {
