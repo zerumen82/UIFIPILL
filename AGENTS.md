@@ -1,5 +1,15 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-12 (versión 1.0.116 — redes duplicadas con dos antenas; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers),
+> `cargo test` completo, `cargo test --lib` **99 passed / 8 ignored**,
+> `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.116_x64-setup.exe` (72.701.779 B) + reinstall `/S`
+> (ProductVersion 1.0.116 verificada).
+> `parse_netsh` deduplica por BSSID (netsh sin `interface=` enumera AIC+RT73
+> y repetía cada red; se queda la señal más fuerte). Sin cambios JS.
+> Detalle cont. 101.
+>
 > **NOTA 2026-12-12 (versión 1.0.115 — watchdog/Detener no liberaban ni cortaban; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **98 passed / 8 ignored**,

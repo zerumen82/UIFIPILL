@@ -75,7 +75,7 @@ static RE_SEC:    once_cell::sync::Lazy<regex::Regex> =
 // ═══════════════════════════════════════════════════════════════════════════════
 
 fn parse_netsh(raw: &str) -> Vec<WifiNetwork> {
-    let mut nets = vec![];
+    let mut nets: Vec<WifiNetwork> = Vec::new();
     let mut lines = raw.lines().peekable();
 
     while let Some(line) = lines.next() {
@@ -101,6 +101,26 @@ fn parse_netsh(raw: &str) -> Vec<WifiNetwork> {
             }
         }
         if ssid.is_empty() && bssid.is_some() { ssid = "Red oculta".into(); }
+        // 1.0.116: con 2+ interfaces netsh enumera cada una y la misma
+        // BSSID sale duplicada en la tabla. Fusionar por BSSID (o por
+        // SSID+canal si no hay BSSID) quedándose con la señal más fuerte.
+        let dup = nets.iter_mut().find(|n| match (&n.bssid, &bssid) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => n.ssid == ssid && n.channel == channel,
+            _ => false,
+        });
+        if let Some(prev) = dup {
+            let better = match (prev.signal, signal) {
+                (None, Some(_)) => true,
+                (Some(p), Some(s)) => s > p,
+                _ => false,
+            };
+            if better { prev.signal = signal; }
+            if prev.channel.is_none() { prev.channel = channel; }
+            if prev.security == "Abierta" && security != "Abierta" { prev.security = security.clone(); }
+            if prev.ssid == "Red oculta" && !ssid.is_empty() && ssid != "Red oculta" { prev.ssid = ssid; }
+            continue;
+        }
         nets.push(WifiNetwork { ssid, bssid, signal, channel, security });
     }
     nets
@@ -1768,6 +1788,46 @@ CC:D8:43:9F:BC:61   11  00  2.0  No   RalinkTe  sagemcomDEF0_Plus
 88:0F:A2:49:39:A4   11  00  2.0  Yes  Broadcom  MIWIFI_APUM
 88:0F:A2:49:39:A4   11  00  2.0  Yes  Broadcom  MIWIFI_APUM
 ";
+
+    #[test]
+    fn parse_netsh_dedupes_same_bssid_across_interfaces() {
+        // 1.0.116: con AIC+RT73 netsh enumera ambas interfaces y la misma
+        // BSSID sale dos veces (distinta señal por radio): debe quedar UNA
+        // entrada con la señal más fuerte. Gemelas de banda (BSSID
+        // distinta) se conservan ambas.
+        let raw = "\
+SSID 1 : TP-Link_29D6
+    BSSID 1 : 48:22:54:88:29:D6
+    Signal : 70%
+    Channel : 4
+    Authentication : WPA2-Personal
+SSID 2 : TP-Link_29D6
+    BSSID 1 : 48:22:54:88:29:D6
+    Signal : 92%
+    Channel : 4
+    Authentication : WPA2-Personal
+SSID 3 : TP-Link_29D6
+    BSSID 1 : 48:22:54:88:29:D7
+    Signal : 55%
+    Channel : 36
+    Authentication : WPA2-Personal
+SSID 4 : SinBssid
+    Signal : 30%
+    Channel : 9
+SSID 5 : SinBssid
+    Signal : 44%
+    Channel : 9
+";
+        let nets = parse_netsh(raw);
+        assert_eq!(nets.len(), 3, "duplicados fusionados: {:?}", nets.iter().map(|n| &n.bssid).collect::<Vec<_>>());
+        let tplink = nets.iter().find(|n| n.bssid.as_deref() == Some("48:22:54:88:29:D6")).unwrap();
+        assert_eq!(tplink.signal, Some(92), "se queda la señal más fuerte");
+        assert_eq!(tplink.channel, Some(4));
+        assert!(nets.iter().any(|n| n.bssid.as_deref() == Some("48:22:54:88:29:D7")),
+            "la gemela 5 GHz (BSSID distinta) se conserva");
+        assert!(nets.iter().any(|n| n.bssid.is_none() && n.signal == Some(44)),
+            "sin BSSID: fusiona por SSID+canal quedando la señal mayor");
+    }
 
     #[test]
     fn parse_wash_real_sample() {

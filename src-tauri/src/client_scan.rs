@@ -1042,7 +1042,7 @@ mod tests {
         let ap2 = [0xca, 0xc9, 0xa3, 0x31, 0x98, 0xea];
         let sta = [0xcc, 0xb1, 0x1a, 0x0b, 0xf8, 0xb4];
         let mut pcap = pcap_header(105);
-        let mut push = |p: &mut Vec<u8>, a1: &[u8; 6], a2: &[u8; 6], n: usize| {
+        let push = |p: &mut Vec<u8>, a1: &[u8; 6], a2: &[u8; 6], n: usize| {
             for _ in 0..n {
                 let mut frame = vec![0u8; 32];
                 frame[0] = 0x94;

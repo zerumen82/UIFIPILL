@@ -6786,3 +6786,15 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.115:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.115_x64-setup.exe`, **72.743.383 B**. Instalado `/S`, `ProductVersion=1.0.115` verificada.
 
 **Pendientes honestos:** las variantes hacen intentos fallidos de 100-280 s (coste de robustez 1.0.108; el restore del backend a veces suma ~45-90 s — flaky conocido, con reintento 1.0.109 cubierto); el watchdog sigue siendo de 10 min para ataques sin captura AIC (p. ej. crack de etapa 5 tiene su propio timeout de 60 min); Livebox sigue sin vía de deauth efectiva (RF/cliente, cont.89/95).
+
+## 2026-12-12 (cont. 101) - Redes duplicadas con dos antenas: parse_netsh no deduplicaba; release 1.0.116
+
+**Síntoma (usuario):** con AIC+RT73 enchufadas, la tabla de escaneo duplica las redes. Causa en código: `netsh wlan show networks mode=bssid` sin `interface=` enumera **cada** interfaz, y `parse_netsh` acumulaba cada bloque SSID tal cual — la misma BSSID dos veces (una por radio, con distinta señal leída).
+
+**Cambio 1.0.116:** `parse_netsh` fusiona duplicados por BSSID (o SSID+canal si no hay BSSID) quedándose con la señal más fuerte y rellenando huecos (canal/seguridad/SSID). Las gemelas de doble banda (BSSID distinta) se conservan. Test nuevo `parse_netsh_dedupes_same_bssid_across_interfaces` con salida netsh duplicada sintética.
+
+**Verificación:** lint OK (87/86/127); `cargo test` completo OK; `cargo test --lib` **99 passed / 8 ignored**; clippy lib 0 warnings; NSIS + install verificados. Sin cambios JS en esta release.
+
+**Release 1.0.116:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.116_x64-setup.exe`, **72.701.779 B**. Instalado `/S`, `ProductVersion=1.0.116` verificada.
+
+**Pendientes honestos:** la deduplicación vive en el parser de netsh (ruta principal); el escaneo USB crudo (una sola radio) no genera duplicados por construcción. Con solo la AIC enchufada el comportamiento no cambia (sin duplicados que fusionar).
