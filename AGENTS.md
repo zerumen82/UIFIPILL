@@ -1,5 +1,16 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-12 (versión 1.0.117 — gemelas etiquetadas + fallback AIC en medición; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **100 passed / 8 ignored**,
+> `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.117_x64-setup.exe` (72.721.213 B) + reinstall `/S`
+> (ProductVersion 1.0.117 verificada).
+> Tabla: 2ª+ aparición del mismo SSID etiquetada «↳ banda» y atenuada (gemelas
+> 802.11, no duplicados). Medición: si la ruta monitor muestrea pero encuentra
+> 0 clientes, se ejecuta la ruta AIC como respaldo y se fusiona (era ciega a
+> solo-BlockAck; medido 01:22 vs 00:07). Detalle cont. 102.
+>
 > **NOTA 2026-12-12 (versión 1.0.116 — redes duplicadas con dos antenas; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers),
 > `cargo test` completo, `cargo test --lib` **99 passed / 8 ignored**,

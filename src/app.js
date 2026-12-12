@@ -1006,8 +1006,19 @@ function rowsHtml(nets) {
       </tr>`;
   }
 
-  return nets.map((n, i) => `
-    <tr style="cursor:pointer"
+  // 1.0.117: gemelas de doble banda = mismo SSID, BSSID distinta (no son
+  // duplicados: son radios distintas del mismo router). La 2ª+ aparición
+  // se etiqueta «↳ banda» y se atenúa para que no parezcan copias.
+  const seenSsid = new Set();
+  return nets.map((n, i) => {
+    const ssidKey = String(n.ssid || '').trim();
+    const taggable = !!ssidKey && ssidKey !== 'Red oculta';
+    const isTwin = taggable && seenSsid.has(ssidKey);
+    if (taggable) seenSsid.add(ssidKey);
+    const band = !n.channel ? '' : (n.channel <= 14 ? '2.4 GHz' : '5 GHz');
+    const twinTag = isTwin ? ` <span style="color:var(--muted);font-size:.85em">↳ ${band}</span>` : '';
+    return `
+    <tr style="cursor:pointer;${isTwin ? 'opacity:.72' : ''}"
         data-bssid="${esc(n.bssid || '')}"
         data-ssid="${esc(n.ssid)}"
         data-signal="${n.signal ?? 0}"
@@ -1015,7 +1026,7 @@ function rowsHtml(nets) {
         data-security="${esc(n.security || 'Abierta')}"
         data-index="${i}">
       <td class="td-bar" style="color:${sigColor(n.signal)}">${sigChars(n.signal)}</td>
-      <td class="td-ssid" title="${esc(n.ssid)}">${esc(n.ssid)}</td>
+      <td class="td-ssid" title="${esc(n.ssid)}">${esc(n.ssid)}${twinTag}</td>
       <td class="td-num" style="color:${sigColor(n.signal)};text-align:right">${n.signal}%</td>
       <td class="td-num" style="color:var(--muted);text-align:right">${n.channel ?? '–'}</td>
       ${clientCountCell(n.bssid)}
@@ -1027,7 +1038,8 @@ function rowsHtml(nets) {
             </span></td>
       <td class="td-bssid">${esc(n.bssid || '—')}</td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 }
 
 // D-19/WPS: columna WPS de la tabla principal. `–` = no medido; NO equivale a

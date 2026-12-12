@@ -530,6 +530,14 @@ fn emit_progress(
 /// contador visible debe ser la intersección, no `min(sampled, pedidas)`
 /// (eso ocultaba una sustitución: 7 pedidas vistas + 1 incidental fuera
 /// del cap se leía como «8/8» en vez de «7/8»).
+/// ¿Debe ejecutarse la ruta AIC de respaldo en `scan_clients_all`?
+/// 1.0.117: si la ruta monitor no muestreó ningún canal O muestreó pero
+/// no encontró ningún cliente (ciega a clientes solo-BlockAck que la
+/// AIC sí ve vía RX crudo). Cancelado por el usuario: nunca.
+fn should_fallback_to_aic(sampled_empty: bool, total_clients: usize, cancelled: bool) -> bool {
+    !cancelled && (sampled_empty || total_clients == 0)
+}
+
 fn sampled_shown_count(sampled: &[u16], freqs: &[u16]) -> usize {
     sampled.iter().filter(|f| freqs.contains(f)).count()
 }
@@ -707,15 +715,20 @@ pub async fn scan_clients_all(
         }
     }
 
-    // Ruta 2: AIC8800D80 por WinUSB. Solo si NO se pudo medir ningun canal
-    // (E0-36: antes bastaba con que `packets == 0` aunque hubiera canales).
-    if sampled.is_empty() && !cancelled {
+    // Ruta 2: AIC8800D80 por WinUSB. Si NO se pudo medir ningun canal
+    // (E0-36) o si la ruta monitor muestreo pero encontro 0 clientes
+    // (1.0.117: la ruta monitor es ciega a clientes solo-BlockAck que la
+    // AIC sí ve; medido 2026-12-12 01:22: monitor 8/8 canales 0 clientes
+    // vs AIC 5 redes con clientes a las 00:07). Los resultados se fusionan.
+    let total_clients_found: usize = acc.values().map(|s| s.len()).sum();
+    let had_monitor = !sampled.is_empty();
+    if should_fallback_to_aic(sampled.is_empty(), total_clients_found, cancelled) {
         emit_progress(&app, "aic", "aic", None, None, 0, 1,
             "Captura AIC por WinUSB (un UAC)…".into());
         let freq_arg = freqs.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(",");
         let r = crate::usb_raw::aic_mon_capture(freq_arg, Some(secs), None).await;
         if r.success || !r.pcap.is_empty() {
-            route = "aic".into();
+            route = if had_monitor { "monitor+aic".into() } else { "aic".into() };
             restored_vendor = r.restored_vendor;
             aic_ok = r.success;
             let aps: Vec<[u8; 6]> = pairs.iter().map(|(a, _, _)| *a).collect();
@@ -724,8 +737,14 @@ pub async fn scan_clients_all(
                     let st = clients_by_bssid_from_pcap(&bytes, &aps, min_frames, None);
                     // WPS en la MISMA sesión pasiva (sin segundo rebind): IE
                     // WPS parseado de los beacons ya capturados (cont. 70).
-                    wps_found = crate::usb_raw::parse_wps_from_raw_dlt105_pcap(&bytes);
-                    wps_seen_found = crate::usb_raw::seen_bssids_from_raw_dlt105_pcap(&bytes);
+                    // 1.0.117: fusionar (en fallback puede haber ya WPS
+                    // de la ruta monitor); sin monitor previo equivale a asignar.
+                    for e in crate::usb_raw::parse_wps_from_raw_dlt105_pcap(&bytes) {
+                        merge_wps_entry(&mut wps_found, e);
+                    }
+                    for s in crate::usb_raw::seen_bssids_from_raw_dlt105_pcap(&bytes) {
+                        if !wps_seen_found.contains(&s) { wps_seen_found.push(s); }
+                    }
                     packets += st.frames_on_freq as u64;
                     if st.frames_on_freq > 0 {
                         merge_counts(&mut acc, st.per_bssid);
@@ -850,6 +869,19 @@ mod tests {
 
     // F1 cont.88: `sampled` por frecuencia NO implica que todos los BSSID del
     // canal estén medidos. Con A visto en CH1/F, B sigue skipped si B no se vio.
+    #[test]
+    fn fallback_to_aic_when_monitor_zero_clients_or_nothing_sampled() {
+        // 1.0.117: sin muestreo -> AIC; con muestreo pero 0 clientes ->
+        // AIC también (monitor ciega a solo-BlockAck); con clientes -> no;
+        // cancelado -> nunca.
+        assert!(should_fallback_to_aic(true, 0, false));
+        assert!(should_fallback_to_aic(true, 3, false));
+        assert!(should_fallback_to_aic(false, 0, false));
+        assert!(!should_fallback_to_aic(false, 1, false));
+        assert!(!should_fallback_to_aic(false, 0, true));
+        assert!(!should_fallback_to_aic(true, 0, true));
+    }
+
     #[test]
     fn sampled_shown_counts_only_requested_and_sampled() {
         // 1.0.107: 7 pedidas muestreadas + 1 incidental fuera del cap = 7, no 8.

@@ -6798,3 +6798,19 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.116:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.116_x64-setup.exe`, **72.701.779 B**. Instalado `/S`, `ProductVersion=1.0.116` verificada.
 
 **Pendientes honestos:** la deduplicación vive en el parser de netsh (ruta principal); el escaneo USB crudo (una sola radio) no genera duplicados por construcción. Con solo la AIC enchufada el comportamiento no cambia (sin duplicados que fusionar).
+
+## 2026-12-12 (cont. 102) - Gemelas etiquetadas + medición: la ruta monitor nunca caía a la AIC con 0 clientes; release 1.0.117
+
+**Log del usuario (01:22, 1.0.116):** el escaneo ya deduplica (`44 redes` = únicas, verificado también replicando sobre netsh en vivo: 51 bloques → 44 BSSID). Lo que quedaba: (a) las **gemelas de doble banda** (La Fory `.13/.14`, Livebox `.D0/.D4`, sagemcom ×2) se leían como duplicadas; (b) «no detecta clientes»: la medición automática fue por **ruta monitor** (RT73 enchufada) con **0 clientes en 8/8 canales**, mientras que a las 00:07 por **ruta AIC** encontró clientes en 5 redes.
+
+**Causa raíz de (b), en código:** `scan_clients_all` solo ejecuta la ruta AIC si la monitor no muestreó **ningún** canal (`sampled.is_empty()`). Muestreando 8/8 con 0 clientes (monitor ciega a clientes solo-BlockAck que la AIC sí ve — cont.64/90; de noche además dormidos), nunca hay respaldo. No era el clasificador (el mismo `sta_of_frame` amplio en ambas rutas).
+
+**Cambios 1.0.117 (aprobados: etiquetar gemelas + fallback):**
+- `rowsHtml`: la 2ª+ aparición del mismo SSID (no oculta) se etiqueta `↳ banda` (2.4/5 GHz por canal) y se atenúa al 72%. Sin agrupar: ambas BSSID siguen seleccionables, cero cambio de datos.
+- `scan_clients_all`: la ruta AIC se ejecuta también cuando la monitor muestreó pero encontró **0 clientes** en total (`should_fallback_to_aic`, test nuevo); resultados fusionados (`merge_counts` ya existía; WPS ahora fusiona en vez de asignar) y ruta etiquetada `monitor+aic`. Backend: helper `wps_entry_from_beacon` ya estaba (1.0.114).
+
+**Verificación:** lint OK (87/86/127, pre-bump); vite OK; repros recreados tras la purga de TEMP por Windows (cont.99 y cont.100 reescritos y verdes, cont.101 gemelas verde); `cargo test` completo OK; `cargo test --lib` **100 passed / 8 ignored**; clippy lib 0 warnings; NSIS + install verificados.
+
+**Release 1.0.117:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.117_x64-setup.exe`, **72.721.213 B**. Instalado `/S`, `ProductVersion=1.0.117` verificada.
+
+**Pendientes honestos:** los harnesses JS cont.88–96 vivían en %TEMP% y la limpieza de Windows los borró el 2026-12-12 (solo subsisten cont.99/100/101 recreados) — las suites Rust sí están en repo; el fallback AIC en medición suma ~90 s cuando la monitor encuentra 0 (también de noche sin clientes reales: coste aceptado, una sola vez por medición); el escaneo USB crudo no etiqueta gemelas (fusiona por BSSID a su manera, cont.101).
