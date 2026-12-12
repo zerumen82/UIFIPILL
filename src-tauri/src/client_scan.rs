@@ -579,7 +579,7 @@ pub async fn scan_clients_all(
 ) -> ScanClientsAllResult {
     CLIENTS_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
     let secs = seconds_per_freq
-        .unwrap_or_else(|| crate::lab_config::num("clientsScan.secondsPerFreq", 4))
+        .unwrap_or_else(|| crate::lab_config::num("clientsScan.secondsPerFreq", 6))
         .clamp(1, 30);
     let min_frames = min_frames
         .unwrap_or_else(|| crate::lab_config::num("clientsScan.minFrames", 3) as u32)

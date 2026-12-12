@@ -6835,3 +6835,19 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.118:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.118_x64-setup.exe`, **72.710.170 B**. Instalado `/S`, `ProductVersion=1.0.118` verificada; dist embebido contiene los mensajes nuevos.
 
 **Pendientes honestos:** la reproducción E2E del caso exacto (captura sagemcom → cambiar a MIWIFI → Atacar) requiere UAC + hardware y queda para la próxima sesión al aire; no se pudo verificar el arranque por título esa vez (el lanzador abre UAC y quedó abierto — acéptalo/cancélalo). El reintento de hashcat puede sumar hasta 10 s por etapa sólo cuando el lock está ocupado. Las capturas Npcap antiguas acumuladas en `%LOCALAPPDATA%\UIFIPILL` no se tocan (limpieza manual del usuario).
+
+## 2026-12-12 (cont. 104) - Cobertura de la medición de clientes: 8 → 20 canales × 6 s; release 1.0.119
+
+**Pregunta del usuario (tras el log de las 21:15):** «¿por qué no saca los clientes reales?». **Respuesta con evidencia:** sí los sacó y los usó — el log mostraba `MIWIFI_APUM … 1 cliente — DE:95:FB:BD:D8:44` y `sagemcomDEF0 … 2 clientes — EC:2C:FD:9F:E9:95, EC:C1:AB:4E:00:09`; el worker AIC reconfirmó `candidates=2`, eligió `ec:c1:ab:4e:00:09` y obtuvo `m2_client=1 pair_client=1` (los 2 hashes del `.22000`). El problema real es la **cobertura**: `clientsScan.maxFreqs=8` dejaba 20 de 30 redes sin medir («límite de 8 canales»).
+
+**Medición en vivo (netsh wlan show networks mode=bssid, 2026-12-12):** 59 bloques (dos radios) → **18 canales únicos** (1,3,4,5,6,8,10,11,13,36,44,52,60,64,100,108,112,116). Con 8 canales se muestreaba menos de la mitad.
+
+**Cambio 1.0.119 (aprobado: ampliar canales/segundos):** `config/lab.json → clientsScan`: `maxFreqs` 8 → **20** (cubre los 18 medidos con margen para canales nuevos) y `secondsPerFreq` 4 → **6** (más probabilidad de pillar clientes dormidos/entrelazados). Presupuesto 20×6 = **120 s** (~2 min) en la medición automática; «Atacar» la precancela como antes. `minFrames` sigue 3. Fallbacks alineados en `client_scan.rs` y `usb_raw.rs` (6 s) y test de `lab_config` fija 20. La UI ya **no hardcodea** el presupuesto: `clientsScanBudgetText()` lo lee de `get_lab_config` (nuevo invoke en el frontend, 88 invokes).
+
+**Descartado por ahora (el usuario eligió la opción simple):** respaldo AIC **por red** cuando la monitor da 0 en una red aunque otras tengan clientes (ve clientes solo-BlockAck). Sigue fuera; el fallback global de 1.0.117 (solo si el total es 0) permanece. Mostrar las MACs en la tabla/tooltip tampoco se hizo en esta release.
+
+**Verificación:** arnés JS `test-cont103.cjs` (nuevo, `%TEMP%\opencode`) comprueba `maxFreqs ≥ 18`, `secondsPerFreq=6`, fallbacks sin el valor viejo, UI leyendo la config y presupuesto 90-180 s: **falla con la config anterior, verde con la nueva**. `test-cont102.cjs` sigue verde (sin regresión del material por objetivo). `npm run lint` OK (**88 invokes / 86 onclicks / 127 handlers**), `npx vite build` OK, `cargo test` completo OK, `cargo test --lib` **103 passed / 8 ignored**, `cargo build --release` 0 warnings, `cargo clippy --release --lib` 0 warnings.
+
+**Release 1.0.119:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.119_x64-setup.exe`, **72.708.537 B**. Instalado `/S` (app cerrada antes para no bloquear el instalador), `ProductVersion=1.0.119` verificada.
+
+**Pendientes honestos:** la medición sigue siendo **cota inferior** (ventana pasiva; un cliente que no transmite en sus 6 s no aparece). Las 12 redes restantes de la zona pueden seguir `–` si el escaneo encuentra más de 20 canales o si sus clientes solo hablan A-MPDU por la ruta monitor. Sin verificación al aire de esta release aún (el arranque de 1.0.119 no se ha probado con UAC/hardware).

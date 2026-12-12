@@ -2,10 +2,10 @@
   "version": 1,
   "note": "Fuente única de constantes (medidas). Consumida por backend Tauri, frontend y verificada contra el driver RT3070 en tests.",
   "clientsScan": {
-    "note": "Recuento pasivo de clientes por red (E0-35). Es una COTA INFERIOR: solo se ven STAs que transmiten durante la ventana. secondsPerFreq x canales muestreados = duracion total.",
-    "secondsPerFreq": 4,
+    "note": "Recuento pasivo de clientes por red (E0-35). Es una COTA INFERIOR: solo se ven STAs que transmiten durante la ventana. secondsPerFreq x canales muestreados = duracion total. 1.0.119: 20 canales cubren los 18 unicos medidos en la zona (netsh, 2026-12-12) y 6 s/canal suben la probabilidad de pillar clientes dormidos.",
+    "secondsPerFreq": 6,
     "minFrames": 3,
-    "maxFreqs": 8
+    "maxFreqs": 20
   },
   "driver": {
     "usbDmaCfgSano": 14685208,

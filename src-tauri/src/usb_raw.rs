@@ -1715,7 +1715,7 @@ pub async fn aic_wps_scan(
     seconds: Option<u64>,
 ) -> Result<Vec<crate::commands::WashEntry>, String> {
     if freqs.trim().is_empty() { return Err("indica frecuencias MHz reales para WPS".into()); }
-    let secs = seconds.unwrap_or_else(|| crate::lab_config::num("clientsScan.secondsPerFreq", 4));
+    let secs = seconds.unwrap_or_else(|| crate::lab_config::num("clientsScan.secondsPerFreq", 6));
     let mon = aic_mon_capture(freqs, Some(secs), None).await;
     if mon.pcap.is_empty() { return Err(mon.message); }
     let bytes = std::fs::read(&mon.pcap).map_err(|e| format!("leer pcap AIC WPS: {e}"))?;

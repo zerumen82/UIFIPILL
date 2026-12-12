@@ -34,8 +34,9 @@ mod tests {
 
     #[test]
     fn lab_config_keys_present() {
-        assert_eq!(num("clientsScan.secondsPerFreq", 0), 4);
+        assert_eq!(num("clientsScan.secondsPerFreq", 0), 6);
         assert_eq!(num("clientsScan.minFrames", 0), 3);
+        assert_eq!(num("clientsScan.maxFreqs", 0), 20);
         assert_eq!(num("driver.mcuCmdEnable", 0), 0x111c);
     }
 }

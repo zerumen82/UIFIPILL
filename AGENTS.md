@@ -1,5 +1,16 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-12 (versión 1.0.119 — cobertura de la medición de clientes; checkpoint):**
+> verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **103 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.119_x64-setup.exe` (72.708.537 B) + reinstall `/S`
+> (ProductVersion 1.0.119 verificada).
+> `clientsScan`: `maxFreqs` 8 → **20** y `secondsPerFreq` 4 → **6** (en la zona
+> hay 18 canales únicos medidos con netsh; el log 21:15 dejaba 20/30 redes sin
+> medir por el límite de 8). Cobertura ≈ 20×6 = 120 s; Atacar la precancela.
+> La UI lee el presupuesto de `get_lab_config` (sin números mágicos). Detalle cont. 104.
+>
 > **NOTA 2026-12-12 (versión 1.0.118 — material por objetivo + orquestación; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **103 passed / 8 ignored**,

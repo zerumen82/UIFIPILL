@@ -2592,9 +2592,21 @@ window.scanClientsNow = function () { return window.scanAllClientCounts(true); }
 // arranca tras el escaneo (arranque o rescan incluidos); si hay un
 // ataque/captura en curso se POSPONE 10 s (no se pierde) hasta que la antena
 // quede libre — Atacar nunca espera a una medición que aún no ha empezado.
-// En modo automático se mide a 4 s/canal (config clientsScan.secondsPerFreq,
+// En modo automático se mide a clientsScan.secondsPerFreq por canal (config,
 // cont. 84: misma sensibilidad que la manual). El estado
 // se indica en #clients-scan-status junto al checkbox.
+// 1.0.119: el presupuesto (canales × segundos) sale de get_lab_config, no de
+// números mágicos en el mensaje (la config subió a 20 canales × 6 s).
+async function clientsScanBudgetText() {
+  try {
+    if (!window._labConfig) window._labConfig = await window.__invoke('get_lab_config');
+    const cs = (window._labConfig && window._labConfig.clientsScan) || {};
+    const secs = parseInt(cs.secondsPerFreq, 10) || 4;
+    const maxF = parseInt(cs.maxFreqs, 10) || 8;
+    const mins = Math.max(1, Math.round((secs * maxF) / 60));
+    return `${maxF} canales × ${secs} s ≈ ${mins} min`;
+  } catch (e) { return 'según config clientsScan'; }
+}
 function setClientsStatus(txt) {
   const el = $('clients-scan-status');
   if (el) el.textContent = txt || '';
@@ -2647,7 +2659,7 @@ window.scheduleAutoMeasure = function (delayMs) {
       return;
     }
     window._autoMeasureDeferredLogged = false;
-    log('[clientes] medición automática pasiva en segundo plano (~1-2 min, 4 s/canal; Atacar la precancela)…', 'info');
+    log('[clientes] medición automática pasiva en segundo plano (' + await clientsScanBudgetText() + '; Atacar la precancela)…', 'info');
     try { await window.scanAllClientCounts(false); } catch (e) { log('[scan-auto] ' + e, 'warn'); }
   }, delay);
 };
