@@ -961,7 +961,9 @@ pub async fn aic_handshake(
     let _guard = aic_lock().lock().await;
     let meta = format!("bssid={bssid}\nfreq={freq}\n");
     // Comprobar la caché y guardar el hash ANTES de borrar la marca de objetivo.
-    let (reuse, prev_valid) = aic_cache_state(meta_file, &pcap_m, &hash22000, &meta);
+    let alt_key = alt.as_ref().map(|(b, _)| b.as_str()).unwrap_or("");
+    let (reuse, prev_valid) = aic_cache_state(
+        meta_file, &pcap_m, &hash22000, &meta, &bssid, alt_key, &ssid);
     // forceFresh (cazador automático): un intento nuevo SIEMPRE captura de
     // verdad. Sin esto, tras una captura fallida el .22000 anterior restaurado
     // + el pcap fresco hacían \"reutilizar\" la captura fallida una y otra vez
@@ -1093,13 +1095,47 @@ fn result_code_from_log(log_text: &str) -> Option<i32> {
     digits.parse::<i32>().ok()
 }
 
-fn aic_cache_state(meta_file: &str, pcap: &str, hash: &str, expected_meta: &str) -> (bool, Option<String>) {
+/// ¿El `.22000` contiene material del objetivo? Una línea WPA*01/WPA*02
+/// cuenta si su `MAC_AP` es el BSSID pedido, el de su banda alternativa, o si
+/// su ESSID coincide con el SSID del objetivo (banda gemela del mismo equipo).
+/// Motivo (medido 2026-12-12): al atacar MIWIFI_APUM se reutilizó el PMKID de
+/// sagemcomDEF0 desde la ruta compartida. El `meta` puede ser del objetivo
+/// nuevo aunque el fichero contenga material de otra red restaurado por una
+/// captura vacía anterior; hay que mirar el CONTENIDO, no solo el meta.
+fn material_matches_target(text: &str, bssid: &str, alt_bssid: &str, ssid: &str) -> bool {
+    // Los MAC del .22000 van SIN separadores (`44d454bcdef6`) mientras la UI y
+    // el script usan `44:d4:54:bc:de:f6`: comparar en hex puro (medido).
+    fn mac_key(s: &str) -> String {
+        s.chars().filter(|c| c.is_ascii_hexdigit())
+            .map(|c| c.to_ascii_lowercase()).collect()
+    }
+    let bssid = mac_key(bssid);
+    let alt = mac_key(alt_bssid);
+    let ssid = ssid.trim();
+    let ssid_hex: String = ssid.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    text.lines().filter_map(|l| {
+        let t = l.trim();
+        (t.starts_with("WPA*01*") || t.starts_with("WPA*02*")).then_some(t)
+    }).any(|line| {
+        let parts: Vec<&str> = line.split('*').collect();
+        let ap = parts.get(3).map(|s| mac_key(s)).unwrap_or_default();
+        let essid = parts.get(5).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+        (!bssid.is_empty() && ap == bssid)
+            || (!alt.is_empty() && ap == alt)
+            || (!ssid.is_empty() && (essid == ssid_hex || essid == ssid.to_ascii_lowercase()))
+    })
+}
+
+fn aic_cache_state(meta_file: &str, pcap: &str, hash: &str, expected_meta: &str,
+                   bssid: &str, alt_bssid: &str, ssid: &str) -> (bool, Option<String>) {
     let same_target = std::fs::read_to_string(meta_file).ok().as_deref() == Some(expected_meta);
     if !same_target { return (false, None); }
     // Solo se reutiliza una captura que YA produjo material crackeable. Reusar
     // una captura fallida hacía que el cazador "intentara" N veces sin capturar
-    // (medido 2026-12-09: intentos #1–#4 idénticos, mismo pcap).
-    let prev = read_prev_22000(hash);
+    // (medido 2026-12-09: intentos #1–#4 idénticos, mismo pcap). Además, desde
+    // 1.0.118 el material debe pertenecer al objetivo (no basta el meta).
+    let prev = read_prev_22000(hash)
+        .filter(|text| material_matches_target(text, bssid, alt_bssid, ssid));
     (prev.is_some() && aic_capture_fresh(pcap), prev)
 }
 
@@ -1891,22 +1927,73 @@ mod tests {
         let pcap = dir.join("capture.pcap");
         let hash = dir.join("capture.pcap.22000");
         let target = "bssid=00:11:22:33:44:55\nfreq=5180\n";
-        let good = "WPA*02*mic*aa*bb*ssid*nonce*frame*00\n";
+        // 1.0.118: el material debe ser DEL objetivo (MAC_AP en el campo 3 y
+        // ESSID hex en el 5); antes las fixtures no lo reflejaban.
+        let good = "WPA*02*mic*001122334455*aabbccddeeff*746573746e6574*nonce*frame*00\n";
         std::fs::write(&meta, target).unwrap();
         std::fs::write(&pcap, [0u8; 25]).unwrap();
         std::fs::write(&hash, good).unwrap();
         fn as_str(p: &std::path::Path) -> &str { p.to_str().unwrap() }
-        let (reuse, prev) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
+        let (reuse, prev) = aic_cache_state(
+            as_str(&meta), as_str(&pcap), as_str(&hash), target,
+            "00:11:22:33:44:55", "", "testnet");
         assert!(reuse);
         assert_eq!(prev.as_deref(), Some(good));
-        let (reuse_other, prev_other) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), "bssid=other\nfreq=5180\n");
+        let (reuse_other, prev_other) = aic_cache_state(
+            as_str(&meta), as_str(&pcap), as_str(&hash), "bssid=other\nfreq=5180\n",
+            "00:11:22:33:44:55", "", "testnet");
         assert!(!reuse_other);
         assert!(prev_other.is_none());
         std::fs::remove_file(&pcap).unwrap();
-        let (reuse_missing, prev_same) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
+        let (reuse_missing, prev_same) = aic_cache_state(
+            as_str(&meta), as_str(&pcap), as_str(&hash), target,
+            "00:11:22:33:44:55", "", "testnet");
         assert!(!reuse_missing);
         assert_eq!(prev_same.as_deref(), Some(good));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn aic_cache_rejects_material_from_other_network() {
+        // Reproduce el fallo medido 2026-12-12: meta del objetivo actual (el
+        // que se va a atacar) pero el .22000 compartido contiene el PMKID de
+        // OTRA red restaurado por una captura vacía. No debe reutilizarse.
+        let dir = std::env::temp_dir().join(format!("uifipill_aic_cache_foreign_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = dir.join("capture.meta");
+        let pcap = dir.join("capture.pcap");
+        let hash = dir.join("capture.pcap.22000");
+        let target = "bssid=00:11:22:33:44:55\nfreq=2437\n";
+        // PMKID real de sagemcomDEF0 (44:d4:54:bc:de:f6) del log 12:20.
+        let foreign = "WPA*01*496962ddb7403d8dcf1c4140bf72b64a*44d454bcdef6*ecc1ab4e0009*736167656d636f6d44454630***\n";
+        std::fs::write(&meta, target).unwrap();
+        std::fs::write(&pcap, [0u8; 25]).unwrap();
+        std::fs::write(&hash, foreign).unwrap();
+        fn as_str(p: &std::path::Path) -> &str { p.to_str().unwrap() }
+        let (reuse, prev) = aic_cache_state(
+            as_str(&meta), as_str(&pcap), as_str(&hash), target,
+            "00:11:22:33:44:55", "", "MIWIFI_APUM");
+        assert!(!reuse, "material de otra red no debe reutilizarse");
+        assert!(prev.is_none(), "no debe restaurarse material ajeno");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn material_matches_target_accepts_twin_band_by_essid() {
+        let ap = "WPA*01*496962ddb7403d8dcf1c4140bf72b64a*44d454bcdef6*ecc1ab4e0009*736167656d636f6d44454630***";
+        // Mismo AP.
+        assert!(material_matches_target(ap, "44:d4:54:bc:de:f6", "", "sagemcomDEF0"));
+        // Mismo AP con MAC sin separadores (formato real del .22000) y vacío.
+        assert!(material_matches_target(ap, "44d454bcdef6", "", ""));
+        assert!(material_matches_target(ap, "44:D4:54:BC:DE:F6", "", ""));
+        // Banda gemela del mismo SSID (BSSID distinto) por ESSID.
+        assert!(material_matches_target(ap, "44:d4:54:bc:de:f0", "", "sagemcomDEF0"));
+        // Otra red con otro BSSID y otro ESSID: NO.
+        assert!(!material_matches_target(ap, "58:b6:33:31:98:78", "", "MIWIFI_APUM"));
+        // La banda alternativa explícita también cuenta aunque el ESSID no case.
+        assert!(material_matches_target(ap, "00:11:22:33:44:55", "44:d4:54:bc:de:f6", "otra"));
+        // Sin material WPA: nunca.
+        assert!(!material_matches_target("Escrito: x\n", "44:d4:54:bc:de:f6", "", "sagemcomDEF0"));
     }
 
     #[test]
@@ -1937,12 +2024,16 @@ mod tests {
         // Captura fresca pero SIN material: NO se reutiliza (antes sí, y el
         // cazador "intentaba" N veces reprocesando el mismo pcap fallido).
         std::fs::write(&hash, "Escrito: x\n").unwrap();
-        let (reuse_empty, prev_empty) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
+        let (reuse_empty, prev_empty) = aic_cache_state(
+            as_str(&meta), as_str(&pcap), as_str(&hash), target,
+            "00:11:22:33:44:55", "", "testnet");
         assert!(!reuse_empty);
         assert!(prev_empty.is_none());
-        // Con material válido sí se reutiliza.
-        std::fs::write(&hash, "WPA*02*mic*aa*bb*ssid*nonce*frame*00\n").unwrap();
-        let (reuse_ok, prev_ok) = aic_cache_state(as_str(&meta), as_str(&pcap), as_str(&hash), target);
+        // Con material válido del objetivo sí se reutiliza.
+        std::fs::write(&hash, "WPA*02*mic*001122334455*aabbccddeeff*746573746e6574*nonce*frame*00\n").unwrap();
+        let (reuse_ok, prev_ok) = aic_cache_state(
+            as_str(&meta), as_str(&pcap), as_str(&hash), target,
+            "00:11:22:33:44:55", "", "testnet");
         assert!(reuse_ok);
         assert!(prev_ok.is_some());
         let _ = std::fs::remove_dir_all(&dir);

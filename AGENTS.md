@@ -1,5 +1,18 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-12 (versión 1.0.118 — material por objetivo + orquestación; checkpoint):**
+> verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **103 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.118_x64-setup.exe` (72.710.170 B) + reinstall `/S`
+> (ProductVersion 1.0.118 verificada).
+> Corregido el crack de objetivo equivocado del log 12:21: el material
+> auto-rellenado (`ultra-hash`/`crack-hash`/`insp-hash`) se valida contra el
+> BSSID/SSID actual (UI `_materialOrigin` + backend `material_matches_target`)
+> y ya no se reutiliza/restaura el `.22000` de otra red. `selectNetwork` aborta
+> el ataque manual al cambiar de objetivo y `Atacar` espera acotado a que cierre;
+> hashcat reintenta si la instancia cancelada aún no soltó el lock. Detalle cont. 103.
+>
 > **NOTA 2026-12-12 (versión 1.0.117 — gemelas etiquetadas + fallback AIC en medición; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **100 passed / 8 ignored**,

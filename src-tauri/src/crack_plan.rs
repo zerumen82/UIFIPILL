@@ -816,12 +816,43 @@ async fn run_hashcat(
 /// un plan anterior colgado) tiene el lock, TODAS las etapas devolvían
 /// "agotada sin coincidencia (exit -1)" aunque no hubieran probado ni una
 /// contraseña. Detectar la causa real y abortar la etapa con veredicto honesto.
+fn is_hashcat_instance_busy(text: &str) -> bool {
+    text.contains("Already an instance") || text.contains("running on pid")
+}
+
 fn check_hashcat_instance(stderr: &str) -> Result<(), String> {
-    if stderr.contains("Already an instance") || stderr.contains("running on pid") {
+    if is_hashcat_instance_busy(stderr) {
         let first = stderr.trim().lines().next().unwrap_or("hashcat en uso").trim();
         return Err(format!("FALSO NEGATIVO EVITADO: hashcat ya está en uso por otra instancia ({first}). No se probaron candidatas; mata esa instancia antes de repetir."));
     }
     Ok(())
+}
+
+/// 1.0.118: al cancelar un plan (p. ej. cambio de objetivo) su hashcat puede
+/// tardar unos segundos en soltar el lock de instancia única. Reintentar la
+/// misma etapa (máx. 2 veces, 5 s) evita el falso «ABORTADO … ya está en uso»
+/// al relanzar sobre el objetivo nuevo. Un hashcat externo sigue abortando
+/// tras los reintentos con el mensaje honesto de siempre.
+async fn run_hashcat_retry(
+    app: &AppHandle,
+    args: Vec<String>,
+    attack_id: &str,
+    cancel: &std::sync::Arc<AtomicBool>,
+    deadline: Option<std::time::Instant>,
+) -> (i32, String, String) {
+    let mut attempt = 0u32;
+    loop {
+        let (code, so, se) = run_hashcat(app, args.clone(), attack_id, cancel, deadline).await;
+        let busy = code != -2 && code != -3 && is_hashcat_instance_busy(&format!("{so}\n{se}"));
+        if busy && attempt < 2 && !cancel.load(Ordering::Relaxed) {
+            attempt += 1;
+            emit_progress(app, attack_id, &format!(
+                "[plan] hashcat aún ocupado por la instancia anterior; reintento {attempt}/2 en 5 s…\n"));
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            continue;
+        }
+        return (code, so, se);
+    }
 }
 
 /// Si hashcat ni siquiera arrancó (spawn fallido → code −1, el centinela de
@@ -902,7 +933,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             std::fs::write(&tmp, candidates.join("\n")).map_err(|e| e.to_string())?;
             emit_progress(app, attack_id, &format!("[plan] {}: verificando {} candidato(s)…\n", stage.label, candidates.len()));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), hash_file.to_string(), tmp.to_string_lossy().into_owned()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -916,7 +947,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !valid_mask(&mask) { return Err("Máscara inválida".into()); }
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "3".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), mask];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -928,7 +959,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let wl = find_wordlist("rockyou.txt").ok_or("rockyou.txt no encontrado")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -946,7 +977,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
                 .ok_or("Wordlist no encontrada")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -962,7 +993,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let rule = find_rule(rule_name).ok_or(format!("{} no encontrada", rule_name))?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-r".into(), rule, "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -973,7 +1004,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
         "pcfg" => {
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "4".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -1003,7 +1034,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
                 args.push(hash_file.to_string());
                 args.push(r.path.clone());
             }
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -1016,7 +1047,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let mask = hybrid_mask(stage).ok_or("Máscara híbrida desconocida")?;
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "6".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), wl, mask.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -1029,7 +1060,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Wordlist externa no encontrada".into()); }
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), ext.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -1042,7 +1073,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Feed externo no encontrado".into()); }
             emit_progress(app, attack_id, &format!("[plan] Feed externo {}…\n", ext));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "8".into(), ext.to_string(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -1058,7 +1089,7 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if !Path::new(ext).exists() { return Err("Generador externo no encontrado".into()); }
             emit_progress(app, attack_id, &format!("[plan] Generador externo {}…\n", ext));
             let args = vec!["-m".into(), "22000".into(), "-a".into(), "0".into(), "--slow-candidates".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), ext.to_string()];
-            let (code, so, se) = run_hashcat(app, args, attack_id, cancel, deadline).await;
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
             ensure_hashcat_ran(code, &so, &se)?;
@@ -1634,6 +1665,20 @@ mod tests {
         assert_eq!(mask_keyspace("A?d?d"), Some(100));
         assert!(mask_keyspace("?x").is_none());
         assert!(mask_keyspace("").is_none());
+    }
+
+    #[test]
+    fn hashcat_instance_busy_detected() {
+        // 1.0.118: el reintento acotado solo debe activarse con el lock real
+        // de instancia única, no con cualquier stderr.
+        assert!(is_hashcat_instance_busy("Already an instance of hashcat is running on pid 123"));
+        assert!(is_hashcat_instance_busy("running on pid 456"));
+        assert!(!is_hashcat_instance_busy("No hashes loaded"));
+        assert!(!is_hashcat_instance_busy(""));
+        // Y el veredicto honesto se mantiene tras agotar los reintentos.
+        assert!(check_hashcat_instance("Already an instance of hashcat is running on pid 1")
+            .unwrap_err().contains("ya está en uso"));
+        assert!(check_hashcat_instance("No hashes loaded").is_ok());
     }
 
     #[test]

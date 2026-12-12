@@ -6814,3 +6814,24 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.117:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.117_x64-setup.exe`, **72.721.213 B**. Instalado `/S`, `ProductVersion=1.0.117` verificada.
 
 **Pendientes honestos:** los harnesses JS cont.88–96 vivían en %TEMP% y la limpieza de Windows los borró el 2026-12-12 (solo subsisten cont.99/100/101 recreados) — las suites Rust sí están en repo; el fallback AIC en medición suma ~90 s cuando la monitor encuentra 0 (también de noche sin clientes reales: coste aceptado, una sola vez por medición); el escaneo USB crudo no etiqueta gemelas (fusiona por BSSID a su manera, cont.101).
+
+## 2026-12-12 (cont. 103) - Crack de objetivo equivocado por `.22000` de otra red + orquestación tras cambiar objetivo; release 1.0.118
+
+**Log del usuario (12:20–12:22, 1.0.117):** atacando **MIWIFI_APUM** (CH11) la app dijo `[material] Usando hash .22000 existente: ...\aic_handshake.pcap.22000`, **omitió la captura** y el plan inspeccionó/crackeó el hash de **sagemcomDEF0** (`[inspect] total=1 PMKID=1 ... ESSID=sagemcomDEF0`). Después: `⚠️ Ya hay un ataque en curso; deténlo antes de lanzar otro` tras terminar el auto-crack, y `ABORTADO ... hashcat ya está en uso por otra instancia` al relanzar tras cambiar de objetivo.
+
+**Evidencia en disco:** `%TEMP%\uifipill\aic_handshake.pcap.22000` (93 B, 09:35) = `WPA*01*…*44d454bcdef6*…*736167656d636f6d44454630***` = PMKID de sagemcomDEF0; `aic_handshake.meta` = `bssid=44:d4:54:bc:de:f6`. El fichero y el meta eran de sagemcom, pero los campos de la UI (`ultra-hash`/`crack-hash`/`insp-hash`) conservaban la ruta de la captura anterior.
+
+**Causa raíz (dos capas):**
+1. **UI:** tras cada captura `simpleAttack` escribe la ruta del `.22000` en `ultra-hash`/`crack-hash`/`insp-hash` (y `convert-native-pcap` con el pcap); `selectNetwork` no los limpiaba ni se validaban contra el objetivo nuevo. El siguiente Atacar los tomaba como material externo (`providedHash`) y omitía la captura.
+2. **Backend:** `restore_prev_22000()` devolvía a la ruta compartida el `.22000` anterior si una captura salía vacía, mientras `meta` ya era del objetivo nuevo; `aic_cache_state()` solo comparaba el meta, no el contenido → una reutilización posterior podía colar material ajeno (defensa en profundidad).
+
+**Cambios 1.0.118 (aprobados: bug crítico + orquestación):**
+- **app.js:** registro `_materialOrigin` (ruta → BSSID/SSID) de todo material auto-rellenado (`markMaterialOrigin` en AIC, burst deauth, conversión Npcap y flujos de una antena). `shouldDropMaterial`/`materialBelongsToTarget` descartan el material de otra red (misma regla que el backend: mismo BSSID o mismo SSID de banda gemela); lo pegado a mano se respeta. `selectNetwork` limpia los campos auto-rellenados que no cuadran con el nuevo objetivo y aborta el ataque manual en curso resolviendo los waiters. `simpleAttack` espera acotado (20 s) a que la orquestación anterior se desenrosque en vez de rebotar al instante.
+- **usb_raw.rs:** `material_matches_target()` valida el contenido (MAC_AP del campo 3 en hex puro — los .22000 van sin `:` — o ESSID hex del campo 5); `aic_cache_state` filtra por esa regla y **no reutiliza ni restaura** material ajeno.
+- **crack_plan.rs:** `run_hashcat_retry()` reintenta la etapa (máx. 2 × 5 s) cuando hashcat aún está ocupado por la instancia recién cancelada; un hashcat externo sigue abortando con el mensaje honesto. `is_hashcat_instance_busy` centraliza la detección.
+
+**Verificación:** arnés JS `test-cont102.cjs` (nuevo, en `%TEMP%\opencode`) reproduce el fallo con los datos reales (PMKID sagemcom vs objetivo MIWIFI): **falla sin el fix, verde con él** (descarte de otra red; gemela por SSID y material manual respetados; cableado de simpleAttack/selectNetwork y del backend comprobado). Rust: `material_matches_target_accepts_twin_band_by_essid` (detectó que los MAC del .22000 no llevan `:`) + `aic_cache_rejects_material_from_other_network` + `hashcat_instance_busy_detected`. `npm run lint` OK (87 invokes / 86 onclicks / 127 handlers), `npx vite build` OK, `cargo test` completo OK, `cargo test --lib` **103 passed / 8 ignored**, `cargo build --release` 0 warnings, `cargo clippy --release --lib` 0 warnings.
+
+**Release 1.0.118:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.118_x64-setup.exe`, **72.710.170 B**. Instalado `/S`, `ProductVersion=1.0.118` verificada; dist embebido contiene los mensajes nuevos.
+
+**Pendientes honestos:** la reproducción E2E del caso exacto (captura sagemcom → cambiar a MIWIFI → Atacar) requiere UAC + hardware y queda para la próxima sesión al aire; no se pudo verificar el arranque por título esa vez (el lanzador abre UAC y quedó abierto — acéptalo/cancélalo). El reintento de hashcat puede sumar hasta 10 s por etapa sólo cuando el lock está ocupado. Las capturas Npcap antiguas acumuladas en `%LOCALAPPDATA%\UIFIPILL` no se tocan (limpieza manual del usuario).

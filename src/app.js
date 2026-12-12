@@ -23,6 +23,53 @@ window.escAttr = escAttr;
 // heredada de E0-18 2026-11-27). El Modo IA se eliminó el 2026-12-10.
 window.confirmStep = async function () { return true; };
 
+// 1.0.118: origen de los .22000/.pcap que la app auto-rellena en los campos.
+// Evita crackear material de OTRA red al cambiar de objetivo (medido
+// 2026-12-12 12:21: atacando MIWIFI_APUM se reutilizó el PMKID de
+// sagemcomDEF0 porque `ultra-hash`/`crack-hash` conservaban la ruta
+// compartida de la captura anterior). El material pegado a mano NO se
+// registra, así que se sigue respetando tal cual.
+window._materialOrigin = window._materialOrigin || new Map();
+function markMaterialOrigin(path, bssid, ssid) {
+  const key = String(path || '').trim().toLowerCase();
+  if (!key) return;
+  window._materialOrigin.set(key, {
+    bssid: String(bssid || '').toUpperCase(),
+    ssid: String(ssid || ''),
+  });
+}
+function materialOriginFor(path) {
+  return window._materialOrigin.get(String(path || '').trim().toLowerCase()) || null;
+}
+// Misma regla que el backend: cuenta el mismo BSSID o el mismo SSID (banda
+// gemela del mismo equipo). Sin datos comparables (ataque solo-material) se
+// acepta para no romper el flujo Pwnagotchi/externo.
+function materialBelongsToTarget(path, bssid, ssid) {
+  const org = materialOriginFor(path);
+  if (!org) return true;
+  const tb = String(bssid || '').toUpperCase();
+  const ts = String(ssid || '');
+  const bssidComparable = !!(org.bssid && tb);
+  const ssidComparable = !!(org.ssid && ts);
+  if (bssidComparable && org.bssid === tb) return true;
+  if (ssidComparable && org.ssid === ts) return true;
+  if (!bssidComparable && !ssidComparable) return true;
+  return false;
+}
+function shouldDropMaterial(path, bssid, ssid) {
+  return !!(path && (bssid || ssid) && !materialBelongsToTarget(path, bssid, ssid));
+}
+// Limpia los campos de material que apunten a una ruta descartada.
+function forgetMaterialPath(path) {
+  const key = String(path || '').trim().toLowerCase();
+  if (!key) return;
+  ['ultra-hash', 'crack-hash', 'crackx-hash', 'insp-hash', 'convert-native-pcap'].forEach((id) => {
+    const node = $(id);
+    if (node && String(node.value || '').trim().toLowerCase() === key) node.value = '';
+  });
+}
+// ── fin material origin ──
+
 function el(tag, cls, html) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -293,6 +340,28 @@ window.selectNetwork = function (bssid, ssid, signal, channel, security) {
   // Captura reutilizable: si ya teníamos .22000 del objetivo ANTERIOR, no
   // vale para la red NUEVA -> no se hereda ni se lanza crack sobre él.
   if (changed) {
+    // 1.0.118: al cambiar de objetivo, el material auto-rellenado de la red
+    // anterior NO se hereda (causa del crack de sagemcomDEF0 como MIWIFI).
+    // Se limpian solo las rutas que la app marcó como suyas; lo pegado a mano
+    // se conserva (materialOriginFor === null).
+    const limpiados = [];
+    ['ultra-hash', 'crack-hash', 'crackx-hash', 'insp-hash', 'convert-native-pcap'].forEach((id) => {
+      const node = $(id);
+      if (!node) return;
+      const v = String(node.value || '').trim();
+      if (v && shouldDropMaterial(v, bssid, ssid)) { node.value = ''; limpiados.push(v); }
+    });
+    if (limpiados.length) {
+      log('[material] Campos de hash/captura limpiados al cambiar de objetivo (eran de otra red): ' + limpiados.length + '.', 'warn');
+    }
+    // 1.0.118: un ataque manual en curso no puede seguir "vivo" hacia el nuevo
+    // objetivo: se aborta de verdad (waiter resuelto) para que no quede el
+    // «Ya hay un ataque en curso» ni un plan/hashcat solapado al relanzar.
+    if (window._simpleOrchestrating || currentAttackId) {
+      log('[safety] Cambio de objetivo: se aborta el ataque manual en curso y no se hereda al nuevo objetivo.', 'warn');
+      window._simpleStop = true;
+      try { if (window._resolveAttackWaiters) window._resolveAttackWaiters(); } catch (e) {}
+    }
     if (window._autoCrackTried) window._autoCrackTried.clear(); // M-13: nuevo objetivo → volver a intentar
     window._aicHuntStopRequested = true; // parar bucle AIC del objetivo anterior
     window._aicHuntActive = false;
@@ -4046,6 +4115,7 @@ window.startAutoAttack = async function () {
         (c.messages || []).forEach(m => log('[convert] ' + m, 'info'));
         if (c.success && c.hash_count > 0) {
           natHash = c.output_file;
+          markMaterialOrigin(c.output_file, bssid, '');
           const cx = $('crack-hash'); if (cx) cx.value = c.output_file;
           const ih = $('insp-hash'); if (ih) ih.value = c.output_file;
           return true;
@@ -4480,8 +4550,19 @@ window.simpleAttack = async function () {
   // orquestador que compita por claimAttack al liberarse la antena
   // (medido 2026-12-11: dos esperas entrelazadas Livebox y TP-Link).
   if (window._simpleOrchestrating) {
-    log('⚠️ Ya hay un ataque en curso; deténlo antes de lanzar otro.', 'warn');
-    return;
+    // 1.0.118: tras cancelar por cambio de objetivo, la orquestación anterior
+    // puede tardar en desenroscar (waiter del plan). Esperar acotado evita el
+    // «Ya hay un ataque en curso» justo después de terminar/cancelar el plan.
+    log('El ataque anterior aún está cerrando; se espera (máx 20 s)…', 'warn');
+    const t0 = Date.now();
+    while (window._simpleOrchestrating && Date.now() - t0 < 20000) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (window._simpleOrchestrating) {
+      log('⚠️ Ya hay un ataque en curso; deténlo antes de lanzar otro.', 'warn');
+      return;
+    }
+    log('Orquestación anterior liberada; sigue el ataque.', 'info');
   }
   window._simpleOrchestrating = true;
   const clearOrch = () => { window._simpleOrchestrating = false; };
@@ -4689,6 +4770,22 @@ window.simpleAttack = async function () {
       bssid = valOrEmpty($('ultra-bssid')?.value) || '';
       log(`[material] Sin red seleccionada. Usando SSID='${ssid || ''}' BSSID='${bssid || ''}' para el plan (hints/keygen si aplican).`, 'info');
     }
+    // 1.0.118: no reutilizar material auto-rellenado de OTRA red. Medido
+    // 2026-12-12: `ultra-hash` conservaba el .22000 de sagemcomDEF0 y atacar
+    // MIWIFI imprimía «Usando hash .22000 existente» (sin capturar) y luego
+    // crackeaba el PMKID ajeno. Se descarta y se captura de nuevo.
+    if (providedHash && shouldDropMaterial(providedHash, bssid, ssid)) {
+      const org = materialOriginFor(providedHash);
+      log(`[material] Ignorado .22000 de otra red (${(org && (org.ssid || org.bssid)) || '?'}): ${providedHash}. Se captura de nuevo para ${ssid || bssid}.`, 'warn');
+      forgetMaterialPath(providedHash);
+      providedHash = '';
+    }
+    if (providedPcap && shouldDropMaterial(providedPcap, bssid, ssid)) {
+      const org = materialOriginFor(providedPcap);
+      log(`[material] Ignorada captura de otra red (${(org && (org.ssid || org.bssid)) || '?'}): ${providedPcap}. Se captura de nuevo para ${ssid || bssid}.`, 'warn');
+      forgetMaterialPath(providedPcap);
+      providedPcap = '';
+    }
     renderTargetBar();
 
     // 1) Perfil (informativo, solo si hay BSSID conocido)
@@ -4789,6 +4886,7 @@ const m = await window.__invoke('activate_monitor', { ifaceGuid: natGuid, channe
             // crack luego fallaba con "No existe el hash"/"0 lineas WPA*".
             if (r && r.hash22000 && r.success) {
               hashFile = r.hash22000;
+              markMaterialOrigin(hashFile, bssid, ssid);
               const uh = $('ultra-hash'); if (uh) uh.value = hashFile;
               const cx = $('crack-hash'); if (cx) cx.value = hashFile;
               const ih = $('insp-hash'); if (ih) ih.value = hashFile;
@@ -4844,6 +4942,7 @@ const m = await window.__invoke('activate_monitor', { ifaceGuid: natGuid, channe
           log('[deauth-atacar] ' + ((burst && burst.message) || 'sin resultado'), burst && burst.success ? 'ok' : 'warn');
           if (burst && burst.success && burst.output_file) {
             hashFile = burst.output_file;
+            markMaterialOrigin(hashFile, bssid, ssid);
             const uhf = $('ultra-hash'); if (uhf) uhf.value = hashFile;
             const cxf = $('crack-hash'); if (cxf) cxf.value = hashFile;
             const ihf = $('insp-hash'); if (ihf) ihf.value = hashFile;
@@ -4882,6 +4981,7 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
         (conv.messages || []).forEach(m => log('[convert] ' + m, 'info'));
         if (conv.success && conv.hash_count > 0) {
           hashFile = conv.output_file;
+          markMaterialOrigin(hashFile, bssid, ssid);
           log(`[convert] OK: ${conv.hash_count} hash(es) (PMKID=${conv.pmkid_count} handshake=${conv.handshake_count}) → ${hashFile}`, 'ok');
           const uh = $('ultra-hash'); if (uh) uh.value = hashFile;
           const cx = $('crack-hash'); if (cx) cx.value = hashFile;
@@ -6396,6 +6496,7 @@ window.usbRawHandshake = async function () {
         (c.messages || []).forEach(mm => log('[convert] ' + mm, 'info'));
         if (c.success && c.hash_count > 0) {
           convOk = true;
+          markMaterialOrigin(c.output_file, bssid, '');
           const cx = $('crack-hash'); if (cx) cx.value = c.output_file;
           const ih = $('insp-hash'); if (ih) ih.value = c.output_file;
           setSt('✅ .22000 listo: ' + c.hash_count + ' hash(es) — pulsa Crackear', true);
