@@ -6870,3 +6870,17 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.120:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.120_x64-setup.exe`, **72.710.540 B**. Instalado `/S`, `ProductVersion=1.0.120` verificada.
 
 **Pendientes honestos:** sin verificación al aire aún (la prueba real: re-medir con 1.0.120 y ver canales 5 GHz omitidos→AIC y motivos correctos; requiere UAC). El respaldo AIC por canales sin medir suma ~60–70 s cuando hay 5 GHz. best64 en curso: su resultado se anotará cuando termine; si agota sin clave quedan rockyou+2 dígitos (~50 min) o atacar TP-Link (cliente real ya medido). La medición sigue siendo cota inferior.
+
+## 2026-12-13 (cont. 106) - El presupuesto de etapa cubre el arranque de hashcat; release 1.0.121
+
+**Diagnóstico (medido 2026-12-13 sobre el `.22000` real de sagemcomDEF0, 5 hashes, hashcat instalado):** el `stage_budget_secs` de 1.0.112 (suelo 20 s) calculaba solo el espacio a 473 kH/s e ignoraba el arranque de hashcat: warm ≈6 s, pero el **primer `-a 3` en frío tarda 35 s** compilando el kernel OpenCL. Las máscaras triviales (10 y 65.536 candidatas) morían a mitad de compilación, la caché de kernel nunca se escribía y cada auto-crack repetía el mismo `TIMEOUT`; rockyou (presupuesto 30 s < ~6 s de arranque + 29,7 s de crack) tampoco llegaba a agotarse en modo acotado. Es un defecto de presupuesto, no del plan ni de hashcat.
+
+**Cambio 1.0.121 (`crack_plan.rs`):** `stage_budget_secs = (HASHCAT_OVERHEAD_SECS + keyspace/473_000).clamp(50, 90)`, con `HASHCAT_OVERHEAD_SECS = 20` y suelo `STAGE_BUDGET_FLOOR_SECS = 50` (cubre la compilación en frío); sin keyspace se mantiene 60 s y las etapas grandes siguen capadas a 90 s. Test `stage_budget_scales_and_caps` ampliado (rockyou y máscaras de 500/65.536 → 50; bucle que exige ≥ 50 para todo keyspace). No cambia la clasificación: `-3` sigue siendo `stage-timeout` y **no** se registra como `exhausted` (`crack_plan.rs:1236`), así que el ledger no se envenena.
+
+**Estado del crack best64 (pendiente honesto):** `%TEMP%\uifipill\crack_best64.log` se cortó a las **01:11** en **25,51 %** (281,8 M/1104,5 M), `Recovered 0/1`, sin proceso hashcat vivo y **sin `hashcat.restore`** → no reanudable, hay que relanzar. Ese log iba a **91 kH/s** (no ~473 kH/s): medir la causa antes de estimar duraciones.
+
+**Verificación:** `npm run lint` OK (**88 invokes / 86 onclicks / 127 handlers**), `npx vite build` OK, `cargo test` completo OK, `cargo test --lib` **109 passed / 8 ignored**, `cargo build --release` 0 warnings, `cargo clippy --release --lib` 0 warnings.
+
+**Release 1.0.121:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.121_x64-setup.exe`, **72.709.362 B**. Instalado `/S`, `ProductVersion=1.0.121` verificada (13/12 10:36).
+
+**Pendientes honestos:** sin verificación al aire de 1.0.120/1.0.121 (requiere UAC: medir clientes, ver canales 5 GHz omitidos→AIC y motivos). best64 sin completar (ver arriba). La medición sigue siendo cota inferior.

@@ -406,4 +406,16 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   material por BSSID junto a la captura, M-13 solo tras plan completado,
   `crack_attempted` anti-doble-plan y detalle SKIP (con fecha del ledger)
   en el log del auto-crack. Verificación HW pendiente (lógica por tests).
+- **E0-40 - Presupuesto de etapa con arranque de hashcat (2026-12-13, cont. 106)**:
+  el presupuesto de 1.0.112 (suelo 20 s, solo `keyspace/473_000`) no cubría el
+  arranque de hashcat: warm ≈6 s y el primer kernel `-a 3` en frío ≈35 s, así
+  que las máscaras triviales morían a mitad de compilación (la caché nunca se
+  escribía y cada auto-crack repetía el TIMEOUT) y rockyou (30 s) no llegaba a
+  agotarse en modo acotado. CA: `stage_budget_secs = (20 + ks/473_000).clamp(50, 90)`,
+  sin keyspace 60 s; `-3` sigue siendo `stage-timeout` y **no** se registra en el
+  ledger como `exhausted`; test `stage_budget_scales_and_caps` ampliado (rockyou
+  y máscaras → 50, bucle que exige ≥ 50). Verificado: lint 88/86/127, vite,
+  `cargo test` completo, `cargo test --lib` 109 passed / 8 ignored, build y
+  clippy 0 warnings; NSIS 1.0.121 instalado (`ProductVersion=1.0.121`).
+  Verificación al aire pendiente (D-24).
 

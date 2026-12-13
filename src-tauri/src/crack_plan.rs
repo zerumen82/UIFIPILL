@@ -376,12 +376,27 @@ fn current_year() -> i32 {
 
 /// 1.0.112: presupuesto por etapa en modo acotado (auto-crack), a la tasa
 /// MEDIDA de esta GPU en -m 22000 (473 kH/s): ~lo que tardaría el espacio
-/// completo, con suelo 20 s y techo 90 s. Sin esto, best64 (918 M ≈
-/// 32 min) consumía los 5 min del auto-crack y las etapas posteriores
-/// (híbridos/máscaras) nunca se alcanzaban (WIFI2, 2026-12-11).
+/// completo, con techo 90 s. Sin esto, best64 (918 M ≈ 32 min) consumía
+/// los 5 min del auto-crack y las etapas posteriores (híbridos/máscaras)
+/// nunca se alcanzaban (WIFI2, 2026-12-11).
+///
+/// 1.0.121: el presupuesto debe cubrir también el ARRANQUE de hashcat
+/// dentro del deadline (medido 2026-12-13 sobre el .22000 real de
+/// sagemcomDEF0, 5 hashes, hashcat instalado): warm ≈6 s (init de
+/// dispositivo + carga de kernel), pero el primer `-a 3` sin `amp_a3`
+/// cacheado tarda **35 s** en compilar el kernel OpenCL. Con el suelo
+/// anterior de 20 s, las máscaras triviales (10 y 65.536 candidatas)
+/// morían a mitad de compilación —la caché nunca se escribía y cada
+/// auto-crack repetía el mismo TIMEOUT— y rockyou (presupuesto 30 s <
+/// ~6 s de arranque + 29,7 s de crack a 473 kH/s) tampoco llegaba
+/// nunca a agotarse en modo acotado. Ahora: overhead fijo de arranque
+/// (20 s) + keyspace/tasa, con suelo de 50 s (cubre la compilación en
+/// frío) y el mismo techo de 90 s para las etapas grandes.
+const HASHCAT_OVERHEAD_SECS: u64 = 20;
+const STAGE_BUDGET_FLOOR_SECS: u64 = 50;
 fn stage_budget_secs(keyspace: Option<u64>) -> u64 {
     match keyspace {
-        Some(ks) => (ks / 473_000).clamp(20, 90),
+        Some(ks) => (HASHCAT_OVERHEAD_SECS + ks / 473_000).clamp(STAGE_BUDGET_FLOOR_SECS, 90),
         None => 60,
     }
 }
@@ -1840,11 +1855,21 @@ mod tests {
 
     #[test]
     fn stage_budget_scales_and_caps() {
-        // 1.0.112: rockyou cabe (~30 s a 473 kH/s); best64 se capa a 90 s.
+        // 1.0.112: best64 se capa a 90 s. 1.0.121: rockyou necesita
+        // arranque (~6 s) + crack (~30 s) ⇒ 50 s; una máscara trivial
+        // necesita el suelo de 50 s para sobrevivir a la primera
+        // compilación del kernel -a 3 en frío (medida: 35 s total).
         assert_eq!(stage_budget_secs(None), 60);
-        assert_eq!(stage_budget_secs(Some(14_344_391)), 30);
+        assert_eq!(stage_budget_secs(Some(14_344_391)), 50);
         assert_eq!(stage_budget_secs(Some(918_040_064)), 90);
-        assert_eq!(stage_budget_secs(Some(500)), 20);
+        assert_eq!(stage_budget_secs(Some(500)), 50);
+        assert_eq!(stage_budget_secs(Some(65_536)), 50);
+        // Ninguna etapa con keyspace debe tener menos que el arranque
+        // medido: un presupuesto menor mata hashcat antes de probar
+        // ni una candidata en frío.
+        for ks in [10u64, 65_536, 1_000_000, 14_344_391] {
+            assert!(stage_budget_secs(Some(ks)) >= 50, "keyspace {ks}");
+        }
     }
 
     #[test]

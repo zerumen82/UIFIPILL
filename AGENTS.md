@@ -1,5 +1,17 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-13 (versión 1.0.121 — presupuesto de etapa cubre el arranque de hashcat; checkpoint):**
+> verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **109 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.121_x64-setup.exe` (72.709.362 B) + reinstall `/S`
+> (ProductVersion 1.0.121 verificada).
+> `stage_budget_secs` = 20 s de arranque + keyspace/473 kH/s, suelo 50 s: el
+> primer `-a 3` en frío compila kernel ~35 s, y con el suelo de 20 s las
+> máscaras morían a mitad (caché nunca escrita) y rockyou no agotaba en modo
+> acotado. `-3` sigue sin registrar `exhausted`. best64 quedó **interrumpido**
+> al 25,51 % (D-23). Detalle cont. 106.
+>
 > **NOTA 2026-12-13 (versión 1.0.120 — banda real en medición + mensajes de crack honestos; checkpoint):**
 > verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **109 passed / 8 ignored**,
@@ -668,9 +680,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.106**
-  (reinstalada `/S` currentUser 2026-12-11 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.106_x64-setup.exe` (69.002.225 B);
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.121**
+  (reinstalada `/S` currentUser 2026-12-13 desde
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.121_x64-setup.exe` (72.709.362 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
