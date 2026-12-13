@@ -419,3 +419,20 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   clippy 0 warnings; NSIS 1.0.121 instalado (`ProductVersion=1.0.121`).
   Verificación al aire pendiente (D-24).
 
+- **E0-41 - Triaje OUI/SSID → keyspace y perfil de rendición (2026-12-13, cont. 107)**:
+  el plan offline podía gastar horas a ciegas sobre una clave de etiqueta sin
+  keyspace público. Nueva pieza **aditiva** que identifica al fabricante por OUI
+  y/o patrón de SSID, estima su keyspace y emite un veredicto
+  (`deterministic|feasible|lottery|infeasible|unknown`) con recomendación. Si no
+  hay keyspace (`unknown`) o no cabe en la rendición, `surrender=true` y el plan
+  recomienda la vía no-hash (etiqueta/panel autorizado) en vez de fingir fuerza
+  bruta. Tabla **curada y bundled** en `config/keyspace.json` (`include_str!`):
+  Comtrend, Thomson, TP-Link numérico y Sagemcom ES (**sin** keyspace público:
+  no se inventa). Umbrales en `config/lab.json` → `crack.rateHashesPerSec=473000`,
+  `crack.maxStageHours=2`, `crack.surrenderHours=24` (cero números mágicos).
+  `CrackPlan` gana `profile` y `surrender` (aditivos, `skip_serializing_if`);
+  las máscaras del perfil entran delante de las genéricas y sin duplicarlas; la
+  UI del preview las pinta. Verificado: lint 88/86/127, vite, `cargo test`
+  completo, `cargo test --lib` **117 passed / 8 ignored**, build y clippy 0
+  warnings; NSIS 1.0.122 instalado (`ProductVersion=1.0.122`).
+

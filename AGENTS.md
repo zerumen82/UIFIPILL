@@ -1,5 +1,19 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-13 (versión 1.0.122 — triaje OUI/SSID → keyspace + perfil de rendición; checkpoint):**
+> verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **117 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.122_x64-setup.exe` (72.762.724 B) + reinstall `/S`
+> (ProductVersion 1.0.122 verificada).
+> E0-41: `config/keyspace.json` curado + `keyspace::profile_for` infiere
+> fabricante por OUI/SSID, clasifica el keyspace (`deterministic|feasible|lottery|infeasible|unknown`)
+> y `surrender_for` recomienda etiqueta/panel cuando no hay vía offline (Sagemcom
+> ES sin keyspace público; no se inventa). Aditivo: `CrackPlan.profile/surrender`,
+> máscaras del perfil delante y sin duplicar; umbrales en `config/lab.json`.
+> Fase B (E0-42) acordada solo con `-g` nativo + hcstat2, sin binarios externos.
+> Detalle cont. 107.
+
 > **NOTA 2026-12-13 (versión 1.0.121 — presupuesto de etapa cubre el arranque de hashcat; checkpoint):**
 > verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **109 passed / 8 ignored**,
@@ -681,9 +695,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.121**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.122**
   (reinstalada `/S` currentUser 2026-12-13 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.121_x64-setup.exe` (72.709.362 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.122_x64-setup.exe` (72.762.724 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

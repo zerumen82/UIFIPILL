@@ -7,6 +7,12 @@
     "minFrames": 3,
     "maxFreqs": 20
   },
+  "crack": {
+    "note": "E0-41: triaje de keyspace y perfil de rendicion. rateHashesPerSec es la tasa medida POR DIGEST (1 hash); con N digests el ritmo efectivo de candidatas baja ~N veces. maxStageHours acota UNA etapa del plan automatico; surrenderHours acota el plan completo antes de declarar 'rendicion' (via etiqueta/panel).",
+    "rateHashesPerSec": 473000,
+    "maxStageHours": 2,
+    "surrenderHours": 24
+  },
   "driver": {
     "usbDmaCfgSano": 14685208,
     "rfcsr1Vivo": 241,

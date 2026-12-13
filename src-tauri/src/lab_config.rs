@@ -38,5 +38,9 @@ mod tests {
         assert_eq!(num("clientsScan.minFrames", 0), 3);
         assert_eq!(num("clientsScan.maxFreqs", 0), 20);
         assert_eq!(num("driver.mcuCmdEnable", 0), 0x111c);
+        // E0-41: triaje de keyspace y perfil de rendicion.
+        assert_eq!(num("crack.rateHashesPerSec", 0), 473_000);
+        assert_eq!(num("crack.maxStageHours", 0), 2);
+        assert_eq!(num("crack.surrenderHours", 0), 24);
     }
 }

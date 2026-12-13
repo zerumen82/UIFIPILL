@@ -6884,3 +6884,17 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.121:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.121_x64-setup.exe`, **72.709.362 B**. Instalado `/S`, `ProductVersion=1.0.121` verificada (13/12 10:36).
 
 **Pendientes honestos:** sin verificación al aire de 1.0.120/1.0.121 (requiere UAC: medir clientes, ver canales 5 GHz omitidos→AIC y motivos). best64 sin completar (ver arriba). La medición sigue siendo cota inferior.
+
+## 2026-12-13 (cont. 107) - E0-41: triaje OUI/SSID → keyspace y perfil de rendición (implementado, release pendiente)
+
+**Motivo:** el plan dirigido podía gastar horas sobre una clave de etiqueta sin keyspace público (caso `sagemcomDEF0`: WPA2-PSK de 8–12 caracteres alfanuméricos, 62¹² ≈ 3,2·10²¹). Antes no había forma de decir «esto no se crackea offline; ve a la etiqueta/panel» sin que sonara a excusa. E0-41 lo convierte en dato.
+
+**Cambio:** nueva tabla curada y bundled en `config/keyspace.json` (`include_str!` en `src-tauri/src/keyspace.rs`), con cuatro patrones **documentados/implementados**: Comtrend (keygen determinista), Thomson (21.840.192), TP-Link numérico (8 dígitos, confianza baja) y Sagemcom ES (**keyspace desconocido**, sin inventar). Umbrales en `config/lab.json`: `crack.rateHashesPerSec=473000`, `crack.maxStageHours=2`, `crack.surrenderHours=24`. `keyspace::profile_for(ssid, bssid)` infiere fabricante por OUI (`44:D4:54` y `D8:A7:56` = Sagemcom Broadband SAS, verificado en maclookup) o regex de SSID, calcula keyspace (explícito o suma de máscaras) y clasifica `deterministic|feasible|lottery|infeasible|unknown`. `surrender_for` devuelve `surrender=true` cuando no hay keyspace público o supera la rendición, con recomendación explícita de etiqueta/panel (acceso autorizado). `CrackPlan` gana `profile` y `surrender` aditivos (`skip_serializing_if`); las máscaras del perfil se insertan delante de las genéricas y se deduplican; la UI del preview pinta perfil, veredicto y rendición.
+
+**Honestidad (regla 2):** un fabricante sin perfil no se declara inviable (el plan genérico sigue teniendo sentido). `unknown` solo aparece con un patrón positivo (Sagemcom). El veredicto es orientativo y se calcula a la tasa medida **por digest**; con N digests el tiempo real crece ~N.
+
+**Verificación:** `npm run lint` OK (**88 invokes / 86 onclicks / 127 handlers**), `npx vite build` OK, `cargo test` completo OK, `cargo test --lib` **117 passed / 8 ignored** (8 tests nuevos: 7 en `keyspace.rs` + 1 de integración en `crack_plan.rs`), `cargo build --release` 0 warnings, `cargo clippy --release --lib` 0 warnings.
+
+**Estado:** implementado y verificado. **Release 1.0.122:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.122_x64-setup.exe`, **72.762.724 B**. Instalado `/S`, `ProductVersion=1.0.122` verificada (13/12).
+
+**Siguiente:** fase B (E0-42: reglas `-g` nativas con semilla reproducible + `--markov-hcstat2`, sin binarios externos, acordado con el usuario) → release 1.0.123. Verificación al aire de la medición/crack sigue pendiente (D-24).

@@ -5206,6 +5206,18 @@ window.ultraPlanPreview = async function () {
     const lines = [];
     lines.push(`Hash: ${plan.hash_file}`);
     lines.push(`SSID: ${plan.ssid || '(vacío)'}  BSSID: ${plan.bssid || '(vacío)'}`);
+    if (plan.profile) {
+      const p = plan.profile;
+      const ks = (p.keyspace != null) ? ` ~${p.keyspace.toLocaleString()} candidatas` : ' keyspace desconocido';
+      lines.push(`Perfil: ${p.vendor} — ${p.matched_by} · confianza ${p.confidence} · ${p.verdict}${ks}`);
+      if (p.note) lines.push(`  ${p.note}`);
+      if (p.source) lines.push(`  Fuente: ${p.source}`);
+    }
+    if (plan.surrender) {
+      const s = plan.surrender;
+      lines.push(`Rendición: ${s.surrender ? 'SÍ' : 'no'} — ${s.reason}`);
+      if (s.recommendation) lines.push(`  Recomendación: ${s.recommendation}`);
+    }
     if (plan.cracked_already) lines.push('⚠️ Ya existe .cracked para este hash (ya está resuelto).');
     lines.push('Etapas (en orden):');
     (plan.stages || []).forEach((s, i) => {

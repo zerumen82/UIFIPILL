@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "note": "E0-41: triaje OUI/SSID -> keyspace. LOCAL-FIRST: tabla curada y bundled (include_str!). Solo patrones documentados o ya implementados; cuando no hay keyspace se dice 'unknown' y el plan recomienda la via no-hash (etiqueta/panel autorizado). NO inventar un keyspace Sagemcom-ES: no existe publicado y verificarlo es trabajo de campo, no de codigo.",
+  "patterns": [
+    {
+      "id": "comtrend",
+      "vendor": "Comtrend / Jazztel",
+      "match": {
+        "ssidRegex": "(?i)^(jazztel_|wlan_)[0-9a-f]{4}$"
+      },
+      "masks": [],
+      "keyspace": 1,
+      "confidence": "deterministic",
+      "note": "La clave se deriva del SSID+BSSID con el keygen Comtrend ya implementado (1 candidato). El plan la verifica directamente; no es fuerza bruta.",
+      "source": "src-tauri/src/keygen.rs (Comtrend)"
+    },
+    {
+      "id": "thomson",
+      "vendor": "Thomson / SpeedTouch (Movistar, Orange, ...)",
+      "match": {
+        "ssidRegex": "(?i)^(thomson|speedtouch|orange[-_]|infinitum|bbox[-_]|dmax|bigpond|o2wireless|otenet|cyta|tn_private|blink)[0-9a-f]{6}$"
+      },
+      "masks": [],
+      "keyspace": 21840192,
+      "confidence": "deterministic",
+      "note": "Busqueda Thomson acotada (SHA1 CP+ANO+SEMANA, dic 2004-2012): 21.840.192 candidatas. CPU con threads; el plan las verifica con hashcat.",
+      "source": "src-tauri/src/keygen.rs (Thomson/RouterKeygen)"
+    },
+    {
+      "id": "tplink_numeric",
+      "vendor": "TP-Link (clave numerica de fabrica)",
+      "match": {
+        "ssidRegex": "(?i)^tp[-_]?link[_-]?[0-9a-f]{4}$"
+      },
+      "masks": [
+        "?d?d?d?d?d?d?d?d"
+      ],
+      "keyspace": null,
+      "confidence": "low",
+      "note": "Muchos modelos TP-Link domesticos salen de fabrica con 8 digitos, pero NO todos (otros usan clave derivada o aleatoria). Se ofrece la mascara mas probable como pista, no como certeza.",
+      "source": "Listas publicas de keyspace de routers (TP-Link TL-WR, 8 digitos); verificacion pendiente por modelo."
+    },
+    {
+      "id": "sagemcom_es",
+      "vendor": "Sagemcom",
+      "match": {
+        "oui": [
+          "44:D4:54",
+          "D8:A7:56"
+        ],
+        "ssidRegex": "(?i)^sagemcom"
+      },
+      "masks": [],
+      "keyspace": null,
+      "confidence": "none",
+      "note": "Defaults de Sagemcom (Yoigo/MasMovil/Orange ES) suelen venir en la etiqueta del router, alfanumericos de 8-12 caracteres. No hay keyspace publico verificado: ni routerkeygen ni las listas de keyspace cubren Sagemcom-ES. El plan offline es inviable para una clave de etiqueta.",
+      "source": "IEEE OUI 44:D4:54 y D8:A7:56 = Sagemcom Broadband SAS; ausencia de keyspace publico verificada 2026-12."
+    }
+  ]
+}

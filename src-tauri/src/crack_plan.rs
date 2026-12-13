@@ -4,6 +4,7 @@ use crate::commands::CmdResponse;
 use crate::crack::valid_mask;
 use crate::crack_ledger;
 use crate::keygen::{self, KeygenAlg};
+use crate::keyspace;
 use crate::tools_detect::resolve_tool;
 use crate::AppState;
 use serde::Serialize;
@@ -36,6 +37,12 @@ pub struct CrackPlan {
     pub bssid: String,
     pub stages: Vec<PlanStage>,
     pub cracked_already: bool,
+    /// E0-41: fabricante inferido por OUI/SSID y su keyspace (None = sin match).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<keyspace::VendorProfile>,
+    /// E0-41: veredicto de rendicion (None = sin perfil que juzgar).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surrender: Option<keyspace::Surrender>,
 }
 
 fn cracked_path(hash_file: &str) -> PathBuf {
@@ -405,6 +412,9 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
     let cracked_already = read_cracked_matching(hash_file).is_some();
     let hc_ok = hashcat_prog().is_ok();
     let mut stages: Vec<PlanStage> = Vec::new();
+    // E0-41: perfil del fabricante por OUI/SSID. Aditivo: si no hay match, el
+    // plan actual sigue igual.
+    let profile = keyspace::profile_for(ssid, bssid);
 
     // 1) Keygen determinista (CPU, sin GPU)
     let alg = keygen::detect_alg(ssid);
@@ -440,8 +450,48 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         KeygenAlg::None => {}
     }
 
+    // 1.5) E0-41: máscaras documentadas del FABRICANTE (perfil OUI/SSID),
+    // delante de las genéricas. El keyspace manda en el veredicto; la máscara
+    // solo se habilita si cabe en el presupuesto de etapa (≤10^8, igual que las
+    // genéricas). Si no, se muestra con su coste real y el motivo.
+    if let Some(prof) = &profile {
+        for (i, m) in prof.masks.iter().enumerate() {
+            let ks = mask_keyspace(m);
+            let within = ks.map(|k| k > 0 && k <= 100_000_000u64).unwrap_or(false);
+            stages.push(PlanStage {
+                id: format!("mask_profile_{}", i),
+                label: format!("Máscara: {}", m),
+                kind: "mask".into(),
+                keyspace: ks,
+                why: format!(
+                    "Perfil {} ({}) — {} — fuente: {}",
+                    prof.vendor,
+                    prof.confidence,
+                    prof.note,
+                    prof.source.as_deref().unwrap_or("tabla local")
+                ),
+                enabled: hc_ok && within,
+                path: None,
+                skip_reason: if !hc_ok {
+                    Some("hashcat.exe no disponible".into())
+                } else if !within {
+                    Some(format!(
+                        "Perfil {}: máscara fuera del presupuesto de etapa (≤10^8); veredicto {}",
+                        prof.vendor, prof.verdict
+                    ))
+                } else {
+                    None
+                },
+            });
+        }
+    }
+
     // 2) Máscaras derivadas (bajo coste → mayor)
     let mut masks = derive_masks(ssid);
+    // No duplicar una máscara que ya trae el perfil del fabricante.
+    if let Some(prof) = &profile {
+        masks.retain(|(m, _)| !prof.masks.iter().any(|x| x == m));
+    }
     masks.sort_by_key(|(m, _)| mask_keyspace(m).unwrap_or(u64::MAX));
     for (i, (m, why)) in masks.into_iter().enumerate() {
         let ks = mask_keyspace(&m);
@@ -742,6 +792,8 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         bssid: bssid.to_string(),
         stages,
         cracked_already,
+        surrender: keyspace::surrender_for(profile.as_ref()),
+        profile,
     }
 }
 
@@ -1187,6 +1239,23 @@ pub async fn crack_plan_run_bg(
             lines.push(format!("Ya crackeado: {}", read_cracked_matching(&hash_file).unwrap_or_default()));
         } else {
             let started = std::time::Instant::now();
+            // E0-41: perfil y veredicto de rendición también en el run (no solo
+            // en el preview). Informativo: el plan sigue con sus etapas.
+            if let Some(p) = &plan.profile {
+                let ks = p.keyspace.map(|k| format!("~{k} candidatas")).unwrap_or_else(|| "keyspace desconocido".into());
+                let line = format!("[plan] Perfil {} ({}): {} — {}", p.vendor, p.matched_by, p.verdict, ks);
+                emit_progress(&app2, &attack_id, &format!("{}\n", line));
+                lines.push(line);
+            }
+            if let Some(s) = &plan.surrender {
+                let line = if s.surrender {
+                    format!("[plan] RENDICIÓN: {} {}", s.reason, s.recommendation)
+                } else {
+                    format!("[plan] Rendición: no — {}", s.reason)
+                };
+                emit_progress(&app2, &attack_id, &format!("{}\n", line));
+                lines.push(line);
+            }
             for (st_idx, st) in plan.stages.iter().enumerate() {
                 // Progreso visible en la UI: etapa actual, total y tiempo.
                 let _ = app2.emit("attack-stage", serde_json::json!({
@@ -1975,5 +2044,36 @@ mod tests {
         assert!(!supports_pcfg(Some(7)));
         assert!(supports_pcfg(Some(8)));
         assert!(supports_pcfg(Some(9)));
+    }
+
+    #[test]
+    fn plan_uses_vendor_profile_without_duplicating_masks() {
+        // E0-41: el perfil TP-Link aporta la máscara de 8 dígitos delante y
+        // sin duplicar la genérica; Sagemcom no tiene keyspace → rendición.
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("uifipill_e041_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::env::set_var("UIFIPILL_LEDGER_PATH", dir.join("ledger.json"));
+        let hash = dir.join("h.22000");
+        std::fs::write(&hash, "WPA*02*mic*112233445566*aabbccddeeff*4d69*nonce*eframe*00\n").unwrap();
+        let hs = hash.to_string_lossy().into_owned();
+
+        let p = build_plan(&hs, "TP-Link_4F2A", "AA:BB:CC:DD:EE:FF", None);
+        let prof = p.profile.as_ref().expect("perfil TP-Link");
+        assert_eq!(prof.id, "tplink_numeric");
+        let pmask = p.stages.iter().find(|s| s.id == "mask_profile_0").expect("máscara del perfil");
+        assert_eq!(pmask.kind, "mask");
+        assert!(pmask.why.contains("TP-Link"));
+        assert!(pmask.enabled);
+        let n = p.stages.iter().filter(|s| s.label == "Máscara: ?d?d?d?d?d?d?d?d").count();
+        assert_eq!(n, 1, "la máscara de 8 dígitos no debe duplicarse");
+        assert!(!p.surrender.as_ref().map(|s| s.surrender).unwrap_or(false));
+
+        let s = build_plan(&hs, "sagemcomDEF0", "44:D4:54:BC:DE:F7", None);
+        assert_eq!(s.profile.as_ref().map(|p| p.id.as_str()), Some("sagemcom_es"));
+        assert!(s.surrender.as_ref().map(|x| x.surrender).unwrap_or(false));
+
+        std::env::remove_var("UIFIPILL_LEDGER_PATH");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

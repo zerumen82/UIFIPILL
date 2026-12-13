@@ -23,6 +23,7 @@ mod wsl;
 mod usb_raw;
 mod usb_raw_rx;
 mod lab_config;
+mod keyspace;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
