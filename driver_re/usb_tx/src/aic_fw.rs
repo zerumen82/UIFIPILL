@@ -2224,35 +2224,9 @@ fn main() {
                 drain1s(&mut assoc_status);
             }
         }
-        // Control tx audible (iter.4): si el assoc sigue sin respuesta,
-        // deauth a un cliente real medido de este AP (20:FE:00:77:A7:57,
-        // medición 15:21) y contar lo que venga de ese cliente en 3 s.
-        if assoc_status != Some(0) {
-            let ctrl: [u8; 6] = [0x20, 0xFE, 0x00, 0x77, 0xA7, 0x57];
-            let df = build_aic_deauth_frame(bssid, ctrl, 1);
-            for _ in 0..4 {
-                let pkt = build_aic_data_packet(&df, vif, 0xFF, AIC_TXSTATUS_FIXED_RATE | AIC_RATE_6M_20MHZ, TXU_CNTRL_MGMT);
-                let _ = send_aic_data(&h, &pkt, false);
-                std::thread::sleep(Duration::from_millis(80));
-            }
-            let mut ctrl_frames = 0u32;
-            let dlc = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < dlc {
-                let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
-                    Ok(n) => n, Err(_) => continue,
-                };
-                for (rf, f) in rx_frames(&db, n) {
-                    if rf.a1 == ctrl || rf.a2 == ctrl {
-                        ctrl_frames += 1;
-                        if ctrl_frames <= 6 {
-                            let ft2 = (rf.fc >> 2) & 3; let st2 = (rf.fc >> 4) & 0xf;
-                            println!("AIC_WPS_PROBE_CONTROL frame t={} sub={} a1={} a2={} len={}", ft2, st2, mac_str(&rf.a1), mac_str(&rf.a2), rf.len);
-                        }
-                    }
-                }
-            }
-            println!("AIC_WPS_PROBE_CONTROL_DEAUTH frames_cliente={}", ctrl_frames);
-        }
+        // 1.0.124/E0-44: se retiró el «control audible» que hacía deauth a un
+        // cliente hardcodeado (20:FE:00:77:A7:57) de una medición concreta.
+        // Era diagnóstico de una sesión y no debe vivir en un flujo expuesto.
         let estart = build_aic_eapol_start(bssid, sta);
         let mut tx_estart = String::new();
         for _ in 0..2 {

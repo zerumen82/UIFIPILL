@@ -1052,6 +1052,21 @@ pub struct WashEntry {
     pub rssi: Option<i32>,
     pub wps_version: String,
     pub wps_locked: bool,
+    /// E0-43: Config Methods (atributo 0x1008) del IE WPS. Bitmap: 0x0004
+    /// Label, 0x0008 Display, 0x0080 PushButton, 0x0100 Keypad, 0x4000
+    /// PhysicalDisplay. None = el AP no lo anunció (no se inventa).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wps_config_methods: Option<u16>,
+    /// E0-43: Device Password ID (0x1012). 0x0000 Default (PIN), 0x0001
+    /// User-specified, 0x0002 Machine-generated, 0x0004 PushButton, 0x0005 NFC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wps_password_id: Option<u16>,
+    /// E0-43: WPS State (0x1044): 1 = not configured, 2 = configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wps_state: Option<u8>,
+    /// E0-43: Selected Registrar (0x1041) activo en el beacon.
+    #[serde(default)]
+    pub wps_selected_registrar: bool,
     pub essid: String,
 }
 
@@ -1128,6 +1143,11 @@ fn parse_wash(out: &str) -> Vec<WashEntry> {
             rssi,
             wps_version,
             wps_locked,
+            // wash no imprime estos atributos: solo la ruta IE (AIC/monitor).
+            wps_config_methods: None,
+            wps_password_id: None,
+            wps_state: None,
+            wps_selected_registrar: false,
             essid,
         });
     }

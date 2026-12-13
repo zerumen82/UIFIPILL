@@ -432,6 +432,19 @@
                       <button class="atk-btn atk-btn--blue" onclick="aicMon()">&#x1F4E1; Monitor RX (captura)</button>
                     </div>
                     <p class="wiz-desc" style="margin:6px 0">El botón azul encadena deauth + captura EAPOL + <code>.22000</code> + hashcat (medido E2E 2026-12-03). No necesita Npcap ni monitor: es la vía real cuando el AIC8800 es la única antena. Requiere aceptar UAC.</p>
+                    <!-- E0-44: sonda WPS nativa (1 intento) -->
+                    <div style="margin-top:10px;border-top:1px dashed var(--border,#333);padding-top:8px">
+                      <h4 style="margin:4px 0">WPS nativo — 1 intento (red propia)</h4>
+                      <p class="wiz-desc" style="margin:4px 0">Enrollee WPS PIN por USB crudo (sin Npcap). Bloqueo conocido: la asociación puede no completar según AP; si no completa, se dice y no se simula. Tampoco promete la PSK: el worker llega a M3/M4 (verifica la primera mitad del PIN).</p>
+                      <div class="atk-fields">
+                        <div class="field-row"><label>PIN (7 u 8 dígitos):</label><input id="aic-wps-pin" type="text" inputmode="numeric" maxlength="8" placeholder="12345670"></div>
+                        <div class="field-row"><label><input id="aic-wps-own" type="checkbox"> Confirmo que la red es mía o tengo autorización explícita</label></div>
+                      </div>
+                      <div class="wiz-btns">
+                        <button class="atk-btn atk-btn--blue" onclick="aicWpsProbe()">&#x1F511; Sonda WPS (1 intento)</button>
+                      </div>
+                      <div id="aic-wps-result" class="wiz-status" style="margin-top:6px"></div>
+                    </div>
                     <div id="aic-result" class="wiz-status" style="margin-top:8px"></div>
                   </div>
                   </div>

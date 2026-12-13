@@ -1,5 +1,22 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-13 (versión 1.0.124 — detección WPS accionable + sonda WPS nativa con gate; checkpoint):**
+> verde `npm run lint` (89 invokes / 87 onclicks / 128 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **121 passed / 8 ignored**,
+> `cargo test --bin aic_fw` **30 passed**, `cargo build --release` **0 warnings**,
+> `cargo clippy --release --lib` **0 warnings**; NSIS `UIFIPILL_1.0.124_x64-setup.exe`
+> + reinstall `/S` (ProductVersion 1.0.124 verificada).
+> E0-43: `WashEntry` gana `wps_config_methods` (0x1008), `wps_password_id` (0x1012),
+> `wps_state` (0x1044) y `wps_selected_registrar` (0x1041), solo si el IE WPS los
+> trae; parseo único `apply_wps_attr(s)` para AIC (DLT105) y monitor (DLT127);
+> la UI traduce a «PIN etiqueta/pantalla/teclado», «solo PBC», estado y LOCKED.
+> E0-44: comando `aic_wps_probe` (enrollee WPS PIN, 1 intento) + panel «WPS
+> nativo» con checkbox de autorización obligatorio; resultado honesto desde
+> `AIC_WPS_PROBE_RESULT` (`m4 cfg_error=0` = **mitad 1** del PIN; no hay PSK
+> porque el worker no implementa M5–M8). Retirada la MAC hardcodeada
+> `20:FE:00:77:A7:57` del prototipo. Asociación 802.11 del AIC sigue siendo el
+> bloqueo medido: sin ella la UI lo reporta y no se promete nada. Detalle cont. 109.
+
 > **NOTA 2026-12-13 (versión 1.0.123 — reglas generadas reproducibles + markov; checkpoint):**
 > verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **120 passed / 8 ignored**,

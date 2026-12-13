@@ -199,12 +199,16 @@ pub struct ChannelScanStats {
 }
 
 /// Fusiona una entrada WPS en la lista por BSSID (mismo criterio que el
-/// parser DLT105 de usb_raw: rellena huecos, OR en locked).
+/// parser DLT105 de usb_raw: rellena huecos, OR en locked/registrar).
 fn merge_wps_entry(list: &mut Vec<crate::commands::WashEntry>, e: crate::commands::WashEntry) {
     if let Some(idx) = list.iter().position(|x| x.bssid == e.bssid) {
         if list[idx].essid.is_empty() { list[idx].essid = e.essid; }
         if list[idx].channel.is_none() { list[idx].channel = e.channel; }
         if list[idx].wps_version.is_empty() { list[idx].wps_version = e.wps_version; }
+        if list[idx].wps_config_methods.is_none() { list[idx].wps_config_methods = e.wps_config_methods; }
+        if list[idx].wps_password_id.is_none() { list[idx].wps_password_id = e.wps_password_id; }
+        if list[idx].wps_state.is_none() { list[idx].wps_state = e.wps_state; }
+        list[idx].wps_selected_registrar |= e.wps_selected_registrar;
         list[idx].wps_locked |= e.wps_locked;
     } else {
         list.push(e);

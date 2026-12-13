@@ -457,3 +457,40 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   `cargo test --lib` **120 passed / 8 ignored**, build y clippy 0 warnings;
   NSIS 1.0.123 instalado (`ProductVersion=1.0.123`).
 
+- **E0-43 - Detección WPS accionable (2026-12-13, cont. 109)**: la detección
+  WPS (AIC DLT105 y monitor DLT127) solo leía versión (`0x104a`) y AP Setup
+  Locked (`0x1057`). Se añaden al `WashEntry`, **solo si el IE los trae**:
+  `ConfigMethods` (`0x1008`), `DevicePasswordID` (`0x1012`), `WPS State`
+  (`0x1044`) y `SelectedRegistrar` (`0x1041`); el parseo se unifica en
+  `apply_wps_attr`/`apply_wps_attrs` (usb_raw) para que ambas rutas expongan
+  lo mismo, y `merge_wps_entry` los fusiona rellenando huecos. La UI
+  (`wpsDetail`) traduce el bitmap a «PIN etiqueta/pantalla/teclado», «solo PBC
+  (botón)», «sin configurar/configurado» y lo pinta en la tabla wash, en el
+  log de `wash_scan`/`aic_wps_scan` y en el resumen del flujo. Lo que el AP no
+  anuncie queda `None`/`false`: no se inventa. Sigue **sin TX**.
+  Verificado: lint **89/87/128**, vite, `cargo test` completo, `cargo test
+  --lib` **121 passed / 8 ignored**, `cargo test --bin aic_fw` **30 passed**,
+  build y clippy 0 warnings.
+
+- **E0-43b - Sonda WPS nativa con gate de red propia (E0-44, 2026-12-13,
+  cont. 109)**: se expone el prototipo `aic_wps_probe` como acción explícita,
+  no automática. (1) `driver_re/usb_tx/src/aic_fw.rs`: se retiró el bloque de
+  diagnóstico que hacía deauth a un cliente **hardcodeado**
+  (`20:FE:00:77:A7:57`) de una medición concreta; no queda ninguna MAC fija en
+  el flujo. (2) Comando Tauri `aic_wps_probe(bssid, freq, ssid, pin)` en
+  `usb_raw.rs`: valida MAC/BSSID/frecuencia (2412–5865)/SSID (1–32 B)/PIN
+  (7 u 8 dígitos, checksum si 7), lanza el worker elevado en `-Mode wpsprobe`
+  bajo `aic_lock`, y **lee solo la línea real** `AIC_WPS_PROBE_RESULT`
+  (`parse_wps_probe_result`: `assoc`, `identity`, `m1..m4`, `cfg_error`,
+  `eap_fail`, `error=`). Honestidad: `success` exige `m4 && cfg_error==0`,
+  que solo prueba la **mitad 1** del PIN (el worker no implementa M5–M8, así
+  que no hay PSK); sin asociación devuelve «asociación NO completada» y no
+  infiere PIN; si el AP rechaza o no hay M2/M3 se dice con su estado.
+  (3) UI: sección «WPS nativo — 1 intento (red propia)» en el panel AIC con
+  checkbox de autorización obligatorio, PIN y botón `aicWpsProbe()`;
+  registra el objetivo con `ensureAttackTargetAuthorized` y enmascara el PIN
+  en el log. (4) Test `wps_probe_result_parses_only_real_tokens` (M4 OK,
+  sin assoc, ConfigError, arg inválido, sin línea). Sin verificación al aire
+  todavía: la asociación 802.11 del AIC sigue siendo el bloqueo medido
+  (cont. 98); si no completa, la UI lo reporta y no se promete PIN.
+

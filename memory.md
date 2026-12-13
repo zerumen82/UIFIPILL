@@ -6912,3 +6912,26 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Release 1.0.123:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.123_x64-setup.exe`, **72.736.376 B**. Instalado `/S`, `ProductVersion=1.0.123` verificada (13/12).
 
 **Pendientes honestos:** `rules_generated` (717 M) y best64 (918 M) siguen cayendo por `stage-timeout` en el auto-crack acotado de 5 min; su valor real está en el plan manual sin tope. La verificación al aire (D-24) sigue pendiente de UAC/hardware.
+
+## 2026-12-13 (cont. 109) - E0-43: detección WPS accionable (sin TX); E0-44 (WPS nativo) pendiente
+
+**Motivo:** el WPS era un binario (hay/no hay, locked/no locked). El usuario pidió revisar «por dónde podemos ir» y aceptó hacer todas las vías una por una (A detección, B prototipo con gate, C R&D si hace falta).
+
+**Qué se sabía ya (revisión):** el protocolo WPS PIN nativo está implementado y testeado en el worker (`aic_fw.rs`: DH 1536, M1→M2→M3 con E-Hash1/2 y KDF hostap, lectura de M4/config_error; modos `aic_wps_probe`/`aic_sta_probe`/`aic_sta_filter_probe` con ramas en `aic_deauth.ps1`), pero **sin comando Tauri ni UI**. El bloqueo medido (cont. 98) es la asociación 802.11: la vif monitor no ACKea (el AP retransmite el auth) y la vif STA se queda el RX en firmware; `MM_SET_FILTER` no entrega tramas. reaver.exe sigue sin ruta (Npcap #85). Pixie Dust no tiene sentido sin M1/M2 y con nonces modernos.
+
+**Cambio E0-43 (aditivo, sin TX):** `WashEntry` gana `wps_config_methods` (0x1008), `wps_password_id` (0x1012), `wps_state` (0x1044) y `wps_selected_registrar` (0x1041), todos opcionales/false si el IE no los trae. Parseo unificado en `apply_wps_attr`/`apply_wps_attrs` (`usb_raw.rs`) usado por la ruta monitor (DLT127) y la AIC (DLT105); `merge_wps_entry` (`client_scan.rs`) rellena huecos y hace OR en locked/registrar. UI: `wpsDetail(e)` traduce el bitmap a «PIN etiqueta/pantalla/teclado», «solo PBC (botón)», «sin configurar/configurado»; se pinta en la tabla wash, en el log de `wash_scan`/`aic_wps_scan` y en el resumen del flujo. wash (stdout) no imprime estos atributos: sus filas quedan en None, sin inventar.
+
+**Tests:** ampliados `wps_entry_from_beacon_parses_subtypes_1_and_4` (atributos presentes y ausentes) y `wps_ie_synthetic_pcap` (Label|Display|PhysicalDisplay, PIN por defecto, estado configurado).
+
+**Verificación E0-43:** `npm run lint` OK (**89 invokes / 87 onclicks / 128 handlers**), `npx vite build` OK, `cargo test` completo OK (2/2 integración), `cargo test --lib` **121 passed / 8 ignored**, `cargo test --bin aic_fw` **30 passed**, `cargo build --release` 0 warnings, `cargo clippy --release --lib` 0 warnings (un `manual_range_contains` corregido a `(2412..=5865).contains(&freq)`). Sin bump ni commit todavía.
+
+**E0-44 (misma sesión, cont. 109): sonda WPS nativa expuesta con gate.** 
+- `aic_fw.rs`: eliminado el bloque de diagnóstico que deauth-eaba a un cliente **hardcodeado** `20:FE:00:77:A7:57` (medición concreta de 15:21) cuando el assoc no respondía. Ya no queda ninguna MAC fija ni TX a terceros en el flujo. `aic_fw.exe` release reconstruido (**684.032 B**, antes 686.080).
+- `usb_raw.rs`: comando Tauri `aic_wps_probe(bssid, freq, ssid, pin)` con validaciones (MAC, 2412–5865 MHz, SSID 1–32 B, PIN 7/8 dígitos), lanza `aic_deauth.ps1 -Mode wpsprobe` elevado bajo `aic_lock`, limpia `.result/.out/.code`, y parsea **solo** la línea real `AIC_WPS_PROBE_RESULT` con `parse_wps_probe_result` (`assoc=Some(0)`, `identity`, `m1..m4`, `cfg_error=Some(n)`, `eap_fail`, `error=`). `success` = `m4 && cfg_error==0`, que solo prueba la **mitad 1** del PIN: el worker no implementa M5–M8, así que **no hay PSK** y el mensaje lo dice. Sin asociación → «asociación NO completada» y no se infiere nada; `result=2` reintenta el restore del vendor igual que el resto.
+- Registrado en `lib.rs` (**128 comandos**). Test nuevo `wps_probe_result_parses_only_real_tokens` (M4 OK, sin assoc, ConfigError, arg inválido, sin línea).
+- UI: sección «WPS nativo — 1 intento (red propia)» dentro del panel AIC (`index.html`): PIN, checkbox **obligatorio** de autorización y botón `aicWpsProbe()`; usa `ensureAttackTargetAuthorized`, bloquea si `_aicBusy`, enmascara el PIN en el log y muestra `message` + `output` reales.
+- **Sigue sin verificación al aire**: la asociación 802.11 del AIC (cont. 98) no está resuelta; si no completa, la app lo reporta y no se promete PIN. WIFI2 no se toca hasta confirmar propiedad/autorización.
+
+**Ruta C (R&D asociación) no abierta:** queda condicionada a que E0-44 demuestre en un AP propio que el assoc puede completarse; si no, no hay M1/M2 ni Pixie.
+
+**Release 1.0.124 (13/12, tras aprobación del usuario):** bump en los 6 sitios (`package.json`, `package-lock.json` ×2, `tauri.conf.json`, `Cargo.toml`/`Cargo.lock`, badge/ruta en `README.md`). NSIS `UIFIPILL_1.0.124_x64-setup.exe` (**72.766.635 B**); el binario `uifipill.exe` incluido contiene el texto final de «asociación NO completada» (verificado por búsqueda en el ejecutable). Reinstall `/S` con `ExitCode=0`; app instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe` con `ProductVersion=1.0.124` y `FileVersion=1.0.124` verificadas. Sigue **sin verificación al aire** de E0-44 (asociación AIC abierta, cont. 98) y sin tocar WIFI2 sin confirmación de propiedad/autorización.

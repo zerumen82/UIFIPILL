@@ -3337,6 +3337,44 @@ window.wpsBrute = async function () {
 // Pinta SOLO las entradas reales de parse_wash (nada inventado). Clic en fila
 // fusiona el AP en lastNets (si netsh no lo vio) y lo selecciona como objetivo
 // de TODO el tab Ataque (BSSID/SSID/canal sincronizados — regla del canal).
+
+// E0-43: traduce los atributos WPS del IE a algo accionable, sin inventar.
+// `wps_config_methods` es un bitmap (0x0004 Label, 0x0008 Display,
+// 0x0080/0x0280/0x0480 botón, 0x0100 Keypad, 0x2000/0x4000 pantalla física);
+// `wps_password_id` 0/1/2 = PIN (por defecto/usuario/fábrica), 4 = PBC, 5 = NFC.
+function wpsDetail(e) {
+  const m = (e && typeof e.wps_config_methods === 'number') ? e.wps_config_methods : null;
+  const pid = (e && typeof e.wps_password_id === 'number') ? e.wps_password_id : null;
+  const st = (e && typeof e.wps_state === 'number') ? e.wps_state : null;
+  const bits = (b) => (m !== null && (m & b) !== 0);
+  const hasLabel = bits(0x0004);
+  const hasKeypad = bits(0x0100);
+  const hasDisplay = bits(0x0008) || bits(0x2000) || bits(0x4000);
+  const hasPbc = bits(0x0080) || bits(0x0280) || bits(0x0480) || pid === 4;
+  const hasPin = hasLabel || hasKeypad || hasDisplay || pid === 0 || pid === 1 || pid === 2 || pid === 5;
+  let pinSource = '';
+  if (hasLabel) pinSource = 'etiqueta';
+  else if (hasDisplay) pinSource = 'pantalla';
+  else if (hasKeypad) pinSource = 'teclado';
+  else if (pid === 2) pinSource = 'PIN de fábrica';
+  else if (pid === 0 || pid === 1) pinSource = 'PIN por defecto';
+  const methods = !m && pid === null ? ''
+    : hasPin && hasPbc ? 'PIN+PBC'
+    : hasPin ? (pinSource ? 'PIN ' + pinSource : 'PIN')
+    : hasPbc ? 'solo PBC (botón)'
+    : '';
+  const state = st === 1 ? 'sin configurar' : st === 2 ? 'configurado' : '';
+  const tip = [
+    e && e.wps_version ? 'WPS ' + e.wps_version : 'WPS',
+    m !== null ? 'métodos 0x' + m.toString(16).padStart(4, '0') : '',
+    pid !== null ? 'DevicePasswordID ' + pid : '',
+    state ? 'estado: ' + state : '',
+    e && e.wps_locked ? 'AP Setup Locked' : '',
+    e && e.wps_selected_registrar ? 'registrador activo' : '',
+  ].filter(Boolean).join(' · ');
+  return { methods, state, tip, hasPin, hasPbc };
+}
+
 function renderWashRows(entries) {
   const tb = $('wash-tbody');
   const cnt = $('wash-count');
@@ -3358,15 +3396,19 @@ function renderWashRows(entries) {
   }
   tb.innerHTML = entries.map(e => {
     const locked = !!e.wps_locked;
+    const det = wpsDetail(e);
     return '<tr data-bssid="' + escAttr(e.bssid || '') + '"' +
       ' data-ssid="' + escAttr(e.essid || '') + '"' +
       ' data-channel="' + (parseInt(e.channel) || 0) + '"' +
       ' data-wps="' + escAttr(e.wps_version || '') + '"' +
       ' data-locked="' + (locked ? '1' : '0') + '"' +
-      ' style="cursor:pointer" title="Clic: usar como objetivo">' +
+      ' style="cursor:pointer" title="' + escAttr('Clic: usar como objetivo · ' + det.tip) + '">' +
       '<td class="td-bssid">' + esc(e.bssid || '') + '</td>' +
       '<td class="td-num">' + (parseInt(e.channel) || '?') + '</td>' +
-      '<td>' + (e.wps_version ? 'WPS ' + esc(e.wps_version) : '—') + '</td>' +
+      '<td>' + (e.wps_version ? 'WPS ' + esc(e.wps_version) : '—') +
+        (det.methods ? ' <span style="color:var(--muted);font-size:.85em">' + esc(det.methods) + '</span>' : '') +
+        (det.state ? ' <span style="color:var(--muted);font-size:.85em">(' + esc(det.state) + ')</span>' : '') +
+      '</td>' +
       '<td>' + (locked
         ? '<b style="color:var(--red)">LOCKED</b>'
         : '<span style="color:var(--green)">abierta</span>') + '</td>' +
@@ -3426,6 +3468,10 @@ function mergeWpsEntries(entries) {
       wps_known: true,
       wps_version: e.wps_version || '',
       wps_locked: !!e.wps_locked,
+      wps_config_methods: (typeof e.wps_config_methods === 'number') ? e.wps_config_methods : null,
+      wps_password_id: (typeof e.wps_password_id === 'number') ? e.wps_password_id : null,
+      wps_state: (typeof e.wps_state === 'number') ? e.wps_state : null,
+      wps_selected_registrar: !!e.wps_selected_registrar,
       ssid: e.essid || e.ssid || '',
       channel: e.channel || 0,
       measuredAt: Date.now(),
@@ -3435,6 +3481,9 @@ function mergeWpsEntries(entries) {
       match.wps_known = true;
       match.wps_version = e.wps_version || '';
       match.wps_locked = !!e.wps_locked;
+      match.wps_config_methods = (typeof e.wps_config_methods === 'number') ? e.wps_config_methods : null;
+      match.wps_password_id = (typeof e.wps_password_id === 'number') ? e.wps_password_id : null;
+      match.wps_state = (typeof e.wps_state === 'number') ? e.wps_state : null;
       if (!match.ssid && (e.essid || e.ssid)) match.ssid = e.essid || e.ssid;
       if (!match.channel && e.channel) match.channel = e.channel;
     }
@@ -3468,7 +3517,10 @@ window.doWashScan = async function () {
     mergeWpsEntries(entries);
     log('Wash: ' + n + ' red' + (n === 1 ? '' : 'es') + ' WPS.' + (n ? ' Clic en una fila para usarla como objetivo.' : ''), n ? 'ok' : 'warn');
     entries.forEach(function(e) {
-      const wps = e.wps_version ? ('WPS ' + e.wps_version + (e.wps_locked ? ' LOCKED' : '')) : 'sin WPS';
+      const d = wpsDetail(e);
+      const wps = e.wps_version
+        ? ('WPS ' + e.wps_version + (d.methods ? ' · ' + d.methods : '') + (d.state ? ' · ' + d.state : '') + (e.wps_locked ? ' LOCKED' : ''))
+        : 'sin WPS';
       log(' ' + e.bssid + ' CH' + (e.channel || '?') + ' ' + wps + ' ' + (e.essid || ''), e.wps_locked ? 'warn' : 'info');
     });
     updateProgress(100, n ? `${n} APs WPS encontrados` : 'Sin resultados WPS');
@@ -6271,6 +6323,47 @@ window.aicHandshake = async function () {
     return false;
   }
 };
+// E0-44: sonda WPS nativa (enrollee AIC, 1 intento). Exige confirmación
+// explícita de red propia/autorizada; NO promete PSK (el worker llega a M3/M4,
+// primera mitad del PIN). Si la asociación no completa, se reporta tal cual.
+window.aicWpsProbe = async function () {
+  const out = $('aic-wps-result');
+  const set = (m) => { if (out) out.textContent = m; };
+  const bssid = (($('aic-bssid') || {}).value || '').trim() || (typeof getSelectedBssid === 'function' ? (getSelectedBssid() || '') : '');
+  const ssid = (($('aic-ssid') || {}).value || '').trim() || (typeof targetSsid === 'function' ? (targetSsid() || '') : '');
+  const freq = parseInt(($('aic-freq') || {}).value, 10) || window.channelToFreqMhz(selectedChannel()) || 0;
+  const pin = (($('aic-wps-pin') || {}).value || '').trim();
+  const own = !!($('aic-wps-own') || {}).checked;
+  const macRe = /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/;
+  if (!macRe.test(bssid)) { set('❌ BSSID inválido.'); return false; }
+  if (!ssid) { set('❌ SSID obligatorio (red oculta: escríbelo).'); return false; }
+  if (!freq) { set('❌ Indica la frecuencia (MHz) o selecciona una red del escaneo.'); return false; }
+  if (!/^\d{7,8}$/.test(pin)) { set('❌ PIN: 7 u 8 dígitos.'); return false; }
+  if (!own) { set('❌ Marca la confirmación de red propia/autorizada: es una transmisión al AP.'); return false; }
+  if (window._aicBusy) { set('⚠️ Captura AIC en curso; no se lanza otra en paralelo.'); return false; }
+  if (!(await window.ensureAttackTargetAuthorized({ bssid, ssid, freq, source: 'aicWpsProbe' }))) {
+    set('❌ Objetivo sin BSSID válido.'); return false;
+  }
+  window._aicCancelRequested = false;
+  set('Sonda WPS: un intento de PIN (M1→M4). Acepta UAC; la antena se restaura sola.');
+  log('[wps] sonda nativa 1 intento: ' + bssid + ' ' + freq + 'MHz PIN ' + pin.replace(/\d(?=\d{2})/g, '•'), 'warn');
+  window._aicBusy = true;
+  try {
+    const r = await window.__invoke('aic_wps_probe', { bssid, freq, ssid, pin });
+    const msg = (r && r.message) || 'sin mensaje';
+    set(((r && r.success) ? '✅ ' : '⚠️ ') + msg);
+    log('[wps] ' + msg, (r && r.success) ? 'ok' : 'warn');
+    if (r && r.output) log(r.output, 'output');
+    return !!(r && r.success);
+  } catch (e) {
+    set('❌ ' + e);
+    log('[wps] sonda: ' + e, 'error');
+    return false;
+  } finally {
+    window._aicBusy = false;
+    window._aicLastCaptureEnd = Date.now();
+  }
+};
 window.aicMon = async function () {
   const out = $('aic-result');
   const set = (m) => { if (out) out.textContent = m; };
@@ -6579,8 +6672,17 @@ window.doAicWpsScan = async function () {
     const list = Array.isArray(entries) ? entries : [];
     mergeWpsEntries(list);
     const unlocked = list.filter(e => e.wps_version && !e.wps_locked).length;
-    log('AIC WPS: ' + list.length + ' router(s); ' + unlocked + ' abierta(s); locked/abierta por WPS IE real.', list.length ? 'ok' : 'warn');
-    flowResult(list.length ? `WPS AIC: ${list.length} red(es)${unlocked ? ` · ${unlocked} abierta(s)` : ' · todas con bloqueo'}` : 'AIC WPS: no se vieron IEs WPS en los canales reales del scan.');
+    const pinCount = list.filter(e => { const d = wpsDetail(e); return d.hasPin && !e.wps_locked; }).length;
+    log('AIC WPS: ' + list.length + ' router(s); ' + unlocked + ' abierta(s)'
+      + (pinCount ? '; ' + pinCount + ' con PIN (etiqueta/teclado/pantalla)' : '')
+      + '; locked/abierta por WPS IE real.', list.length ? 'ok' : 'warn');
+    list.forEach(e => {
+      const d = wpsDetail(e);
+      const w = 'WPS ' + (e.wps_version || '?') + (d.methods ? ' · ' + d.methods : '')
+        + (d.state ? ' · ' + d.state : '') + (e.wps_locked ? ' · LOCKED' : '');
+      log(' ' + e.bssid + ' CH' + (e.channel || '?') + ' ' + w + ' ' + (e.essid || ''), e.wps_locked ? 'warn' : 'info');
+    });
+    flowResult(list.length ? `WPS AIC: ${list.length} red(es)${unlocked ? ` · ${unlocked} abierta(s)` : ' · todas con bloqueo'}${pinCount ? ` · ${pinCount} con PIN` : ''}` : 'AIC WPS: no se vieron IEs WPS en los canales reales del scan.');
     return list;
   } catch (e) {
     log('AIC WPS ERROR: ' + e, 'error');

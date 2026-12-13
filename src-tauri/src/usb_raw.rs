@@ -1527,14 +1527,49 @@ pub async fn aic_mon_capture(
 
 // ── WPS por RX real AIC8800D80 (sin Npcap monitor) ──────────────────────────
 
+/// E0-43: aplica UN atributo WPS (id + valor) a una entrada. Compartido por la
+/// ruta monitor (DLT127) y la AIC (DLT105) para que ambas expongan lo mismo.
+/// Solo escribe lo que el IE trae: si un AP no anuncia un atributo, el campo
+/// queda en None/false en vez de inventar un valor.
+fn apply_wps_attr(id: u16, val: &[u8], out: &mut crate::commands::WashEntry) {
+    match id {
+        0x104a if !val.is_empty() => {
+            let v = val[0];
+            out.wps_version = match v {
+                0x10 => "1.0".into(),
+                0x20 => "2.0".into(),
+                _ => format!("{}.{}", v >> 4, v & 0x0f),
+            };
+        }
+        0x1008 if val.len() >= 2 => {
+            out.wps_config_methods = Some(u16::from_be_bytes([val[0], val[1]]));
+        }
+        0x1012 if val.len() >= 2 => {
+            out.wps_password_id = Some(u16::from_be_bytes([val[0], val[1]]));
+        }
+        0x1041 if !val.is_empty() => out.wps_selected_registrar = val[0] != 0,
+        0x1044 if !val.is_empty() => out.wps_state = Some(val[0]),
+        0x1057 if !val.is_empty() => out.wps_locked = val[0] != 0,
+        _ => {}
+    }
+}
+
+/// E0-43: recorre la lista de atributos WPS (id u16 + len u16 BE + valor).
+fn apply_wps_attrs(mut x: &[u8], out: &mut crate::commands::WashEntry) {
+    while x.len() >= 4 {
+        let id = u16::from_be_bytes([x[0], x[1]]);
+        let n = u16::from_be_bytes([x[2], x[3]]) as usize;
+        if x.len() < 4 + n { break; }
+        apply_wps_attr(id, &x[4..4 + n], out);
+        x = &x[4 + n..];
+    }
+}
+
 /// Entrada WPS de UN beacon/probe-response 802.11 (sin radiotap), o None
 /// si no lleva IE WPS. Espejo de la lógica de
 /// `parse_wps_from_raw_dlt105_pcap` para reusarla vía walk_pcap en la
 /// ruta monitor DLT127 (1.0.114). Acepta subtipo WPS 1 y 4.
 pub(crate) fn wps_entry_from_beacon(frame: &[u8]) -> Option<crate::commands::WashEntry> {
-    fn read_u16be(x: &[u8], off: usize) -> Option<u16> {
-        Some(u16::from_be_bytes(x.get(off..off + 2)?.try_into().ok()?))
-    }
     if frame.len() < 36 { return None; }
     let fc0 = frame[0];
     let sub = (fc0 >> 4) & 15;
@@ -1542,7 +1577,10 @@ pub(crate) fn wps_entry_from_beacon(frame: &[u8]) -> Option<crate::commands::Was
     let bssid = frame[16..22].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
     let mut entry = crate::commands::WashEntry {
         bssid, channel: None, rssi: None,
-        wps_version: String::new(), wps_locked: false, essid: String::new(),
+        wps_version: String::new(), wps_locked: false,
+        wps_config_methods: None, wps_password_id: None,
+        wps_state: None, wps_selected_registrar: false,
+        essid: String::new(),
     };
     let mut found_wps = false;
     let mut tags = &frame[36..];
@@ -1557,26 +1595,7 @@ pub(crate) fn wps_entry_from_beacon(frame: &[u8]) -> Option<crate::commands::Was
             221 if val.len() >= 4
                 && val[0] == 0x00 && val[1] == 0x50 && val[2] == 0xf2 && (val[3] == 4 || val[3] == 1) => {
                 found_wps = true;
-                let mut x = &val[4..];
-                while x.len() >= 4 {
-                    let aid = read_u16be(x, 0).unwrap_or(0);
-                    let an = read_u16be(x, 2).unwrap_or(0) as usize;
-                    if x.len() < 4 + an { break; }
-                    let av = &x[4..4 + an];
-                    match aid {
-                        0x104a if !av.is_empty() => {
-                            let v = av[0];
-                            entry.wps_version = match v {
-                                0x10 => "1.0".into(),
-                                0x20 => "2.0".into(),
-                                _ => format!("{}.{}", v >> 4, v & 0x0f),
-                            };
-                        }
-                        0x1057 if !av.is_empty() => entry.wps_locked = av[0] != 0,
-                        _ => {}
-                    }
-                    x = &x[4 + an..];
-                }
+                apply_wps_attrs(&val[4..], &mut entry);
             }
             _ => {}
         }
@@ -1589,37 +1608,16 @@ pub fn parse_wps_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<crate::commands::Wash
     fn read_u32le(x: &[u8], off: usize) -> Option<u32> {
         Some(u32::from_le_bytes(x.get(off..off + 4)?.try_into().ok()?))
     }
-    fn read_u16be(x: &[u8], off: usize) -> Option<u16> {
-        Some(u16::from_be_bytes(x.get(off..off + 2)?.try_into().ok()?))
-    }
     fn mac_str(m: &[u8]) -> String {
         m.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
-    }
-    fn read_wps_attrs(mut x: &[u8], out: &mut crate::commands::WashEntry) {
-        while x.len() >= 4 {
-            let aid = read_u16be(x, 0).unwrap_or(0);
-            let n = read_u16be(x, 2).unwrap_or(0) as usize;
-            if x.len() < 4 + n { break; }
-            let val = &x[4..4 + n];
-            match aid {
-                0x104a if !val.is_empty() => {
-                    let v = val[0];
-                    out.wps_version = match v {
-                        0x10 => "1.0".into(),
-                        0x20 => "2.0".into(),
-                        _ => format!("{}.{}", v >> 4, v & 0x0f),
-                    };
-                }
-                0x1057 if !val.is_empty() => out.wps_locked = val[0] != 0,
-                _ => {}
-            }
-            x = &x[4 + n..];
-        }
     }
     fn new_entry(bssid: String) -> crate::commands::WashEntry {
         crate::commands::WashEntry {
             bssid, channel: None, rssi: None,
-            wps_version: String::new(), wps_locked: false, essid: String::new(),
+            wps_version: String::new(), wps_locked: false,
+            wps_config_methods: None, wps_password_id: None,
+            wps_state: None, wps_selected_registrar: false,
+            essid: String::new(),
         }
     }
 
@@ -1655,7 +1653,7 @@ pub fn parse_wps_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<crate::commands::Wash
                 3 if !val.is_empty() => channel = Some(val[0]),
                 221 if val.len() >= 4
                     && val[0] == 0x00 && val[1] == 0x50 && val[2] == 0xf2 && val[3] == 4 => {
-                    read_wps_attrs(&val[4..], &mut wps);
+                    apply_wps_attrs(&val[4..], &mut wps);
                     found_wps = true;
                 }
                 _ => {}
@@ -1667,6 +1665,10 @@ pub fn parse_wps_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<crate::commands::Wash
             if out[idx].essid.is_empty() { out[idx].essid = essid; }
             if out[idx].channel.is_none() { out[idx].channel = channel; }
             if out[idx].wps_version.is_empty() { out[idx].wps_version = wps.wps_version; }
+            if out[idx].wps_config_methods.is_none() { out[idx].wps_config_methods = wps.wps_config_methods; }
+            if out[idx].wps_password_id.is_none() { out[idx].wps_password_id = wps.wps_password_id; }
+            if out[idx].wps_state.is_none() { out[idx].wps_state = wps.wps_state; }
+            out[idx].wps_selected_registrar |= wps.wps_selected_registrar;
             out[idx].wps_locked |= wps.wps_locked;
         } else {
             let mut e = new_entry(bssid);
@@ -1674,6 +1676,10 @@ pub fn parse_wps_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<crate::commands::Wash
             e.channel = channel;
             e.wps_version = wps.wps_version;
             e.wps_locked = wps.wps_locked;
+            e.wps_config_methods = wps.wps_config_methods;
+            e.wps_password_id = wps.wps_password_id;
+            e.wps_state = wps.wps_state;
+            e.wps_selected_registrar = wps.wps_selected_registrar;
             out.push(e);
         }
     }
@@ -1720,6 +1726,188 @@ pub async fn aic_wps_scan(
     if mon.pcap.is_empty() { return Err(mon.message); }
     let bytes = std::fs::read(&mon.pcap).map_err(|e| format!("leer pcap AIC WPS: {e}"))?;
     Ok(parse_wps_from_raw_dlt105_pcap(&bytes))
+}
+
+// ── E0-44: sonda WPS nativa (1 intento de PIN) por AIC WinUSB ────────────────
+
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct WpsProbeSummary {
+    pub associated: bool,
+    pub identity: bool,
+    pub m1: bool,
+    pub m2: bool,
+    pub m3: bool,
+    pub m4: bool,
+    pub cfg_error: Option<u16>,
+    pub eap_fail: bool,
+    pub arg_error: bool,
+}
+
+/// Interpreta la línea `AIC_WPS_PROBE_RESULT` del worker. Devuelve None si no
+/// llegó (el script no produjo salida o UAC cancelado). No inventa: cada
+/// booleano sale del token real de esa línea.
+pub(crate) fn parse_wps_probe_result(out: &str) -> Option<WpsProbeSummary> {
+    let line = out.lines().find(|l| l.contains("AIC_WPS_PROBE_RESULT"))?;
+    let toks: Vec<&str> = line.split_whitespace().collect();
+    let get = |k: &str| toks.iter().find_map(|t| t.strip_prefix(k));
+    let flag = |k: &str| get(k).map(|v| v == "true").unwrap_or(false);
+    Some(WpsProbeSummary {
+        associated: get("assoc=") == Some("Some(0)"),
+        identity: flag("identity="),
+        m1: flag("m1="),
+        m2: flag("m2="),
+        m3: flag("m3="),
+        m4: flag("m4="),
+        cfg_error: get("cfg_error=")
+            .and_then(|v| v.strip_prefix("Some("))
+            .and_then(|v| v.strip_suffix(')'))
+            .and_then(|v| v.parse::<u16>().ok()),
+        eap_fail: flag("eap_fail="),
+        arg_error: get("error=").is_some(),
+    })
+}
+
+#[derive(Serialize)]
+pub struct AicWpsProbeResult {
+    pub success: bool,
+    /// M4 sin ConfigError = la PRIMERA mitad del PIN fue aceptada. El worker no
+    /// completa M5-M8, así que no prueba la segunda mitad ni obtiene la PSK.
+    pub pin_first_half_ok: bool,
+    pub associated: bool,
+    pub m2: bool,
+    pub m3: bool,
+    pub m4: bool,
+    pub cfg_error: Option<u16>,
+    pub restored_vendor: bool,
+    pub message: String,
+    pub output: String,
+}
+
+/// E0-44: UN intento de PIN WPS con el AIC8800D80 (enrollee nativo, sin Npcap).
+/// Requiere red propia/autorizada: la UI exige confirmación explícita antes de
+/// llamar. No promete la PSK: el prototipo llega a M3/M4 (verificación de la
+/// primera mitad del PIN); M5-M8 queda pendiente.
+#[command]
+pub async fn aic_wps_probe(
+    bssid: String,
+    freq: u16,
+    ssid: String,
+    pin: String,
+) -> AicWpsProbeResult {
+    let fail = |msg: String| AicWpsProbeResult {
+        success: false, pin_first_half_ok: false, associated: false,
+        m2: false, m3: false, m4: false, cfg_error: None,
+        restored_vendor: false, message: msg, output: String::new(),
+    };
+    let bssid = bssid.trim().to_lowercase();
+    if !is_mac(&bssid) { return fail("❌ BSSID inválido".into()); }
+    if !(2412..=5865).contains(&freq) { return fail("❌ Frecuencia fuera de 2,4/5 GHz (2412–5865 MHz)".into()); }
+    let ssid = ssid.trim().to_string();
+    if ssid.is_empty() || ssid.len() > 32 { return fail("❌ SSID vacío o > 32 bytes".into()); }
+    let pin_digits: String = pin.chars().filter(|c| c.is_ascii_digit()).collect();
+    if pin_digits.len() != 7 && pin_digits.len() != 8 {
+        return fail("❌ PIN debe tener 7 u 8 dígitos (con 7 se calcula el checksum)".into());
+    }
+
+    let root = match usb_tx_root() {
+        Some(d) => d,
+        None => return fail("❌ Binarios usb_tx no encontrados (aic_fw.exe). Compila driver_re/usb_tx.".into()),
+    };
+    let exe = match usb_tx_exe("aic_fw.exe") { Ok(e) => e, Err(e) => return fail(e) };
+    let script = [
+        root.join("aic_deauth.ps1"),
+        root.join("..").join("driver_re").join("usb_tx").join("aic_deauth.ps1"),
+    ].into_iter().find(|p| p.exists())
+      .or_else(|| std::env::var("CARGO_MANIFEST_DIR").ok().and_then(|m|
+            std::path::Path::new(&m).parent().map(|w| w.join("driver_re").join("usb_tx").join("aic_deauth.ps1")))
+          .filter(|p| p.exists()))
+      .map(|p| p.to_string_lossy().into_owned())
+      .unwrap_or_else(|| root.join("aic_deauth.ps1").to_string_lossy().into_owned());
+    if !std::path::Path::new(&script).exists() {
+        return fail(format!("❌ aic_deauth.ps1 no encontrado (buscado en {})", root.display()));
+    }
+    let usb_inf = {
+        let cands = [
+            root.join("aic_winusb_pkg").join("aic8800_winusb.inf"),
+            root.join("aic8800_winusb.inf"),
+        ];
+        cands.iter().find(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    let ssid_hex: String = ssid.as_bytes().iter().map(|b| format!("{b:02X}")).collect();
+    let log = "C:\\Users\\Public\\aic_deauth_app.log";
+    let result_file = "C:\\Users\\Public\\aic_deauth_app.result";
+
+    let q = |s: &str| s.replace('\'', "''");
+    let inner = format!(
+        "& '{}' -Mode wpsprobe -Bssid '{}' -Freq {} -SsidHex '{}' -Pin '{}' \
+         -Exe '{}' -UsbInf '{}' -LogPath '{}' -ResultPath '{}'",
+        q(&script), q(&bssid), freq, q(&ssid_hex), q(&pin_digits),
+        q(&exe), q(&usb_inf), q(log), q(result_file),
+    );
+
+    let _guard = aic_lock().lock().await;
+    let _ = std::fs::remove_file(result_file);
+    let _ = std::fs::remove_file(format!("{result_file}.out"));
+    let _ = std::fs::remove_file(format!("{result_file}.code"));
+    let spawn = tauri::async_runtime::spawn_blocking(move || {
+        crate::process_util::hidden_command("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &inner])
+            .output()
+    }).await;
+    let _output = match spawn {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => return fail(format!("❌ No se pudo lanzar elevación (UAC): {e}")),
+        Err(_) => return fail("join error".into()),
+    };
+    let result_code = read_result_text(result_file)
+        .and_then(|s| s.strip_prefix("result=").map(|v| v.to_string()))
+        .and_then(|v| v.parse::<i32>().ok());
+    let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
+    let log_text = std::fs::read_to_string(log).unwrap_or_default();
+    let combined = if output.is_empty() { log_text.clone() } else { format!("{output}\n--- log ---\n{log_text}") };
+    let mut restored_vendor = log_text.contains("Vendor restored:");
+    let result_code = match result_code {
+        Some(c) => c,
+        None => return fail(format!("❌ El script elevado no produjo resultado (¿UAC cancelado?). Log: {log}")),
+    };
+    if !restored_vendor && result_code == 2 && retry_vendor_restore_once().await {
+        restored_vendor = true;
+    }
+    let Some(sum) = parse_wps_probe_result(&combined) else {
+        return fail(format!("❌ Sin línea AIC_WPS_PROBE_RESULT (result={result_code}). Log: {log}\n{combined}"));
+    };
+    if sum.arg_error {
+        return AicWpsProbeResult {
+            success: false, pin_first_half_ok: false, associated: sum.associated,
+            m2: sum.m2, m3: sum.m3, m4: sum.m4, cfg_error: sum.cfg_error,
+            restored_vendor, message: "❌ El worker rechazó los argumentos (PIN/SSID)".into(),
+            output: combined,
+        };
+    }
+    let pin_first_half_ok = sum.m4 && sum.cfg_error == Some(0);
+    let message = if !sum.associated {
+        "⚠️ Asociación 802.11 NO completada. Es el bloqueo medido del AIC en Windows (MLME/firmware): sin asociación no hay EAPOL y no se puede hablar de PIN. NO se simula.".to_string()
+    } else if sum.eap_fail {
+        "❌ El AP terminó el EAP con failure (WPS rechazado o intento bloqueado).".into()
+    } else if !sum.m2 {
+        "⚠️ Asociado, pero el AP no envió M2 (no respondió al M1 WPS).".into()
+    } else if !sum.m3 {
+        "⚠️ M2 recibido, pero no se pudo completar M3 (cripto/atributos). No se envía PIN a ciegas.".into()
+    } else if pin_first_half_ok {
+        "✅ M4 sin ConfigError: la PRIMERA mitad del PIN es correcta. El worker no completa M5–M8, así que no prueba la segunda mitad ni obtiene la PSK.".into()
+    } else {
+        format!("❌ PIN rechazado (cfg_error={:?}).", sum.cfg_error)
+    };
+    AicWpsProbeResult {
+        success: pin_first_half_ok,
+        pin_first_half_ok,
+        associated: sum.associated,
+        m2: sum.m2, m3: sum.m3, m4: sum.m4,
+        cfg_error: sum.cfg_error,
+        restored_vendor,
+        message,
+        output: combined,
+    }
 }
 
 // ── E0-32b: escaneo read-only de clientes AIC8800D80 (sin TX) ────────────────
@@ -1860,8 +2048,9 @@ mod tests {
 
     #[test]
     fn wps_entry_from_beacon_parses_subtypes_1_and_4() {
-        // Beacon con SSID+DS+IE WPS (subtipo 1 y 4), AP locked, versión 2.0.
-        let mk = |subtype: u8| -> Vec<u8> {
+        // Beacon con SSID+DS+IE WPS (subtipo 1 y 4), AP locked, versión 2.0,
+        // y E0-43: ConfigMethods/DevicePasswordID/State/SelectedRegistrar.
+        let mk = |subtype: u8, with_new_attrs: bool| -> Vec<u8> {
             let mut f = vec![0x80, 0x00];
             f.extend_from_slice(&[0u8; 2]);
             f.extend_from_slice(&[0xFF; 6]);
@@ -1873,20 +2062,38 @@ mod tests {
             f.push(0); f.push(5); f.extend_from_slice(b"WIFI2");
             f.push(3); f.push(1); f.push(6);
             let mut wps = vec![0x00, 0x50, 0xF2, subtype];
-            wps.extend_from_slice(&[0x10, 0x4A, 0x00, 0x01, 0x20]); // Version len=1 (spec)
-            wps.extend_from_slice(&[0x10, 0x57, 0x00, 0x01, 0x01]);
+            wps.extend_from_slice(&[0x10, 0x4A, 0x00, 0x01, 0x20]); // Version 2.0
+            wps.extend_from_slice(&[0x10, 0x57, 0x00, 0x01, 0x01]); // AP Setup Locked
+            if with_new_attrs {
+                wps.extend_from_slice(&[0x10, 0x08, 0x00, 0x02, 0x01, 0x80]); // Keypad|PushButton
+                wps.extend_from_slice(&[0x10, 0x12, 0x00, 0x02, 0x00, 0x02]); // Machine-generated PIN
+                wps.extend_from_slice(&[0x10, 0x41, 0x00, 0x01, 0x01]); // SelectedRegistrar
+                wps.extend_from_slice(&[0x10, 0x44, 0x00, 0x01, 0x01]); // WPS State not configured
+            }
             f.push(221); f.push(wps.len() as u8); f.extend_from_slice(&wps);
             f
         };
         for subtype in [1u8, 4u8] {
-            let e = wps_entry_from_beacon(&mk(subtype)).expect("con IE WPS");
+            let e = wps_entry_from_beacon(&mk(subtype, true)).expect("con IE WPS");
             assert_eq!(e.bssid, "AA:BB:CC:DD:EE:FF");
             assert_eq!(e.essid, "WIFI2");
             assert_eq!(e.channel, Some(6));
             assert_eq!(e.wps_version, "2.0");
             assert!(e.wps_locked);
+            assert_eq!(e.wps_config_methods, Some(0x0180), "Keypad|PushButton");
+            assert_eq!(e.wps_password_id, Some(0x0002), "Machine-generated");
+            assert_eq!(e.wps_state, Some(0x01), "not configured");
+            assert!(e.wps_selected_registrar);
         }
-        let mut plain = mk(1);
+        // Sin los atributos nuevos: None/false, no se inventa nada.
+        let e = wps_entry_from_beacon(&mk(1, false)).expect("IE WPS con version+locked");
+        assert_eq!(e.wps_version, "2.0");
+        assert!(e.wps_locked);
+        assert_eq!(e.wps_config_methods, None);
+        assert_eq!(e.wps_password_id, None);
+        assert_eq!(e.wps_state, None);
+        assert!(!e.wps_selected_registrar);
+        let mut plain = mk(1, false);
         plain.truncate(36 + 7 + 3);
         assert!(wps_entry_from_beacon(&plain).is_none());
     }
@@ -2183,6 +2390,10 @@ mod tests {
         let attrs = [
             0x10,0x4a,0x00,0x01,0x10,
             0x10,0x57,0x00,0x01,0x01,
+            // E0-43: Label(0x0004)|Display(0x0008)|PhysicalDisplay(0x4000)
+            0x10,0x08,0x00,0x02,0x40,0x0c,
+            0x10,0x12,0x00,0x02,0x00,0x00, // Default PIN
+            0x10,0x44,0x00,0x01,0x02,       // WPS State configured
         ];
         let mut frame = vec![0u8; 36];
         frame[0] = 0x80; // beacon subtype
@@ -2211,10 +2422,43 @@ mod tests {
         assert_eq!(entries.len(),1);
         assert_eq!(entries[0].wps_version,"1.0");
         assert!(entries[0].wps_locked);
+        assert_eq!(entries[0].wps_config_methods, Some(0x400c));
+        assert_eq!(entries[0].wps_password_id, Some(0x0000));
+        assert_eq!(entries[0].wps_state, Some(0x02));
+        assert!(!entries[0].wps_selected_registrar);
         assert_eq!(entries[0].channel,Some(6));
         assert_eq!(entries[0].essid,"TEST");
         // Y el mismo beacon cuenta como «visto» para el negativo WPS.
         assert_eq!(seen_bssids_from_raw_dlt105_pcap(&pcap), vec!["D8:A7:56:31:BF:14".to_string()]);
+    }
+
+    #[test]
+    fn wps_probe_result_parses_only_real_tokens() {
+        // E0-44: línea real del worker tras M3/M4.
+        let ok = "AIC_WPS_PROBE_RESULT assoc=Some(0) identity=true m1=true m2=true pubr_len=192 m3=true m4=true cfg_error=Some(0) eap_fail=false data_ap=3";
+        let s = parse_wps_probe_result(ok).expect("resultado");
+        assert!(s.associated);
+        assert!(s.m1 && s.m2 && s.m3 && s.m4);
+        assert_eq!(s.cfg_error, Some(0));
+        assert!(!s.eap_fail && !s.arg_error);
+
+        // Asociación no completada: no se puede inferir PIN.
+        let noassoc = "AIC_WPS_PROBE_RESULT assoc=None identity=false m1=true m2=false pubr_len=0 m3=false m4=false cfg_error=None eap_fail=false data_ap=0";
+        let s = parse_wps_probe_result(noassoc).expect("resultado");
+        assert!(!s.associated);
+        assert!(!s.m2 && !s.m4);
+        assert_eq!(s.cfg_error, None);
+
+        // PIN rechazado en M4 con ConfigError.
+        let bad = "AIC_WPS_PROBE_RESULT assoc=Some(0) identity=true m1=true m2=true pubr_len=192 m3=true m4=true cfg_error=Some(18) eap_fail=false data_ap=3";
+        let s = parse_wps_probe_result(bad).expect("resultado");
+        assert_eq!(s.cfg_error, Some(18));
+        assert!(!(s.m4 && s.cfg_error == Some(0)));
+
+        // Argumentos inválidos y ausencia de línea.
+        let arg = "AIC_WPS_PROBE_RESULT error=arg_inv pin=123 ssid_len=0";
+        assert!(parse_wps_probe_result(arg).expect("resultado").arg_error);
+        assert!(parse_wps_probe_result("ruido sin resultado").is_none());
     }
 }
 
