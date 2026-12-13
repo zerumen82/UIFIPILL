@@ -11,7 +11,19 @@
     "note": "E0-41: triaje de keyspace y perfil de rendicion. rateHashesPerSec es la tasa medida POR DIGEST (1 hash); con N digests el ritmo efectivo de candidatas baja ~N veces. maxStageHours acota UNA etapa del plan automatico; surrenderHours acota el plan completo antes de declarar 'rendicion' (via etiqueta/panel).",
     "rateHashesPerSec": 473000,
     "maxStageHours": 2,
-    "surrenderHours": 24
+    "surrenderHours": 24,
+    "generatedRules": {
+      "note": "E0-42: reglas aleatorias de hashcat -g. La semilla hace el run reproducible (mismo material en el ledger); NO son adaptativas al hash. count x rockyou(14.344.391) = keyspace orientativo.",
+      "count": 50,
+      "seed": 20261213,
+      "funcMin": 1,
+      "funcMax": 4
+    },
+    "markov": {
+      "note": "E0-42: markov en las mascaras (-a 3). hcstat2 es relativo a tools/ (bundled). Reordena por probabilidad; NO amplia el espacio. threshold=0 desactiva el flag y usa el default de hashcat.",
+      "hcstat2": "hashcat.hcstat2",
+      "threshold": 1000
+    }
   },
   "driver": {
     "usbDmaCfgSano": 14685208,

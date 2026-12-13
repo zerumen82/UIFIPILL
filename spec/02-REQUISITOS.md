@@ -436,3 +436,24 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   completo, `cargo test --lib` **117 passed / 8 ignored**, build y clippy 0
   warnings; NSIS 1.0.122 instalado (`ProductVersion=1.0.122`).
 
+- **E0-42 - Reglas generadas reproducibles + markov (2026-12-13, cont. 108)**:
+  dos piezas **nativas** de hashcat, sin binarios externos (decisión del
+  usuario; no se bundlean `rulegen`/`hcstat2gen`). (1) Etapa
+  `rules_generated`: `-a 0 -g <count> --generate-rules-seed=<seed>
+  --generate-rules-func-min/max` sobre rockyou; **no es adaptativa al hash**
+  (hashcat genera reglas aleatorias) y se etiqueta así. `count/seed/func`
+  viven en `config/lab.json` (`crack.generatedRules`); el material del ledger
+  incluye count+seed+func min/max+hash de la wordlist, así que cambiar la
+  semilla reactiva la etapa. Orden: tras best64/best66; keyspace
+  `14.344.391 × count` acotado por `crack.maxStageHours` (50 reglas ≈ 717 M ≈
+  25 min); el timeout sigue siendo `stage-timeout`, nunca `exhausted`.
+  (2) **Markov** aplicado a TODAS las máscaras (`--markov-hcstat2=<ruta del
+  hcstat2 bundled>` + `--markov-threshold`): reordena por probabilidad, **no**
+  amplía el espacio; se anota en el `why`. Medido con `--stdout -a 3 ?d?d`:
+  markov empieza `12 02 22 32 92 42 52 82`, sin markov `00 10 20 30…` (mismo
+  conjunto, distinto orden); el flag explícito coincide con el default de
+  hashcat. Se descartó una etapa `mask_markov` separada porque duplicaría el
+  mismo keyspace. Verificado: lint 88/86/127, vite, `cargo test` completo,
+  `cargo test --lib` **120 passed / 8 ignored**, build y clippy 0 warnings;
+  NSIS 1.0.123 instalado (`ProductVersion=1.0.123`).
+

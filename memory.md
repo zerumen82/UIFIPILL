@@ -6897,4 +6897,18 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 
 **Estado:** implementado y verificado. **Release 1.0.122:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.122_x64-setup.exe`, **72.762.724 B**. Instalado `/S`, `ProductVersion=1.0.122` verificada (13/12).
 
-**Siguiente:** fase B (E0-42: reglas `-g` nativas con semilla reproducible + `--markov-hcstat2`, sin binarios externos, acordado con el usuario) → release 1.0.123. Verificación al aire de la medición/crack sigue pendiente (D-24).
+**Siguiente:** fase B (E0-42) completada en cont. 108. Verificación al aire de la medición/crack sigue pendiente (D-24).
+
+## 2026-12-13 (cont. 108) - E0-42: reglas generadas reproducibles + markov; release 1.0.123
+
+**Motivo:** el plan no tenía reglas aleatorias reproducibles ni control explícito de markov. Se eligió **solo nativo de hashcat** (sin bundlear `rulegen`/`hcstat2gen`): menos superficie, cero binarios nuevos.
+
+**Cambio (1) `rules_generated`:** etapa `-a 0 -g <count> --generate-rules-seed=<seed> --generate-rules-func-min/max` sobre rockyou. Verificado con hashcat 8.1.0 y el `.22000` real: `-g 2` termina `Exhausted 6/6`, exit 1, sin «Unknown option». No es adaptativa al hash (genera reglas random), y el texto de la etapa lo dice. Parámetros en `config/lab.json` (`crack.generatedRules`: count 50, seed 20261213, funcMin 1, funcMax 4); keyspace `14.344.391 × count` acotado por `crack.maxStageHours`; material del ledger = count+seed+func min/max+hash de rockyou (cambiar la semilla reactiva). Orden: tras best64/best66.
+
+**Cambio (2) markov en máscaras:** `--markov-hcstat2=<ruta del hcstat2 bundled>` + `--markov-threshold` desde `config/lab.json` (`crack.markov`: `hashcat.hcstat2`, umbral 1000). Se aplica a todas las etapas `kind="mask"` (perfil, SSID y genéricas) y se anota en el `why`. **Reordena, no amplía.** Medido con `--stdout -a 3 ?d?d`: markov `12 02 22 32 92 42 52 82…` vs `--markov-disable` `00 10 20 30…`; el flag explícito coincide con el default de hashcat. Se descartó una etapa `mask_markov` separada: duplicaría el mismo keyspace sin añadir candidatas.
+
+**Verificación:** `npm run lint` OK (**88 invokes / 86 onclicks / 127 handlers**), `npx vite build` OK, `cargo test` completo OK, `cargo test --lib` **120 passed / 8 ignored** (3 tests nuevos: semilla/material estable de `-g`, args de markov con hcstat2, nota de markov en máscaras), `cargo build --release` 0 warnings, `cargo clippy --release --lib` 0 warnings.
+
+**Release 1.0.123:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.123_x64-setup.exe`, **72.736.376 B**. Instalado `/S`, `ProductVersion=1.0.123` verificada (13/12).
+
+**Pendientes honestos:** `rules_generated` (717 M) y best64 (918 M) siguen cayendo por `stage-timeout` en el auto-crack acotado de 5 min; su valor real está en el plan manual sin tope. La verificación al aire (D-24) sigue pendiente de UAC/hardware.

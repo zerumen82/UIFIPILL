@@ -23,6 +23,19 @@ pub fn num(path: &str, default: u64) -> u64 {
     cur.as_u64().unwrap_or(default)
 }
 
+/// Valor de texto de un path ("a.b.c"), con fallback si falta.
+pub fn text(path: &str, default: &str) -> String {
+    let Ok(v) = parse() else { return default.to_string() };
+    let mut cur = &v;
+    for p in path.split('.') {
+        match cur.get(p) {
+            Some(x) => cur = x,
+            None => return default.to_string(),
+        }
+    }
+    cur.as_str().map(|s| s.to_string()).unwrap_or_else(|| default.to_string())
+}
+
 #[tauri::command]
 pub fn get_lab_config() -> Value {
     parse().unwrap_or_else(|e| serde_json::json!({ "error": e }))
@@ -42,5 +55,13 @@ mod tests {
         assert_eq!(num("crack.rateHashesPerSec", 0), 473_000);
         assert_eq!(num("crack.maxStageHours", 0), 2);
         assert_eq!(num("crack.surrenderHours", 0), 24);
+        // E0-42: reglas generadas y markov.
+        assert_eq!(num("crack.generatedRules.count", 0), 50);
+        assert_eq!(num("crack.generatedRules.seed", 0), 20_261_213);
+        assert_eq!(num("crack.generatedRules.funcMin", 0), 1);
+        assert_eq!(num("crack.generatedRules.funcMax", 0), 4);
+        assert_eq!(num("crack.markov.threshold", 0), 1000);
+        assert_eq!(text("crack.markov.hcstat2", ""), "hashcat.hcstat2");
+        assert_eq!(text("crack.noExiste", "fallback"), "fallback");
     }
 }

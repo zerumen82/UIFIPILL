@@ -1,5 +1,18 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-13 (versión 1.0.123 — reglas generadas reproducibles + markov; checkpoint):**
+> verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **120 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.123_x64-setup.exe` (72.736.376 B) + reinstall `/S`
+> (ProductVersion 1.0.123 verificada).
+> E0-42 (solo nativo hashcat, sin binarios externos): etapa `rules_generated`
+> (`-g <count> --generate-rules-seed`, config `crack.generatedRules`) — reglas
+> aleatorias reproducibles, **no** adaptativas, material del ledger con
+> count+seed+func+wordlist; markov (`--markov-hcstat2` bundled + `--markov-threshold`,
+> config `crack.markov`) aplicado a las máscaras: reordena por probabilidad, no
+> amplía (medido: `12 02 22…` vs `00 10 20…` con `--markov-disable`). Detalle cont. 108.
+
 > **NOTA 2026-12-13 (versión 1.0.122 — triaje OUI/SSID → keyspace + perfil de rendición; checkpoint):**
 > verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **117 passed / 8 ignored**,
@@ -695,9 +708,9 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.122**
+- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.123**
   (reinstalada `/S` currentUser 2026-12-13 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.122_x64-setup.exe` (72.762.724 B);
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.123_x64-setup.exe` (72.736.376 B);
   ProductVersion verificado). Árbol de git limpio y sincronizado con
   `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta

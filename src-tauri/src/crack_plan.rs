@@ -284,7 +284,43 @@ pub(crate) fn find_rule(name: &str) -> Option<String> {
     None
 }
 
-/// E0-34: máscaras derivadas del PATRÓN del SSID (no del SSID entero).
+/// E0-42: asset bundled de hashcat (p.ej. `hashcat.hcstat2`) en los mismos
+/// directorios que las wordlists (`tools/`, `_up_/tools/`). Ruta absoluta para
+/// pasarla a hashcat, que corre con `current_dir(tools/)`.
+fn find_hashcat_asset(name: &str) -> Option<String> {
+    for dir in wordlist_search_dirs() {
+        let p = dir.join(name);
+        if p.exists() { return Some(p.to_string_lossy().into_owned()); }
+    }
+    None
+}
+
+/// E0-42: parámetros de `-g` (count, seed, func min/max) desde config.
+fn gen_rules_params() -> (u64, u64, u64, u64) {
+    (
+        crate::lab_config::num("crack.generatedRules.count", 50),
+        crate::lab_config::num("crack.generatedRules.seed", 20_261_213),
+        crate::lab_config::num("crack.generatedRules.funcMin", 1),
+        crate::lab_config::num("crack.generatedRules.funcMax", 4),
+    )
+}
+
+/// E0-42: flags de markov para `-a 3` si el hcstat2 bundled existe y el umbral
+/// es > 0. Reordena por probabilidad; no amplía el espacio.
+fn markov_args() -> Vec<String> {
+    let name = crate::lab_config::text("crack.markov.hcstat2", "");
+    let threshold = crate::lab_config::num("crack.markov.threshold", 0);
+    let mut out = Vec::new();
+    if !name.trim().is_empty() {
+        if let Some(p) = find_hashcat_asset(&name) {
+            out.push(format!("--markov-hcstat2={}", p));
+        }
+    }
+    if threshold > 0 {
+        out.push(format!("--markov-threshold={}", threshold));
+    }
+    out
+}
 /// Cubre nombres de fábrica con sufijo numérico (`Livebox-1234`) o hexadecimal
 /// (`WIFI_4F2A`). Sustituir el sufijo por `?d`/`?h` es mucho más barato que
 /// `SSID + ?d×8` y ataca justo la parte que varía entre routers del mismo modelo.
@@ -341,6 +377,17 @@ pub(crate) fn stage_material(stage: &PlanStage, ssid: &str, bssid: &str, externa
                 else { "best64.rule" };
             let rule = find_rule(rule_name)?;
             Some(format!("{}|{}", crack_ledger::file_material(&wl), crack_ledger::file_material(&rule)))
+        }
+        // E0-42: la identidad incluye count/seed/func min-max y el hash de la
+        // wordlist: cambiar la semilla o el número de reglas reactiva la etapa.
+        "rules_generated" => {
+            let wl = find_wordlist("rockyou.txt")?;
+            let (count, seed, fmin, fmax) = gen_rules_params();
+            Some(format!(
+                "genrules:{}:{}:{}:{}|{}",
+                count, seed, fmin, fmax,
+                crack_ledger::file_material(&wl)
+            ))
         }
         "wordlist_path" => {
             let p = stage.path.clone().or_else(|| {
@@ -613,6 +660,39 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
             path: None,
             skip_reason: Some("1,43·10^9 candidatas ≈ 48 min: fuera del plan automático (usar crack_custom -a 6)".into()),
         });
+        // E0-42: reglas aleatorias reproducibles (-g con semilla). No son
+        // adaptativas al hash: hashcat genera reglas random y las aplica; la
+        // semilla hace el run reproducible y el material del ledger estable.
+        let (gen_count, gen_seed, gen_fmin, gen_fmax) = gen_rules_params();
+        let gen_ks = 14_344_391u64.saturating_mul(gen_count);
+        let gen_budget_secs = crate::lab_config::num("crack.maxStageHours", 2).max(1) * 3600;
+        let gen_rate = crate::lab_config::num("crack.rateHashesPerSec", 473_000).max(1);
+        let gen_within = gen_ks > 0 && gen_ks / gen_rate <= gen_budget_secs;
+        stages.push(PlanStage {
+            id: "rules_generated".into(),
+            label: format!("rockyou.txt + {} reglas aleatorias (-g, semilla {})", gen_count, gen_seed),
+            kind: "rules_generated".into(),
+            keyspace: Some(gen_ks),
+            why: format!(
+                "Reglas generadas por hashcat (-g {} — {}-{} funciones/regla, semilla {}): mutaciones aleatorias reproducibles, NO adaptadas al hash. Wordlist {}.",
+                gen_count, gen_fmin, gen_fmax, gen_seed, wl
+            ),
+            enabled: hc_ok && gen_within,
+            path: None,
+            skip_reason: if !hc_ok {
+                Some("hashcat.exe no disponible".into())
+            } else if gen_count == 0 {
+                Some("count=0 en config (nada que generar)".into())
+            } else if !gen_within {
+                Some(format!(
+                    "keyspace ~{} > maxStageHours ({} h): fuera del plan automático, lanzar a mano",
+                    gen_ks,
+                    crate::lab_config::num("crack.maxStageHours", 2)
+                ))
+            } else {
+                None
+            },
+        });
     } else {
         stages.push(PlanStage {
             id: "rockyou".into(),
@@ -747,6 +827,24 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         });
     }
 
+    // E0-42: markov en las máscaras (reordena por probabilidad, no amplía el
+    // espacio). Se anota en todas las etapas kind="mask" para que el preview
+    // diga qué orden sigue.
+    let margs = markov_args();
+    if !margs.is_empty() {
+        let has_hc = margs.iter().any(|a| a.starts_with("--markov-hcstat2"));
+        let note = if has_hc {
+            format!(" · Markov (hcstat2, umbral {}) activo: reordena por probabilidad; el espacio es el mismo.",
+                crate::lab_config::num("crack.markov.threshold", 0))
+        } else {
+            format!(" · Markov (umbral {}) activo: reordena por probabilidad; el espacio es el mismo.",
+                crate::lab_config::num("crack.markov.threshold", 0))
+        };
+        for st in stages.iter_mut().filter(|s| s.kind == "mask") {
+            st.why.push_str(&note);
+        }
+    }
+
     // M-10 + 1.0.112: orden por probabilidad/coste REAL. Antes rockyou y
     // best64/best66 compartían prioridad 1 y best64 (918 M ≈ 32 min) se
     // comía el presupuesto del auto-crack (5 min) sin llegar a las etapas
@@ -764,7 +862,7 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
             "mask" => 3,
             "hybrid_wordlist" | "dict_ssid_hybrid" => 4,
             "external_wordlist" | "external_feed" | "external_slow" => 5,
-            "wordlist_rule" => 6,
+            "wordlist_rule" | "rules_generated" => 6,
             "pcfg" => 7,
             _ => 8,
         }
@@ -1019,7 +1117,12 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             let mask = stage.label.strip_prefix("Máscara: ").unwrap_or(&stage.label).to_string();
             if !valid_mask(&mask) { return Err("Máscara inválida".into()); }
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
-            let args = vec!["-m".into(), "22000".into(), "-a".into(), "3".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into(), hash_file.to_string(), mask];
+            let mut args: Vec<String> = vec!["-m".into(), "22000".into(), "-a".into(), "3".into(), "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(), "--status".into(), "--status-timer=10".into()];
+            // E0-42: markov con el hcstat2 bundled (reordena por probabilidad,
+            // no amplía el espacio).
+            args.extend(markov_args());
+            args.push(hash_file.to_string());
+            args.push(mask);
             let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
             if code == -3 { return Err("stage-timeout".into()); }
             check_hashcat_instance(&format!("{so}\n{se}"))?;
@@ -1073,6 +1176,33 @@ async fn run_stage(ctx: StageCtx<'_>) -> Result<(bool, String), String> {
             if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con regla.".into())); }
             if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
             Ok((false, format!("Diccionario+regla agotado (exit {}). {}", code, se.lines().next().unwrap_or(""))))
+        }
+        "rules_generated" => {
+            let wl = find_wordlist("rockyou.txt").ok_or("rockyou.txt no encontrado")?;
+            let (count, seed, fmin, fmax) = gen_rules_params();
+            if count == 0 { return Err("count=0 en config (nada que generar)".into()); }
+            emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
+            let mut args: Vec<String> = vec![
+                "-m".into(), "22000".into(), "-a".into(), "0".into(),
+                "-g".into(), count.to_string(),
+                "--generate-rules-seed".into(), seed.to_string(),
+                "--generate-rules-func-min".into(), fmin.to_string(),
+                "--generate-rules-func-max".into(), fmax.to_string(),
+                "-o".into(), cracked_out, "--force".into(), "--potfile-disable".into(),
+                "--status".into(), "--status-timer=10".into(),
+            ];
+            args.push(hash_file.to_string());
+            args.push(wl);
+            let (code, so, se) = run_hashcat_retry(app, args, attack_id, cancel, deadline).await;
+            if code == -3 { return Err("stage-timeout".into()); }
+            check_hashcat_instance(&format!("{so}\n{se}"))?;
+            ensure_hashcat_ran(code, &so, &se)?;
+            if se.contains("Unknown option") || (se.contains("--generate-rules") && se.contains("invalid")) {
+                return Err("hashcat no soporta -g/--generate-rules en esta instalación (etapa omitida).".into());
+            }
+            if read_cracked_matching(hash_file).is_some() { return Ok((true, "Clave encontrada con reglas generadas.".into())); }
+            if cancel.load(Ordering::Relaxed) { return Err("cancelado".into()); }
+            Ok((false, format!("Reglas generadas agotadas (exit {}). {}", code, se.lines().next().unwrap_or(""))))
         }
         "pcfg" => {
             emit_progress(app, attack_id, &format!("[plan] {}…\n", stage.label));
@@ -2075,5 +2205,50 @@ mod tests {
 
         std::env::remove_var("UIFIPILL_LEDGER_PATH");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn generated_rules_stage_is_seeded_and_stable() {
+        // E0-42: la etapa -g depende de rockyou; su material incluye
+        // count/seed/func min-max y el hash de la wordlist, y es estable.
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("uifipill_e042_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::env::set_var("UIFIPILL_LEDGER_PATH", dir.join("ledger.json"));
+        let hash = dir.join("h.22000");
+        std::fs::write(&hash, "WPA*02*mic*112233445566*aabbccddeeff*4d69*nonce*eframe*00\n").unwrap();
+        let hs = hash.to_string_lossy().into_owned();
+        let (count, seed, fmin, fmax) = gen_rules_params();
+        let p = build_plan(&hs, "MiRed", "AA:BB:CC:DD:EE:FF", None);
+        let st = p.stages.iter().find(|s| s.id == "rules_generated").expect("etapa rules_generated");
+        assert_eq!(st.kind, "rules_generated");
+        assert_eq!(st.keyspace, Some(14_344_391u64 * count));
+        assert!(st.why.contains(&seed.to_string()), "la semilla debe verse en el porqué: {}", st.why);
+        let m1 = stage_material(st, "MiRed", "AA:BB:CC:DD:EE:FF", None).expect("material");
+        let m2 = stage_material(st, "MiRed", "AA:BB:CC:DD:EE:FF", None).expect("material");
+        assert_eq!(m1, m2, "el material debe ser estable entre previews");
+        assert!(m1.contains(&format!("genrules:{}:{}:{}:{}", count, seed, fmin, fmax)), "material: {m1}");
+        std::env::remove_var("UIFIPILL_LEDGER_PATH");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markov_args_use_bundled_hcstat2() {
+        // E0-42: si el hcstat2 bundled existe, se pasa; el umbral configurado
+        // siempre se pasa. Si el asset faltara, el helper no debe paniquear.
+        let args = markov_args();
+        if find_hashcat_asset("hashcat.hcstat2").is_some() {
+            assert!(args.iter().any(|a| a.starts_with("--markov-hcstat2=")), "args: {:?}", args);
+        }
+        assert!(args.iter().any(|a| a.starts_with("--markov-threshold=")), "args: {:?}", args);
+    }
+
+    #[test]
+    fn mask_stages_note_markov() {
+        let p = build_plan("C:/no_existe_test.22000", "MiRed", "AA:BB:CC:DD:EE:FF", None);
+        if !markov_args().is_empty() {
+            let mask = p.stages.iter().find(|s| s.kind == "mask").expect("máscara");
+            assert!(mask.why.contains("Markov"), "why: {}", mask.why);
+        }
     }
 }
