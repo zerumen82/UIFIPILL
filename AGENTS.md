@@ -9,8 +9,9 @@
 > `stage_budget_secs` = 20 s de arranque + keyspace/473 kH/s, suelo 50 s: el
 > primer `-a 3` en frío compila kernel ~35 s, y con el suelo de 20 s las
 > máscaras morían a mitad (caché nunca escrita) y rockyou no agotaba en modo
-> acotado. `-3` sigue sin registrar `exhausted`. best64 quedó **interrumpido**
-> al 25,51 % (D-23). Detalle cont. 106.
+> acotado. `-3` sigue sin registrar `exhausted`. best64 se cortó al 25,51 %
+> y su restore no se conservó (el de `tools/` es de `-a 6 rockyou ?d`, ya
+> agotada): no reanudable (D-23). Detalle cont. 106.
 >
 > **NOTA 2026-12-13 (versión 1.0.120 — banda real en medición + mensajes de crack honestos; checkpoint):**
 > verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
