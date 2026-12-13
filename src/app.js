@@ -5064,6 +5064,10 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
             if (cracked) {
               const m = summary.match(/CRACKED:\s*(.+)/);
               if (m) log(`✅ CONTRASEÑA ENCONTRADA: ${m[1].trim()}`, 'ok');
+            } else if (/Plan cancelado\./.test(summary)) {
+              // 1.0.120: el plan se canceló (Detener/cambio de objetivo); no
+              // decir «sin coincidencia» cuando no se agotaron las etapas.
+              log('[crack] Plan cancelado (no se completaron las etapas).', 'warn');
             } else if (!window._simpleStop) {
               log('Sin coincidencia con las etapas disponibles. Puedes añadir rockyou.txt/reglas, un .txt de candidatas (p.ej. PassGAN/PassGPT) en tools/ o hashcat v8+ (PCFG).', 'warn');
             }
@@ -5077,7 +5081,14 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
       if (currentAttackId === 'crack_plan') currentAttackId = null;
     }
     } else if (!cracked) {
-      log('Sin hash crackeable: no se ejecuta el crack. Requisitos: captura con PMKID/handshake en el canal del AP (o proporciona un .22000/.pcap, p.ej. de Pwnagotchi).', 'warn');
+      // 1.0.120: este branch también se ejecutaba con material ya capturado
+      // (timeout del auto-crack o plan completo sin clave) y decía «Sin hash
+      // crackeable», que era falso. El motivo real ya se avisó arriba.
+      if (hashFile) {
+        log('[crack] etapa omitida: hay material en ' + hashFile + ' y ya se intentó en este ataque (ver aviso anterior); no se relanza otro plan aquí.', 'warn');
+      } else {
+        log('Sin hash crackeable: no se ejecuta el crack. Requisitos: captura con PMKID/handshake en el canal del AP (o proporciona un .22000/.pcap, p.ej. de Pwnagotchi).', 'warn');
+      }
       if (ssid) {
         try {
           const det = await window.__invoke('keygen_detect', { ssid });
@@ -5252,6 +5263,7 @@ listen('attack-completed', (event) => {
       const out = $('ultra-plan-out');
       if (out) out.textContent = d.stdout || (d.success ? 'CRACKED' : 'Sin resultado');
       if (d.success) log('[plan] ¡Clave encontrada! (ver .cracked)', 'ok');
+      else if (/Plan cancelado\./.test(String(d.stdout || ''))) log('[plan] Plan cancelado (no se completaron las etapas).', 'warn');
       else log('[plan] Plan terminado sin clave.', 'warn');
     }
   } catch {}

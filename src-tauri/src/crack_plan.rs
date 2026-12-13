@@ -861,6 +861,12 @@ async fn run_hashcat_retry(
 /// Igual si la salida es un fallo fatal conocido (sin backend, sin hashes,
 /// fichero inexistente, opción inválida): la etapa no probó candidatas.
 fn ensure_hashcat_ran(code: i32, stdout: &str, stderr: &str) -> Result<(), String> {
+    // 1.0.120: -2 (cancelado) y -3 (tope de etapa en modo acotado) NO son
+    // «hashcat no llegó a ejecutarse». Antes caían en el mensaje de falso
+    // negativo y el plan imprimía «ABORTADO» al cancelar (medido 2026-12-12
+    // 21:31: exit -2 tras el timeout del auto-crack).
+    if code == -2 { return Err("cancelado".into()); }
+    if code == -3 { return Err("stage-timeout".into()); }
     if code < 0 {
         return Err(format!("FALSO NEGATIVO EVITADO: hashcat no llegó a ejecutarse (exit {code}). No se probaron candidatas; la etapa NO se marca agotada."));
     }
@@ -1925,6 +1931,17 @@ mod tests {
         assert!(ensure_hashcat_ran(1, "", "No hashes loaded").is_err());
         assert!(ensure_hashcat_ran(1, "No devices found", "").is_err());
         assert!(ensure_hashcat_ran(1, "", "Unknown option").is_err());
+    }
+
+    #[test]
+    fn cancel_and_stage_timeout_are_not_false_negatives() {
+        // 1.0.120: -2 (cancelado) y -3 (tope de etapa) tienen su propio
+        // camino; antes salían como «FALSO NEGATIVO EVITADO» y el plan
+        // imprimía ABORTADO (medido 2026-12-12 21:31, exit -2).
+        assert_eq!(ensure_hashcat_ran(-2, "", "").unwrap_err(), "cancelado");
+        assert_eq!(ensure_hashcat_ran(-3, "", "").unwrap_err(), "stage-timeout");
+        let spawn = ensure_hashcat_ran(-1, "", "").unwrap_err();
+        assert!(spawn.contains("FALSO NEGATIVO EVITADO"));
     }
 
     #[test]

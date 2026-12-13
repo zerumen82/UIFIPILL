@@ -1,5 +1,18 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-13 (versión 1.0.120 — banda real en medición + mensajes de crack honestos; checkpoint):**
+> verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
+> `cargo test` completo, `cargo test --lib` **109 passed / 8 ignored**,
+> `cargo build --release` **0 warnings**, `cargo clippy --release --lib` **0 warnings**;
+> NSIS `UIFIPILL_1.0.120_x64-setup.exe` (72.710.540 B) + reinstall `/S`
+> (ProductVersion 1.0.120 verificada).
+> Medición: la RT73 de monitor es solo 2,4 GHz y fingía medir 5 GHz (10/17
+> canales falsos, log 23:58). Ahora: banda real por netsh, canal solo cuenta
+> si se oyó su AP, AIC solo para los canales sin medir, motivos honestos.
+> Crack: exit −2/−3 ya no salen como «FALSO NEGATIVO/ABORTADO»; «Plan
+> cancelado» se respeta en UI. best64 sobre sagemcom en curso (~20 % al
+> cerrar; resultado pendiente). Detalle cont. 105.
+
 > **NOTA 2026-12-12 (versión 1.0.119 — cobertura de la medición de clientes; checkpoint):**
 > verde `npm run lint` (88 invokes / 86 onclicks / 127 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **103 passed / 8 ignored**,
