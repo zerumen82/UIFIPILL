@@ -494,3 +494,24 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   todavía: la asociación 802.11 del AIC sigue siendo el bloqueo medido
   (cont. 98); si no completa, la UI lo reporta y no se promete PIN.
 
+- **E0-45 - Cobertura real de la medición de clientes (2026-12-13, cont. 110)**:
+  síntoma del usuario «sale 0 o – habiendo clientes». Dos causas raíz medidas
+  sobre los pcaps de la pasada 19:22–19:24: (1) la ruta monitor Npcap/RT73
+  captura muy pocas tramas por canal (17–41 en 6 s; la sintonía es correcta
+  —las etiquetas DS coinciden— pero escucha poco), y la AIC solo la respaldaba
+  en canales no muestreados o si *todos* daban 0: un canal muestreado por la
+  monitor con 0 clientes nunca pasaba por la AIC si otro canal sí tenía
+  clientes. Ahora `aic_freqs_plan(sampled, freqs, freqs_with_clients)` cubre
+  lo no muestreado **y** lo muestreado sin clientes; solo se prescinde de la
+  AIC si todo se muestreó y cada frecuencia aportó algún cliente. (2) El
+  umbral plano `>=3` tramas descartaba clientes con solo 2 tramas Data/
+  BlockAck, que prueban asociación más fuerte que un auth: `sta_of_frame`
+  clasifica (gestión/data/control) y `evidence_passes(total, strong, min)`
+  exige el mínimo o bien ≥2 tramas con la suma ponderada (fuertes ×2); un
+  frame suelto sigue sin contar y `min_frames=1` en config se respeta.
+  Sin cambios de honestidad: lo no visto sigue yendo a `skipped[]` con motivo
+  (p. ej. WIFI2 no aparece en RX pasivo de ninguna radio). Verificado:
+  `cargo test` completo (**122 passed / 8 ignored** + 2 integración),
+  `cargo test --lib client_scan` 22 passed, build y clippy 0 warnings.
+  Pendiente de re-medición al aire con la build nueva.
+

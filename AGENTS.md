@@ -1,5 +1,21 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-13 (versión 1.0.125 — clientes que salían 0/– habiendo clientes; checkpoint):**
+> verde `cargo test` completo (**122 passed / 8 ignored** + 2 integración),
+> `cargo test --lib client_scan` 22 passed, `cargo build --release` **0 warnings**,
+> `cargo clippy --release --lib` **0 warnings** (sin cambios JS: lint intacto
+> 89/87/128); NSIS `UIFIPILL_1.0.125_x64-setup.exe` (72.811.451 B) + reinstall
+> `/S` (ProductVersion 1.0.125 verificada).
+> E0-45: la pasada AIC de respaldo ahora cubre también los canales que la
+> monitor muestreó pero con 0 clientes (su captura Npcap/RT73 es escasa:
+> 17–41 tramas/canal medidas frente a miles en RX crudo AIC; el hueco dejaba
+> esos canales en 0 sin re-escucha). Y `evidence_passes`: la evidencia
+> Data/BlockAck pesa doble que un auth — con min=3 bastan 2 tramas fuertes;
+> 1 frame suelto sigue sin contar. Honestidad intacta: lo no visto va a
+> `skipped[]` con motivo (WIFI2 no aparece en RX pasivo de ninguna radio).
+> Detalle cont. 110. Pendiente: re-medición al aire con esta build + sonda
+> WPS E0-44 contra La Fory 3H (propia).
+
 > **NOTA 2026-12-13 (versión 1.0.124 — detección WPS accionable + sonda WPS nativa con gate; checkpoint):**
 > verde `npm run lint` (89 invokes / 87 onclicks / 128 handlers), `npx vite build`,
 > `cargo test` completo, `cargo test --lib` **121 passed / 8 ignored**,

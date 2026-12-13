@@ -6935,3 +6935,21 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 **Ruta C (R&D asociación) no abierta:** queda condicionada a que E0-44 demuestre en un AP propio que el assoc puede completarse; si no, no hay M1/M2 ni Pixie.
 
 **Release 1.0.124 (13/12, tras aprobación del usuario):** bump en los 6 sitios (`package.json`, `package-lock.json` ×2, `tauri.conf.json`, `Cargo.toml`/`Cargo.lock`, badge/ruta en `README.md`). NSIS `UIFIPILL_1.0.124_x64-setup.exe` (**72.766.635 B**); el binario `uifipill.exe` incluido contiene el texto final de «asociación NO completada» (verificado por búsqueda en el ejecutable). Reinstall `/S` con `ExitCode=0`; app instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe` con `ProductVersion=1.0.124` y `FileVersion=1.0.124` verificadas. Sigue **sin verificación al aire** de E0-44 (asociación AIC abierta, cont. 98) y sin tocar WIFI2 sin confirmación de propiedad/autorización.
+
+## 2026-12-13 (cont. 110) - E0-45: clientes que salían 0/– habiendo clientes
+
+**Síntoma (usuario):** «lo de los clientes sigue mal» → concretado: sale 0 o `–` habiendo clientes. Diagnóstico sobre los pcaps reales de la pasada 19:22–19:24 (monitor + `aic_mon.pcap` 19:24) cruzados con el escaneo netsh vigente (46 BSSID, 18 frecuencias):
+
+- La sintonía monitor es correcta (etiquetas DS de los beacons = canal pedido en cada fichero), pero la captura RT73/Npcap es escasa: 17–41 tramas por canal en 6 s frente a 2.821 tramas de la pasada AIC. Su «0» suele ser falta de escucha.
+- Hueco de cobertura: `aic_freqs_plan` solo pedía la pasada AIC sobre canales no muestreados, o sobre todos si el total de clientes era 0. Un canal muestreado por la monitor con 0 clientes se quedaba en 0 sin pasar por la AIC siempre que otro canal aportara ≥1 cliente.
+- Umbral plano ≥3: un cliente con solo 2 tramas Data/BlockAck (prueba de asociación más fuerte que un auth) quedaba fuera.
+- WIFI2 (58:B6:33:31:98:78) no aparece con 0 tramas en NINGÚN pcap pasivo de las dos radios aunque netsh lo ve al 32 %: AP que en pasivo no se deja oír (solo responde a probes). Sigue en `skipped` con motivo; no se inventa un 0 ni se hace TX para «verlo».
+
+**Cambio E0-45 (`client_scan.rs`, sin tocar honestidad E0-36):**
+1. `aic_freqs_plan(sampled, freqs, freqs_with_clients, cancelled)`: cubre lo no muestreado **y** lo muestreado sin clientes; `None` solo si todo está muestreado y cada frecuencia aportó algún cliente.
+2. `sta_of_frame` clasifica gestión(0)/data(1)/control(2) y `evidence_passes(total, strong, min)`: pasa con el mínimo plano o con ≥2 tramas y suma ponderada (fuertes ×2) ≥ mínimo. 1 frame suelto sigue sin contar con el mínimo por defecto (3); `min=1` en config se respeta. Aplicado en `clients_from_pcap_full` y en `clients_by_bssid_from_pcap`.
+Tests: `aic_plan_covers_unsampled_and_sampled_without_clients`, `evidence_passes_weights_strong_frames`, y `clients_by_bssid_respects_min_frames_and_unknown_bssid` actualizado (2 Data cuentan con min=3; con min=5 no).
+
+**Verificación:** `cargo test` completo **122 passed / 8 ignored** + 2 integración; `cargo test --lib client_scan` 22 passed; `cargo build --release` y `cargo clippy --release --lib` 0 warnings. Sin cambios JS (lint no afectado; wiring intacto). Pendiente: re-medición al aire con build nueva (la pasada AIC ahora repetirá los canales muestreados sin clientes: sesión más larga, Atacar la precancela).
+
+**Release 1.0.125 (13/12, tras aprobación del usuario):** bump en los 6 sitios + README. NSIS `UIFIPILL_1.0.125_x64-setup.exe` (**72.811.451 B**); reinstall `/S` `ExitCode=0` (app cerrada para instalar); `ProductVersion=1.0.125`/`FileVersion=1.0.125` verificadas. Siguiente paso acordado: sonda WPS E0-44 al aire contra La Fory 3H (propia) y re-medición de clientes.

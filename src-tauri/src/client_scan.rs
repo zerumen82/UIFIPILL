@@ -101,9 +101,12 @@ fn sta_is_client(sta: &[u8], ap: &[u8; 6]) -> bool {
 }
 
 /// Clasifica una trama 802.11 respecto a un AP concreto.
-/// Devuelve `(es_data, MAC del STA)` o `None` si la trama no prueba un cliente
-/// de ese AP. Mismas reglas medidas en 2026-11-26 (ver comentarios de abajo).
-fn sta_of_frame<'a>(w: &'a [u8], ap: &[u8; 6]) -> Option<(bool, &'a [u8])> {
+/// Devuelve `(clase, MAC del STA)` o `None` si la trama no prueba un cliente
+/// de ese AP. Clase: 0 = gestión (auth/(re)assoc), 1 = data, 2 = control
+/// (HE Trigger/BlockAckReq/BlockAck). La evidencia data/control prueba
+/// asociación más fuerte que un auth suelto (ver `evidence_passes`).
+/// Mismas reglas medidas en 2026-11-26 (ver comentarios de abajo).
+fn sta_of_frame<'a>(w: &'a [u8], ap: &[u8; 6]) -> Option<(u8, &'a [u8])> {
     let fc = u16::from_le_bytes([w[0], w[1]]);
     let ftype = (fc >> 2) & 3;
     let fsub = (fc >> 4) & 15;
@@ -126,12 +129,12 @@ fn sta_of_frame<'a>(w: &'a [u8], ap: &[u8; 6]) -> Option<(bool, &'a [u8])> {
         } else {
             return None;
         };
-        return sta_is_client(sta, ap).then_some((false, sta));
+        return sta_is_client(sta, ap).then_some((2, sta));
     }
     // (Re)Association Request / Authentication del STA al AP también prueba
     // cliente real, aunque aún no haya enviado datos (acaba de asociarse).
     if ftype == 0 && matches!(fsub, 0 | 2 | 11) && a1 == ap && a2 != ap {
-        return sta_is_client(a2, ap).then_some((false, a2));
+        return sta_is_client(a2, ap).then_some((0, a2));
     }
     // FIX 2026-11-26: un móvil CONECTADO pero en idle envía frames
     // Null (subtype 4) / QoS Null (subtype 12) para power-save (PS-Poll),
@@ -155,7 +158,16 @@ fn sta_of_frame<'a>(w: &'a [u8], ap: &[u8; 6]) -> Option<(bool, &'a [u8])> {
     } else {
         if a2 == ap && a1 != ap { a1 } else { return None; }
     };
-    if sta_is_client(sta, ap) { Some((true, sta)) } else { None }
+    if sta_is_client(sta, ap) { Some((1, sta)) } else { None }
+}
+
+/// Umbral de evidencia de cliente (E0-45): `total` tramas clasificadas,
+/// `strong` de ellas data/control. Un ajuste negociado (BlockAck) o datos
+/// unicast STA↔AP solo existen con asociación real, así que pesan doble:
+/// con `min_frames=3` bastan 2 tramas fuertes, o 1 fuerte + 1 de gestión.
+/// Sigue exigiendo ≥2 tramas en total: un frame suelto no basta.
+fn evidence_passes(total: usize, strong: usize, min_frames: usize) -> bool {
+    total >= min_frames.max(1) || (total >= 2 && total + strong >= min_frames)
 }
 
 /// Extrae MACs de tramas Data/QoS cuyo BSSID aparece en addr1/addr2/addr3.
@@ -168,19 +180,23 @@ pub fn clients_from_pcap(bytes: &[u8], bssid: &[u8; 6]) -> Vec<String> {
 }
 
 pub fn clients_from_pcap_full(bytes: &[u8], bssid: &[u8; 6]) -> (Vec<String>, usize, usize) {
-    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut counts: std::collections::HashMap<String, (usize, usize)> =
+        std::collections::HashMap::new();
     let mut data_frames = 0usize;
     walk_pcap(bytes, |w, _| {
-        if let Some((is_data, sta)) = sta_of_frame(w, bssid) {
-            if is_data { data_frames += 1; }
-            *counts.entry(mac_str(sta)).or_insert(0) += 1;
+        if let Some((kind, sta)) = sta_of_frame(w, bssid) {
+            if kind == 1 { data_frames += 1; }
+            let e = counts.entry(mac_str(sta)).or_insert((0, 0));
+            e.0 += 1;
+            if kind >= 1 { e.1 += 1; }
         }
     });
     let candidate_stas = counts.len();
     // Un solo frame suelto no prueba asociación: exigir varias tramas del
-    // mismo STA hacia el AP para no cazar dispositivos transitorios.
+    // mismo STA hacia el AP para no cazar dispositivos transitorios (con la
+    // evidencia fuerte ponderada de E0-45).
     let mut out: Vec<String> = counts.into_iter()
-        .filter(|(_, n)| *n >= 3)
+        .filter(|(_, (total, strong))| evidence_passes(*total, *strong, 3))
         .map(|(m, _)| m)
         .collect();
     out.sort();
@@ -375,7 +391,7 @@ pub fn clients_by_bssid_from_pcap(
     min_frames: usize,
     freq: Option<u16>,
 ) -> ChannelScanStats {
-    let mut counts: std::collections::HashMap<[u8; 6], std::collections::HashMap<String, usize>> =
+    let mut counts: std::collections::HashMap<[u8; 6], std::collections::HashMap<String, (usize, usize)>> =
         std::collections::HashMap::new();
     for ap in aps { counts.entry(*ap).or_default(); }
     let mut on_freq = 0usize;
@@ -411,20 +427,24 @@ pub fn clients_by_bssid_from_pcap(
             if aps.iter().any(|a| a.as_slice() == a1) { a1 } else { a2 }
         } else { return; };
         let Some(ap) = aps.iter().find(|a| a.as_slice() == bssid_bytes) else { return; };
-        if let Some((_, sta)) = sta_of_frame(w, ap) {
+        if let Some((kind, sta)) = sta_of_frame(w, ap) {
             // 1.0.115: una BSSID conocida del escaneo NO es cliente de
             // otra red (medido 2026-12-12: la BSSID de Q003 contada como
             // cliente de TP-Link; el guard de sta_is_client solo cubre
             // APs del mismo router).
             if aps.iter().any(|a| a.as_slice() == sta) { return; }
-            *counts.entry(*ap).or_default().entry(mac_str(sta)).or_insert(0) += 1;
+            let e = counts.entry(*ap).or_default().entry(mac_str(sta)).or_insert((0, 0));
+            e.0 += 1;
+            if kind >= 1 { e.1 += 1; }
         }
     });
     let min_frames = min_frames.max(1);
     let mut out = std::collections::HashMap::new();
     for ap in aps {
         let mut list: Vec<String> = counts.get(ap)
-            .map(|m| m.iter().filter(|(_, n)| **n >= min_frames).map(|(s, _)| s.clone()).collect())
+            .map(|m| m.iter()
+                .filter(|(_, (total, strong))| evidence_passes(*total, *strong, min_frames))
+                .map(|(s, _)| s.clone()).collect())
             .unwrap_or_default();
         list.sort();
         out.insert(mac_str(ap), list);
@@ -636,26 +656,31 @@ fn emit_progress(
 /// contador visible debe ser la intersección, no `min(sampled, pedidas)`
 /// (eso ocultaba una sustitución: 7 pedidas vistas + 1 incidental fuera
 /// del cap se leía como «8/8» en vez de «7/8»).
-/// Qué frecuencias debe medir la pasada AIC de respaldo (1.0.120).
+/// Qué frecuencias debe medir la pasada AIC de respaldo (1.0.120, E0-45).
 /// `None` = no hace falta. Reglas:
 /// - cancelado por el usuario: nunca;
 /// - ningún canal muestreado: todas;
-/// - algunas pedidas sin muestrear (p. ej. 5 GHz con una radio 2,4-only):
-///   SOLO esas (la AIC es dual-band y no se gasta tiempo repitiendo);
-/// - todas muestreadas pero 0 clientes: todas (la monitor es ciega a
-///   clientes solo-BlockAck que la AIC sí ve por RX crudo).
+/// - pedidas sin muestrear (p. ej. 5 GHz con una radio 2,4-only): esas;
+/// - muestreadas por la monitor pero CON 0 clientes en sus APs: también
+///   (E0-45: la monitor Npcap captura muy pocas tramas —medido 2026-12-13:
+///   17–41 tramas/canal frente a miles en RX crudo AIC— y un «0» suyo a
+///   menudo es falta de escucha, no ausencia de clientes; antes estos
+///   canales quedaban en 0 sin pasar por la AIC si otro canal sí tenía
+///   clientes);
+/// - solo se prescinde de la AIC si TODO lo pedido se muestreó y cada
+///   frecuencia muestreada aportó algún cliente.
 fn aic_freqs_plan(
     sampled: &[u16],
     freqs: &[u16],
-    total_clients: usize,
+    freqs_with_clients: &[u16],
     cancelled: bool,
 ) -> Option<Vec<u16>> {
     if cancelled { return None; }
     if sampled.is_empty() { return Some(freqs.to_vec()); }
-    let unsampled: Vec<u16> = freqs.iter().filter(|f| !sampled.contains(*f)).copied().collect();
-    if !unsampled.is_empty() { return Some(unsampled); }
-    if total_clients == 0 { return Some(freqs.to_vec()); }
-    None
+    let plan: Vec<u16> = freqs.iter().copied()
+        .filter(|f| !sampled.contains(f) || !freqs_with_clients.contains(f))
+        .collect();
+    if plan.is_empty() { None } else { Some(plan) }
 }
 
 fn sampled_shown_count(sampled: &[u16], freqs: &[u16]) -> usize {
@@ -889,13 +914,23 @@ pub async fn scan_clients_all(
     // Ruta 2: AIC8800D80 por WinUSB. 1.0.120: no siempre TODOS los canales.
     // - ningún canal muestreado -> todos;
     // - canales que la radio monitor no pudo (p. ej. 5 GHz en la RT73) ->
-    //   solo esos, que es el agujero real medido el 2026-12-13;
-    // - todos muestreados pero 0 clientes -> todos (1.0.117: la monitor es
-    //   ciega a clientes solo-BlockAck que la AIC sí ve). Los resultados se
-    //   fusionan con la ruta monitor.
-    let total_clients_found: usize = acc.values().map(|s| s.len()).sum();
+    //   solo esos;
+    // - E0-45: canales SÍ muestreados por la monitor pero con 0 clientes en
+    //   sus APs -> también (su captura es escasa: 17–41 tramas/canal medidas
+    //   2026-12-13; el 0 puede ser falta de escucha). Solo se prescinde si
+    //   todo está muestreado y cada frecuencia aportó algún cliente.
+    // Los resultados se fusionan con la ruta monitor.
+    let freqs_with_clients: Vec<u16> = {
+        let mut v: Vec<u16> = Vec::new();
+        for (_, f, key) in &pairs {
+            if acc.get(key).map(|s| !s.is_empty()).unwrap_or(false) && !v.contains(f) {
+                v.push(*f);
+            }
+        }
+        v
+    };
     let had_monitor = !sampled.is_empty();
-    if let Some(aic_freqs) = aic_freqs_plan(&sampled, &freqs, total_clients_found, cancelled) {
+    if let Some(aic_freqs) = aic_freqs_plan(&sampled, &freqs, &freqs_with_clients, cancelled) {
         emit_progress(&app, "aic", "aic", None, None, 0, 1,
             format!("Captura AIC por WinUSB para {} canal(es) sin medir (un UAC)…", aic_freqs.len()));
         let freq_arg = aic_freqs.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(",");
@@ -1043,19 +1078,45 @@ mod tests {
     // F1 cont.88: `sampled` por frecuencia NO implica que todos los BSSID del
     // canal estén medidos. Con A visto en CH1/F, B sigue skipped si B no se vio.
     #[test]
-    fn aic_plan_covers_unsampled_channels_or_zero_clients() {
-        // 1.0.120: sin muestreo -> todos; con canales sin muestrear (5 GHz en
-        // una radio 2,4) -> SOLO esos; todos muestreados con clientes -> no;
-        // todos muestreados con 0 clientes -> todos (ciega a BlockAck);
-        // cancelado -> nunca.
+    fn aic_plan_covers_unsampled_and_sampled_without_clients() {
+        // 1.0.120 + E0-45: sin muestreo -> todos; sin muestrear (5 GHz en
+        // una radio 2,4) -> esas; muestreadas SIN clientes -> también (la
+        // monitor escucha poco: su 0 no es ausencia); todo muestreado y
+        // cada frecuencia con clientes -> no hace falta; cancelado -> nunca.
         let freqs = [2412u16, 2437, 5180, 5200];
         let sampled = [2412u16, 2437];
-        assert_eq!(aic_freqs_plan(&[], &freqs, 0, false), Some(freqs.to_vec()));
-        assert_eq!(aic_freqs_plan(&sampled, &freqs, 2, false), Some(vec![5180, 5200]));
-        assert_eq!(aic_freqs_plan(&freqs, &freqs, 1, false), None);
-        assert_eq!(aic_freqs_plan(&freqs, &freqs, 0, false), Some(freqs.to_vec()));
-        assert_eq!(aic_freqs_plan(&sampled, &freqs, 0, true), None);
-        assert_eq!(aic_freqs_plan(&[], &freqs, 0, true), None);
+        assert_eq!(aic_freqs_plan(&[], &freqs, &[], false), Some(freqs.to_vec()));
+        // 2412 con clientes, 2437 muestreada sin clientes: plan = 2437 + 5 GHz.
+        assert_eq!(
+            aic_freqs_plan(&sampled, &freqs, &[2412], false),
+            Some(vec![2437, 5180, 5200])
+        );
+        // Ambas muestreadas con clientes: solo las no muestreadas.
+        assert_eq!(
+            aic_freqs_plan(&sampled, &freqs, &[2412, 2437], false),
+            Some(vec![5180, 5200])
+        );
+        assert_eq!(aic_freqs_plan(&freqs, &freqs, &[2412, 2437, 5180, 5200], false), None);
+        // Todo muestreado pero nadie con clientes: todas (vía 1.0.117).
+        assert_eq!(aic_freqs_plan(&freqs, &freqs, &[], false), Some(freqs.to_vec()));
+        assert_eq!(aic_freqs_plan(&sampled, &freqs, &[2412], true), None);
+        assert_eq!(aic_freqs_plan(&[], &freqs, &[], true), None);
+    }
+
+    #[test]
+    fn evidence_passes_weights_strong_frames() {
+        // E0-45: min=3. 1 frame suelto nunca basta; 2 fuertes sí; 1 fuerte +
+        // 1 gestión sí; 2 de gestión no; 3 de gestión sí (comportamiento previo).
+        assert!(!evidence_passes(1, 1, 3));
+        assert!(!evidence_passes(1, 0, 3));
+        assert!(evidence_passes(2, 2, 3));
+        assert!(evidence_passes(2, 1, 3));
+        assert!(!evidence_passes(2, 0, 3));
+        assert!(evidence_passes(3, 0, 3));
+        assert!(evidence_passes(4, 0, 3));
+        // Con min=1 (config extrema) un frame sí basta: manda la config.
+        assert!(evidence_passes(1, 1, 1));
+        assert!(evidence_passes(1, 0, 1));
     }
 
     #[test]
@@ -1458,11 +1519,14 @@ mod tests {
                 pcap.extend_from_slice(&frame);
             }
         };
-        push(&ap, 2);      // por debajo de min_frames=3
+        push(&ap, 2);      // 2 tramas Data (fuertes): cuentan desde E0-45
         push(&other, 5);   // AP no pedido: se ignora
         let st = clients_by_bssid_from_pcap(&pcap, &[ap], 3, None);
         assert_eq!(st.frames_on_freq, 7); // sin CHANNEL en radiotap: se aceptan
-        assert_eq!(st.per_bssid.get("44:D4:54:BC:DE:F6"), Some(&vec![]));
+        assert_eq!(st.per_bssid.get("44:D4:54:BC:DE:F6"), Some(&vec!["00:C0:CA:59:A7:D8".to_string()]));
+        // Con min_frames=5 ni la evidencia fuerte (2+2) alcanza: respeta el mínimo.
+        let st5 = clients_by_bssid_from_pcap(&pcap, &[ap], 5, None);
+        assert_eq!(st5.per_bssid.get("44:D4:54:BC:DE:F6"), Some(&vec![]));
     }
 
     // E0-36: el canal del radiotap es lo que evita el falso «0» cuando la
