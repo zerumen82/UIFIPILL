@@ -3,6 +3,12 @@
 // Port EXACTO de rt2800usb_write_tx_desc + TXWI de rt2800lib (rev. 2026-09-23:
 // el TXWI anterior ponía la longitud en w0 bits16-27 —que son MCS/BW— y el
 // TXINFO activaba NEXT_VALID/SW_USE_LAST_ROUND en lugar de WIV/QSEL).
+// Receta de envío = deauth.rs (medida en el aire 2026-11-29): resetdma
+// (pulso TX_CLEAR|PHY_CLEAR -> USB_DMA_CFG_SANO -> MAC_SYS_CTRL=0x0c ->
+// RFCSR1_VIVO) + cmds MCU 0x111c/0x3e04/0x111c antes de CADA frame +
+// drenaje TX_STA_FIFO por frame. La versión anterior (USB_DMA_CFG_VALUE sin
+// MCU, PKT_LEN con +4, sin end-pad) daba TXDONE pero el beacon era invisible
+// (cont.115/116/119): no era el descriptor, era la receta.
 mod common;
 
 use common::*;
@@ -59,30 +65,44 @@ fn main() {
     if let Err(e) = config_channel_rt3070(&h, chan) { println!("⚠️ canal: {e:?}"); }
     let _ = enable_tx_pa(&h);
 
-    // Frame: TXINFO + TXWI + beacon + pad a 4 bytes
+    // Frame: TXINFO + TXWI + beacon + pad a 4 bytes (igual que deauth.rs)
     let beacon = build_beacon(&ssid, chan, mac);
     // PACKETID=1 → el chip reporta el resultado en TX_STA_FIFO (feedback real)
     let txwi = txwi_bytes(beacon.len() as u16, false, 1);
-    let total = (4 + 20 + beacon.len()) as u16;
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&txwi);
+    payload.extend_from_slice(&beacon);
+    while payload.len() % 4 != 0 { payload.push(0); } // L2/802.11 pad
+    let total = payload.len() as u16; // PKT_LEN = TXWI+beacon+pad, SIN TXINFO
 
     let mut frame = Vec::new();
     frame.extend_from_slice(&txinfo(total));
-    frame.extend_from_slice(&txwi);
-    frame.extend_from_slice(&beacon);
-    // USB end pad a múltiplo de 4
-    while frame.len() % 4 != 0 { frame.push(0); }
+    frame.extend_from_slice(&payload);
+    frame.extend_from_slice(&[0u8; 4]); // USB end-pad
 
     println!("Beacon SSID=\"{ssid}\" chan={chan} len={}", beacon.len());
     println!("Frame TX total = {} bytes → EP 0x01", frame.len());
 
-    // USB DMA TX/RX enable (valor de constantes reales del driver)
-    let _ = reg_write(&h, USB_DMA_CFG, USB_DMA_CFG_VALUE);
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    // resetdma medido (deauth.rs): pulso TX_CLEAR|PHY_CLEAR con TX_BUSY bajo,
+    // reaplicar el valor sano y encender TX/RX + bloque RF.
+    {
+        let cur = reg_read(&h, USB_DMA_CFG).unwrap_or(0);
+        let _ = reg_write(&h, USB_DMA_CFG, (cur | 0x0008_0000 | 0x0001_0000) & !0x8000_0000);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let _ = reg_write(&h, USB_DMA_CFG, USB_DMA_CFG_SANO);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let _ = reg_write(&h, MAC_SYS_CTRL, 0x0000_000c); // TX_EN | RX_EN
+        let _ = rfcsr_write(&h, 1, RFCSR1_VIVO);
+    }
 
     const EP_TX: u8 = 0x01;
     let mut ok = 0;
     let mut last_err: Option<String> = None;
     for i in 0..count {
+        // Comandos MCU medidos en la captura del vendor antes de cada TX.
+        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_ENABLE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
+        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_MODE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
+        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_ENABLE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
         match h.write_bulk(EP_TX, &frame, std::time::Duration::from_millis(1000)) {
             Ok(n) => {
                 ok += 1;
@@ -100,12 +120,12 @@ fn main() {
             }
         }
         // Feedback TXDONE: PACKETID=1 hace que cada frame procesado deje una
-        // entrada en TX_STA_FIFO (VALID=1, TX_SUCCESS). Drenar para no llenarla.
-        if i % 5 == 4 {
-            for line in drain_tx_status(&h, 8) {
-                println!("  [status] {line}");
-            }
+        // entrada en TX_STA_FIFO (VALID=1, TX_SUCCESS). Drenar por frame:
+        // si se llena, el siguiente bulk OUT da timeout (medido 2026-11-22).
+        for line in drain_tx_status(&h, 8) {
+            println!("  [status] {line}");
         }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
     // Drenado final
     for line in drain_tx_status(&h, 16) {

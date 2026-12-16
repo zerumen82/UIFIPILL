@@ -32,7 +32,7 @@ Una historia está HECHA solo si **todo** esto es verde y referenciado en
 - [ ] `npx vite build` OK (dist/ regenerado).
 - [ ] `cd src-tauri && cargo build --release` con **0 warnings**.
 - [ ] `cargo test --lib` completo verde (referencia actual: **77 passed /
-      9 ignored**; los `lab_*` exigen hardware y se ignoran fuera de lab).
+      9 ignored**; los `hw_*` exigen hardware y se ignoran sin hardware).
       Nota: `cargo test` completo (no `--lib`) también pasa: incluye
       `tests/pcap_convert_headless.rs` (2 tests de conversión pcap→22000).
 - [ ] Evidencia real del comportamiento (ej.: frames RX contados, `TXDONE`,

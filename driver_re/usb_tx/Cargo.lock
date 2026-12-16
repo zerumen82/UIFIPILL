@@ -213,6 +213,7 @@ name = "rt3070_usb_tx"
 version = "0.1.0"
 dependencies = [
  "hmac",
+ "libc",
  "num-bigint",
  "rand",
  "rusb",

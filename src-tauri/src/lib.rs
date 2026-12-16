@@ -22,7 +22,7 @@ mod wpa3;
 mod wsl;
 mod usb_raw;
 mod usb_raw_rx;
-mod lab_config;
+mod app_config;
 mod keyspace;
 
 use std::collections::HashMap;
@@ -152,7 +152,7 @@ pub fn run() {
             commands::wps_pbc_attack_bg,
             commands::wps_pixiedust_bg,
             commands::cleanup_temp_files,
-            lab_config::get_lab_config,
+            app_config::get_app_config,
             // puente WSL2 (motor RF dual, ROADMAP_WSL2 Fase 5)
             wsl::wsl_exec,
             wsl::wsl_attach,
@@ -198,7 +198,9 @@ pub fn run() {
             usb_raw::aic_scan_clients,
             usb_raw::aic_mon_capture,
             usb_raw::aic_wps_scan,
-    usb_raw::aic_wps_probe,
+            usb_raw::aic_wps_probe,
+            usb_raw::aic_wps_pin_loop,
+            usb_raw::aic_wps_cancel,
             usb_raw_rx::usb_raw_rx,
         ])
         .run(tauri::generate_context!())

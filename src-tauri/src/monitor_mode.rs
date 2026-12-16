@@ -601,13 +601,13 @@ pub async fn restore_managed(iface_guid: String) -> MonitorCapResult {
 }
 
 #[cfg(test)]
-mod lab_tests {
+mod hw_tests {
     //! Pruebas con hardware real (Npcap + adaptador USB).
-    //! - `lab_detect_and_status`: solo lectura, corre en CI (no exige HW).
-    //! - `lab_monitor_cycle`: IGNORADO por defecto; cambia el modo de la radio.
-    //!   Ejecutar con HW: `cargo test --lib lab_monitor_cycle -- --ignored --nocapture`
-    //! - `lab_channel_rf`: IGNORADO; prueba RF dura del cambio de canal
-    //!   (captura + IE DS Parameter Set). `cargo test --lib lab_channel_rf -- --ignored --nocapture`
+    //! - `hw_detect_and_status`: solo lectura, corre en CI (no exige HW).
+    //! - `hw_monitor_cycle`: IGNORADO por defecto; cambia el modo de la radio.
+    //!   Ejecutar con HW: `cargo test --lib hw_monitor_cycle -- --ignored --nocapture`
+    //! - `hw_channel_rf`: IGNORADO; prueba RF dura del cambio de canal
+    //!   (captura + IE DS Parameter Set). `cargo test --lib hw_channel_rf -- --ignored --nocapture`
     use super::*;
 
     /// 2026-12-03: el parser de BSSID decide si se cuentan beacons del
@@ -741,7 +741,7 @@ mod lab_tests {
     }
 
     #[tokio::test]
-    async fn lab_detect_and_status() {
+    async fn hw_detect_and_status() {
         let rep = crate::wifi_adapter::detect_adapters().await;
         println!("monitor_ready={} route={}", rep.monitor_ready, rep.recommended_route);
         for a in &rep.adapters {
@@ -758,7 +758,7 @@ mod lab_tests {
 
     #[tokio::test]
     #[ignore]
-    async fn lab_vendor_channel() {
+    async fn hw_vendor_channel() {
         //! Experimento: OID privado Ralink RT2870 (0xFF0100C8) para mover canal.
         //! Indocumentado; se verifica por lectura del OID estándar. Reversible.
         const OID_RT2870_CHANNEL: u32 = 0xFF0100C8;
@@ -792,7 +792,7 @@ mod lab_tests {
 
     #[tokio::test]
     #[ignore]
-    async fn lab_monitor_cycle() {
+    async fn hw_monitor_cycle() {
         let rep = crate::wifi_adapter::detect_adapters().await;
         let target = rep.adapters.iter().find(|a| a.monitor_capable && !a.guid.is_empty());
         let guid = match target {
@@ -832,7 +832,7 @@ mod lab_tests {
 
     #[tokio::test]
     #[ignore]
-    async fn lab_channel_rf() {
+    async fn hw_channel_rf() {
         //! Prueba RF dura del parche de canal: pidiendo CH1 solo deben llegar
         //! beacons del canal 1, pidiendo CH6 solo del 6 (hito 2026-09-21,
         //! repetida tras el reboot del 2026-09-30). Verificación por el IE
@@ -859,7 +859,7 @@ mod lab_tests {
                 let r = set_monitor_channel(guid.clone(), ch).await;
                 println!("CHANNEL {} ok={} {}", ch, r.success, r.message.lines().next().unwrap_or(""));
             }
-            let out = tmp.join(format!("lab_rf_ch{}.pcap", ch)).to_string_lossy().to_string();
+            let out = tmp.join(format!("hw_rf_ch{}.pcap", ch)).to_string_lossy().to_string();
             let _ = std::fs::remove_file(&out);
             let cap = crate::capture::native_capture(guid.clone(), Some(15), Some(out.clone())).await;
             println!(

@@ -79,7 +79,7 @@ pub fn build_candidates(ssid: &str, bssid: &str, hints: &str, year: i32) -> Vec<
             push_unique(&mut out, &mut seen, format!("{b}{y}"));
             push_unique(&mut out, &mut seen, format!("{b}-{y}"));
         }
-        for s in ["123", "1234", "12345", "01", "007", "2024", "2025", "2026", "admin", "wifi", "lab"] {
+        for s in ["123", "1234", "12345", "01", "007", "2024", "2025", "2026", "admin", "wifi", "red"] {
             push_unique(&mut out, &mut seen, format!("{b}{s}"));
         }
     }

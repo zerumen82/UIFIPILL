@@ -298,18 +298,18 @@ fn find_hashcat_asset(name: &str) -> Option<String> {
 /// E0-42: parámetros de `-g` (count, seed, func min/max) desde config.
 fn gen_rules_params() -> (u64, u64, u64, u64) {
     (
-        crate::lab_config::num("crack.generatedRules.count", 50),
-        crate::lab_config::num("crack.generatedRules.seed", 20_261_213),
-        crate::lab_config::num("crack.generatedRules.funcMin", 1),
-        crate::lab_config::num("crack.generatedRules.funcMax", 4),
+        crate::app_config::num("crack.generatedRules.count", 50),
+        crate::app_config::num("crack.generatedRules.seed", 20_261_213),
+        crate::app_config::num("crack.generatedRules.funcMin", 1),
+        crate::app_config::num("crack.generatedRules.funcMax", 4),
     )
 }
 
 /// E0-42: flags de markov para `-a 3` si el hcstat2 bundled existe y el umbral
 /// es > 0. Reordena por probabilidad; no amplía el espacio.
 fn markov_args() -> Vec<String> {
-    let name = crate::lab_config::text("crack.markov.hcstat2", "");
-    let threshold = crate::lab_config::num("crack.markov.threshold", 0);
+    let name = crate::app_config::text("crack.markov.hcstat2", "");
+    let threshold = crate::app_config::num("crack.markov.threshold", 0);
     let mut out = Vec::new();
     if !name.trim().is_empty() {
         if let Some(p) = find_hashcat_asset(&name) {
@@ -665,8 +665,8 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         // semilla hace el run reproducible y el material del ledger estable.
         let (gen_count, gen_seed, gen_fmin, gen_fmax) = gen_rules_params();
         let gen_ks = 14_344_391u64.saturating_mul(gen_count);
-        let gen_budget_secs = crate::lab_config::num("crack.maxStageHours", 2).max(1) * 3600;
-        let gen_rate = crate::lab_config::num("crack.rateHashesPerSec", 473_000).max(1);
+        let gen_budget_secs = crate::app_config::num("crack.maxStageHours", 2).max(1) * 3600;
+        let gen_rate = crate::app_config::num("crack.rateHashesPerSec", 473_000).max(1);
         let gen_within = gen_ks > 0 && gen_ks / gen_rate <= gen_budget_secs;
         stages.push(PlanStage {
             id: "rules_generated".into(),
@@ -687,7 +687,7 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
                 Some(format!(
                     "keyspace ~{} > maxStageHours ({} h): fuera del plan automático, lanzar a mano",
                     gen_ks,
-                    crate::lab_config::num("crack.maxStageHours", 2)
+                    crate::app_config::num("crack.maxStageHours", 2)
                 ))
             } else {
                 None
@@ -835,10 +835,10 @@ pub fn build_plan(hash_file: &str, ssid: &str, bssid: &str, external_generator: 
         let has_hc = margs.iter().any(|a| a.starts_with("--markov-hcstat2"));
         let note = if has_hc {
             format!(" · Markov (hcstat2, umbral {}) activo: reordena por probabilidad; el espacio es el mismo.",
-                crate::lab_config::num("crack.markov.threshold", 0))
+                crate::app_config::num("crack.markov.threshold", 0))
         } else {
             format!(" · Markov (umbral {}) activo: reordena por probabilidad; el espacio es el mismo.",
-                crate::lab_config::num("crack.markov.threshold", 0))
+                crate::app_config::num("crack.markov.threshold", 0))
         };
         for st in stages.iter_mut().filter(|s| s.kind == "mask") {
             st.why.push_str(&note);

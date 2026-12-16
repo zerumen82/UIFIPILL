@@ -10,9 +10,9 @@
 | ID | Historia | CA (criterios de aceptación) | Estado |
 |---|---|---|---|
 | E0-01 | Scan de redes | `scan_wifi` (netsh) devuelve SSID/BSSID/CH/seuridad reales; fallback automático a scan USB crudo si netsh da 0 | ✅ 2026-10-01 (11 redes + RSN/SAE parseado) |
-| E0-02 | Modo monitor con cambio de canal | `activate_monitor` + `set_monitor_channel` muevan la radio (beacons SOLO del canal pedido en captura) | ✅ 2026-09-21 (RT3070, CH1 vs CH6) · ✅ 2026-10-06 (RT73: CH1 99% / CH6 92%, SIN parche de driver — `lab_channel_rf`) |
+| E0-02 | Modo monitor con cambio de canal | `activate_monitor` + `set_monitor_channel` muevan la radio (beacons SOLO del canal pedido en captura) | ✅ 2026-09-21 (RT3070, CH1 vs CH6) · ✅ 2026-10-06 (RT73: CH1 99% / CH6 92%, SIN parche de driver — `hw_channel_rf`) |
 | E0-03 | RX cruda por WinUSB | ≥500 frames/15 s y ≥3 APs por EP 0x81 con parser FC@20, sin kick FIRMWARE(8) | ✅ 2026-10-01 (524/3) |
-| E0-04 | TX cruda al aire | Beacon/deauth con `TXDONE` y beacon visible desde otro dispositivo | ✅ 2026-09-25 |
+| E0-04 | TX cruda al aire | Beacon/deauth con `TXDONE` y beacon visible desde otro dispositivo | ✅ 2026-09-25. Re-medición 2026-12-14 (cont. 116–123): en esta unidad el beacon no se ve en `netsh`; TXDONE o atasco a 2 URB. El hito de septiembre no describe el dongle de diciembre. |
 | E0-05 | Scan hopping sostenido | ≥100 frames/30 s en ≥5 canales con ≥10 redes, sin degradación del chip | ✅ 2026-10-01 (247/10 y 225/12) |
 | E0-06 | Captura pasiva nativa Npcap + `.22000` | `native_capture` ≥1 pkt real; `pcap_to_22000` extrae PMKID/EAPOL sin hcxpcapngtool | ✅ 2026-09-14 |
 | E0-07 | Crack end-to-end en Windows | hashcat escribe `.cracked` (no parseo de stdout); `wifi_connect` conecta con perfil netsh | ✅ 2026-09-17 |
@@ -21,7 +21,7 @@
 | E0-10 | Instalador abre la app | NSIS instala `uifipill.exe` (15,7 MB) y la app queda viva (título UIFIPILL) | ✅ 2026-10-01 |
 | E0-11 | Sniff sostenido largo (USB crudo) | ≥5 min de sniff continuo con watchdog/cancel, frames contados >0 y pcap creciendo; radio restaurada al cierre | ⬜ infraestructura ✅ (300 s, PROGRESS, restore, schtasks). Bloqueo medido 2026-10-06: RT3070 RX sordo en AMBAS antenas (0 frames con aire confirmado por RT73: 7 redes, ch3 100%). Sospecha: puerto USB 3.0 xHCI / paquete WinUSB oem180 → probar puerto USB 2.0 |
 | E0-12 | PMKID/handshake por RX cruda | Sniff crudo produce pcap con EAPOL/PMKID → `pcap_to_22000` → hashcat `.cracked`, todo en Windows | ⬜ abierto (RX ya dada; falta pipeline) |
-| E0-13 | WPS sin Npcap | documentada en la app O TX cruda propia; veredicto honesto si Windows no puede asociar | ⬜ decisión: Npcap #85 cerrado (err 203 medido) |
+| E0-13 | WPS sin Npcap | documentada en la app O TX cruda propia; veredicto honesto si Windows no puede asociar | ⬜ abierta. Npcap #85 sigue sin TX (repro 2026-12-13, cont. 112). La ruta nativa es E0-46: código escrito, asociación al aire no conseguida (D-04). |
 | E0-14 | efuse/EEPROM (tx power/LNA por canal) | lectura/escritura con verificación de valor; comparación RFCSR23=0x09 vs 0x00 | ⬜ opcional (idea de sesión 10-01) |
 | E0-15 | Veredicto dual (Fase 7) | Tabla final Windows crudo vs Npcap con evidencia por flujo; marcada en memory §2 Fase 7 | ⬜ |
 | E0-16 | Pipeline de candidatas dirigido (offline) | `crack_plan_preview` devuelve etapas ordenadas (keygen→máscaras→rockyou→reglas→externo; actual keygen→wordlists/reglas→híbridos→máscaras→PCFG por M-10/E0-34) con keyspace/motivo; `crack_plan_run_bg` ejecuta en orden, detiene en `.cracked` real (hashcat), salta etapas no disponibles con hint, cancelable; UI ultra-simple en pestaña Ataque | ✅ infra implementada + verde (`crack_plan`, E0-17, E0-33, E0-34; `cargo test --lib`); verificación E2E parcial, restos D-07 |
@@ -311,7 +311,7 @@ Criterios de aceptacion:
    multicast, sin otra BSS del mismo router, umbral `minFrames`).
 6. Sin TX y sin fakes: `success=false` si no hay tramas o si el vendor no se
    restauro (`result=2`); el pcap real se devuelve como evidencia.
-7. Config unica en `config/lab.json` (`clientsScan.secondsPerFreq=4`,
+7. Config unica en `config/uifipill.json` (`clientsScan.secondsPerFreq=4`,
    `minFrames=3`, `maxFreqs=8`); sin constantes dispersas.
 8. Clic en el numero -> `#clients-detail` con las MACs y la ventana; `#sab-meta`
    muestra «👥 N» sin acumular texto al repetir la medicion.
@@ -350,7 +350,7 @@ Criterios de aceptacion:
 6. El recuento automatico NO se dispara en el auto-scan de arranque; hay un
    checkbox «medir clientes tras escanear» persistido en `localStorage`.
 7. Sin TX ni fakes: `success` sigue exigiendo tramas reales + vendor restaurado
-   (`result=0`). Configuracion en `config/lab.json > clientsScan`.
+   (`result=0`). Configuracion en `config/uifipill.json > clientsScan`.
 8. Tests: parseo del canal radiotap, filtro por canal (tramas de otro canal no
    atribuyen clientes), DLT 105 sin radiotap sigue aceptandose y round-trip
    canal<->frecuencia.
@@ -428,7 +428,7 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   recomienda la vía no-hash (etiqueta/panel autorizado) en vez de fingir fuerza
   bruta. Tabla **curada y bundled** en `config/keyspace.json` (`include_str!`):
   Comtrend, Thomson, TP-Link numérico y Sagemcom ES (**sin** keyspace público:
-  no se inventa). Umbrales en `config/lab.json` → `crack.rateHashesPerSec=473000`,
+  no se inventa). Umbrales en `config/uifipill.json` → `crack.rateHashesPerSec=473000`,
   `crack.maxStageHours=2`, `crack.surrenderHours=24` (cero números mágicos).
   `CrackPlan` gana `profile` y `surrender` (aditivos, `skip_serializing_if`);
   las máscaras del perfil entran delante de las genéricas y sin duplicarlas; la
@@ -442,7 +442,7 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   `rules_generated`: `-a 0 -g <count> --generate-rules-seed=<seed>
   --generate-rules-func-min/max` sobre rockyou; **no es adaptativa al hash**
   (hashcat genera reglas aleatorias) y se etiqueta así. `count/seed/func`
-  viven en `config/lab.json` (`crack.generatedRules`); el material del ledger
+  viven en `config/uifipill.json` (`crack.generatedRules`); el material del ledger
   incluye count+seed+func min/max+hash de la wordlist, así que cambiar la
   semilla reactiva la etapa. Orden: tras best64/best66; keyspace
   `14.344.391 × count` acotado por `crack.maxStageHours` (50 reglas ≈ 717 M ≈
@@ -514,4 +514,36 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   `cargo test` completo (**122 passed / 8 ignored** + 2 integración),
   `cargo test --lib client_scan` 22 passed, build y clippy 0 warnings.
   Pendiente de re-medición al aire con la build nueva.
+
+- **E0-46 - WPS PIN nativo completo (ruta C, 2026-12-13, cont. 112-127)**:
+  reapertura explícita de D-04 por decisión del usuario tras la repro elevada
+  de Reaver/Npcap (cont. 112: `Sending authentication request` sin respuesta en
+  130 s; el bloqueo es el TX de Npcap, no el binario). Objetivo: enrollee WPS
+  PIN **M1–M8 completo** (éxito = PSK parseada del Credential de M8; la «mitad
+  1» de E0-44 no cuenta como éxito). El plan original pedía transporte RT3070
+  crudo; las mediciones movieron el intento también al AIC. **Estado por fase
+  (2026-12-16):**
+  - **F0 hecha.** Esta spec y la reapertura de D-04.
+  - **F1 hecha, solo offline.** `wps_proto`: DH/KDF/M1–M8, AES-128-CBC
+    Encrypted Settings, KeyWrapAuth/Authenticator. MessageType on-wire
+    0x04–0x0c y Version de 1 byte (el prototipo AIC los tenía mal, cont. 113).
+    Tests sintéticos enrollee↔registrador. Ningún AP real participó.
+  - **F2 no superada.** Puerta: AssocResp status=0 contra un AP propio. RX
+    crudo RT3070 recuperado al escribir RFCSR1=0xF1 (cont. 115). El TX crudo
+    no irradia (cont. 116–123: beacon invisible o atasco a 2 URB). Sin esa
+    puerta no hay F3 sobre RT3070.
+  - **F3 no superada.** No hay un PIN completo M1–M8 al aire. AIC por vif
+    monitor: el AP no acepta el AssocReq porque la vif no ACKea en SIFS
+    (cont. 123). AIC `SM_CONNECT`: el firmware aborta antes de autenticar
+    (cont. 124–125). La vía «assoc stale» obtuvo Identity una vez y no se
+    repitió (cont. 126).
+  - **F4 escrita, sin aire.** Bucle por mitades que reutiliza un enlace ya
+    asociado: parada ante lockout ConfigError 15/18, tope `wps.maxAttempts`,
+    cancelación por fichero, progreso `wps-progress`, comandos
+    `aic_wps_pin_loop` / `aic_wps_cancel`, UI de rango P1/P2 y gate de red
+    propia. Límites en `config/uifipill.json`
+    (`wps.pinDelayMs` / `stepTimeoutMs` / `maxAttempts`). El worker informa
+    `unassociated`, cancelado o lockout. No hay E2E.
+  **Pixie:** no implementada. Hace falta M1/M2 real sobre un enlace asociado;
+  no se simula. Nada de éxito sin PSK real parseada.
 

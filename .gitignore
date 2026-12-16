@@ -6,7 +6,7 @@ src-tauri/build.log
 src-tauri/target/
 *.log
 
-# Claves privadas del cert de lab — NUNCA al repo
+# Claves privadas del certificado de pruebas — NUNCA al repo
 *.pfx
 *.pvk
 
@@ -24,7 +24,7 @@ driver_re/usb_tx/target/
 driver_re/usb_tx/zadig.exe
 driver_re/usb_tx/rt2870.bin
 driver_re/usb_tx/USBPcapSetup-1.5.4.0.exe
-# capturas y hashes (artefactos de laboratorio, no commitear)
+# capturas y hashes (artefactos de pruebas, no commitear)
 *.pcap
 *.pcapng
 *.cap
@@ -43,7 +43,7 @@ Thumbs.db
 # Fuentes de herramientas: solo se commitean parches/scripts necesarios.
 # Clones git anidados NO: su port Win vive como parche aplicable.
 tools/build/
-# Evidencia de runs de lab (resumen en memory.md; capturas ya cubiertas por *.pcap)
+# Evidencia de ejecuciones de prueba (resumen en memory.md; capturas ya cubiertas por *.pcap)
 driver_re/usb_tx/*_run*.txt
 driver_re/usb_tx/force_log2.txt
 driver_re/usb_tx/vendor_timeline.txt

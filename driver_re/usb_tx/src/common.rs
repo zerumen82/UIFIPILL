@@ -49,17 +49,76 @@ pub const USB_MODE_AUTORUN: u16 = 17;
 // Centralizadas aquí para no dispersar valores mágicos en deauth/vendortx/minitx.
 pub const USB_DMA_CFG_SANO: u32 = 0x00e0_1418;  // TX_BULK_EN|RX_BULK_EN|AGG_EN (no TX_BUSY)
 pub const RFCSR1_VIVO: u8 = 0xf1;               // RF_BLOCK_EN=1 (bit0) + PLL_PD=0 (bit1)
-pub const MCU_CMD_REG: u16 = 0x308c;            // mailbox MCU (8051)
-pub const MCU_KICK_REG: u16 = 0x308e;           // doorbell
-pub const MCU_CMD_ENABLE: u16 = 0x111c;         // comando antes de cada TX
-pub const MCU_CMD_MODE: u16 = 0x3e04;           // comando de modo
+// OJO (2026-12-14, cont.123): 0x308c/0x308e NO son el mailbox del RT3070. Son
+// registros de la RT73 (rt73usb.h: PHY_CSR3=0x308c). La captura de la que
+// salieron (diciembre) solo tenía tráfico de RT73/AIC. El mailbox real del
+// RT3070 (vendor.pcap, sesión vendor buena) es H2M_MAILBOX_CSR=0x7010 (arg0/
+// arg1) + 0x7012 (OWNER/token) y HOST_CMD_CSR=0x0404 (cmd) + 0x0406 (alto=0),
+// todo con SINGLE_WRITE 16-bit. Se conservan solo para reproducir la receta
+// de noviembre en un A/B (RT3070_MCU_CMDS=1).
+pub const MCU_CMD_REG: u16 = 0x308c;            // (RT73 PHY_CSR3 — no usar)
+pub const MCU_KICK_REG: u16 = 0x308e;           // (RT73 — no usar)
+pub const MCU_CMD_ENABLE: u16 = 0x111c;
+pub const MCU_CMD_MODE: u16 = 0x3e04;
 pub const MCU_KICK: u16 = 0x0001;
 
 pub const USB_DMA_CFG_VALUE: u32 =
     0x0000_0080                  // RX_BULK_AGG_TIMEOUT=128 (sin AGG_EN)
-    | (301 << 8)                 // RX_BULK_AGG_LIMIT=301 (0x12D << 8)
+    | ((301u32 << 8) & 0x0000_ff00) // RX_BULK_AGG_LIMIT=301 → campo bits8-15 (0x2D00)
     | 0x0040_0000                // RX_BULK_EN
     | 0x0080_0000;               // TX_BULK_EN
+
+/// Receta de armado del DMA de TX (compartida por deauth y la sonda WPS).
+///
+/// MEDIDO 2026-12-14 (cont.123): el pulso TX_CLEAR|PHY_CLEAR seguido de
+/// `USB_DMA_CFG_SANO` y de las 3 escrituras 0x308c/0x308e por frame deja el DMA
+/// de TX atascado en 2 URBs (cont.121/122), y sin pulso con 0x00c12d80 drena
+/// (cont.116: 90-97k frames con TXDONE). El firmware es dueño de USB_DMA_CFG.
+/// Política por entorno, para A/B sin recompilar:
+///   RT3070_DMA=value|sano|none   (def. value = rt2800usb_enable_radio exacto)
+///   RT3070_RESETDMA=1            pulso TX_CLEAR|PHY_CLEAR antes
+///   RT3070_MCU_CMDS=1            3 escrituras 16-bit 0x308c/0x308e por frame
+pub fn arm_tx_dma(h: &rusb::DeviceHandle<rusb::Context>) {
+    let env_on = |k: &str| std::env::var(k).map(|v| v != "0").unwrap_or(false);
+    let mode = std::env::var("RT3070_DMA").unwrap_or_else(|_| "value".into());
+    // RT3070_DMA_RAW=0x<hex> escribe ese valor literal (para probar campos que
+    // Linux no toca, p.ej. EP_OUT_VALID bits 24-29).
+    let raw = std::env::var("RT3070_DMA_RAW").ok()
+        .and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok());
+    if env_on("RT3070_RESETDMA") {
+        let cur = reg_read(h, USB_DMA_CFG).unwrap_or(0);
+        let _ = reg_write(h, USB_DMA_CFG, (cur | 0x0008_0000 | 0x0001_0000) & !0x8000_0000);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let dma = match mode.as_str() {
+        "sano" => Some(USB_DMA_CFG_SANO),
+        "none" => None,
+        _ => Some(USB_DMA_CFG_VALUE),
+    };
+    let dma = raw.or(dma);
+    if let Some(v) = dma {
+        let _ = reg_write(h, USB_DMA_CFG, v);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    println!(
+        "  DMA: modo={mode} write={} -> leido=0x{:08x}",
+        dma.map(|v| format!("0x{v:08x}")).unwrap_or_else(|| "ninguno".into()),
+        reg_read(h, USB_DMA_CFG).unwrap_or(0)
+    );
+    let _ = reg_write(h, MAC_SYS_CTRL, 0x0000_000c); // TX_EN | RX_EN
+    let _ = rfcsr_write(h, 1, RFCSR1_VIVO);
+}
+
+/// Escrituras 0x308c/0x308e "antes de cada TX" de la receta de noviembre.
+/// Solo con RT3070_MCU_CMDS=1: no llegan al MCU del RT3070 (ver arriba).
+pub fn mcu_cmds_november(h: &rusb::DeviceHandle<rusb::Context>) {
+    if !std::env::var("RT3070_MCU_CMDS").map(|v| v != "0").unwrap_or(false) {
+        return;
+    }
+    let _ = reg_write16(h, MCU_CMD_REG, MCU_CMD_ENABLE); let _ = reg_write16(h, MCU_KICK_REG, MCU_KICK);
+    let _ = reg_write16(h, MCU_CMD_REG, MCU_CMD_MODE); let _ = reg_write16(h, MCU_KICK_REG, MCU_KICK);
+    let _ = reg_write16(h, MCU_CMD_REG, MCU_CMD_ENABLE); let _ = reg_write16(h, MCU_KICK_REG, MCU_KICK);
+}
 
 // bmRequestType: vendor, out/in
 pub const REQ_OUT: u8 = 0x40;
@@ -188,7 +247,9 @@ pub const MCU_CURRENT: u8 = 0x36;
 // cero toques a BBP_CSR_CFG=0x101C).
 pub const MCU_BBP_SIGNAL: u8 = 0x80;
 pub const TX_STA_FIFO: u16 = 0x1718;
-
+// TXRXQ_PCNT (0x0438): páginas ocupadas por cola en el PBF compartido.
+// TX0Q=bits0-7, TX1Q=bits8-15, TX2Q=bits16-23, RX0Q=bits24-31 (rt2800.h:613).
+pub const TXRXQ_PCNT: u16 = 0x0438;
 // Contadores RX (rt2800.h:1850-1866) — evidencia de si el MAC recibe aunque
 // el bulk IN esté vacío: 0x1700 CRC/PHY, 0x1704 CCA/PLCP, 0x1708 dupli/overflow
 pub const RX_STA_CNT0: u16 = 0x1700;
@@ -261,7 +322,8 @@ pub fn txwi_bytes(wifi_len: u16, ack: bool, packet_id: u32) -> [u8; 20] {
     // rt2800_write_tx_data() pone ENTRY = (entry_idx % 3) + 1 → SIEMPRE 1..3.
     // Antes poníamos (packet_id & 0xf)<<28 con packet_id=1 → ENTRY=0 (inválido):
     // el chip aceptaba el bulk, daba TXDONE, pero no transmitía al aire.
-    let qid = 1u32;                                  // AC_BE / EDCA
+    let qid = std::env::var("RT3070_QID").ok()
+        .and_then(|v| v.parse::<u32>().ok()).unwrap_or(1u32); // AC_BE / EDCA
     let entry = ((packet_id.max(1) - 1) % 3) + 1;    // 1..3, nunca 0
     let pid = ((qid & 0x3) << 28) | ((entry & 0x3) << 30);
     let w1: u32 = (ack as u32)                       // ACK
@@ -273,6 +335,21 @@ pub fn txwi_bytes(wifi_len: u16, ack: bool, packet_id: u32) -> [u8; 20] {
     txwi[4..8].copy_from_slice(&w1.to_le_bytes());
     // w2/w3 = IV/EIV: sin cifrado → 0
     txwi
+}
+
+/// Tamaño real del TXWI que espera el chip por USB.
+///
+/// Linux `rt2800_get_txwi_rxwi_size()` devuelve **4 palabras (16 B)** para el
+/// RT3070 (rama `default`); las 5 palabras (20 B) son solo para
+/// RT3390/RT5592/RT6352/RT3883. `txwi_bytes()` devuelve 20 B (herencia del
+/// prototipo), así que hay que recortar. Hipótesis medida 2026-12-14 (cont.123):
+/// con TXWI de 20 B el chip acepta 2 URBs y clava TX_BUSY (leería la 5ª palabra
+/// como inicio del 802.11 y descartaría el frame). RT3070_TXWI=20 para A/B.
+pub fn txwi_len() -> usize {
+    match std::env::var("RT3070_TXWI").ok().as_deref() {
+        Some("20") => 20,
+        _ => 16,
+    }
 }
 
 // Registro endianness: el RT2870 multiplexa valor en las palabras altas
@@ -307,8 +384,13 @@ pub fn open_rt3070() -> rusb::Result<rusb::DeviceHandle<rusb::Context>> {
     // CRÍTICO en Windows/WinUSB: asegurar que el device está CONFIGURADO.
     // Linux lo hace en enumeración; Windows no siempre → sin esto los requests
     // vendor con datos (MULTI_READ/WRITE) no se procesan (hallazgo 2026-09-22).
-    h.set_active_configuration(1).ok();
-    // La interfaz 0 lleva los endpoints bulk de datos.
+    // RT3070_SKIP_SETCONFIG=1 (A/B cont.124): re-emitir SET_CONFIGURATION en
+    // cada open puede resetear el USB del chip/firmware en cada proceso.
+    if std::env::var("RT3070_SKIP_SETCONFIG").map(|v| v != "0").unwrap_or(false) {
+        // sin SET_CONFIGURATION: se usa el estado tal cual dejó Windows
+    } else {
+        h.set_active_configuration(1).ok();
+    }
     h.claim_interface(0)?;
     Ok(h)
 }
@@ -616,8 +698,12 @@ pub fn config_channel_rt3070(h: &rusb::DeviceHandle<rusb::Context>, channel: u8)
     // RF_BLOCK_EN → 0xf1 como el vendor vivo. Bit1 (PLL_PD) se FUERZA a 0:
     // runs viejos con `r1 | 0x0f` lo dejaron en 1 (medido 0xf3, run8) y un
     // RMW que lo preserve mantiene el PLL en power-down.
-    let r1 = rfcsr_read(h, 1).unwrap_or(0);
-    rfcsr_write(h, 1, (r1 & 0x01) | 0xA0 | 0x50)?;
+    // OJO (2026-12-13, cont.115): el bit0 NO se preserva por RMW. En frío
+    // se lee 0 y el RMW anterior escribía 0xf0 para siempre (bloque RF
+    // apagado → radio sorda en las dos unidades; en octubre leía 1 por
+    // restos del vendor y el RMW "funcionaba"). Se escribe el valor vendor
+    // completo RFCSR1_VIVO=0xf1, igual que `send()` ya hacía por TX.
+    rfcsr_write(h, 1, RFCSR1_VIVO)?;
 
     // Frec. offset RFCSR23 = 0x09: el valor MEDIDO en vendor.pcap de ESTA
     // antena (vendor lee 0x09 = su RfFreqOffset desde EEPROM). Nuestro
@@ -836,13 +922,15 @@ pub fn walk_rx(buf: &[u8]) -> Vec<RxFrameRef<'_>> {
     let mut off = 0usize;
     while off + 24 <= buf.len() {
         let ln = u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]) as usize;
-        if ln < 24 || ln > 8192 {
+        if ln < 22 || ln > 8192 {
             break;
         }
         let full = off + ln + 8;
         let end = full.min(buf.len());
         let foff = off + 20;
-        if end.saturating_sub(foff) < 24 {
+        // >=10 (cont.125): antes <24 descartaba ACK/CTS (14 B) — el testigo
+        // RT3070 no podía verificar ACKs por software del AIC.
+        if end.saturating_sub(foff) < 10 {
             break;
         }
         let rssi = u32::from_le_bytes([
@@ -1112,14 +1200,40 @@ fn rx_filter_calibration(h: &rusb::DeviceHandle<rusb::Context>, bw40: bool, filt
 pub fn init_radio(h: &rusb::DeviceHandle<rusb::Context>, channel: u8, _fw_path: &str) -> Result<Vec<String>, String> {
     let mut log: Vec<String> = Vec::new();
 
+    // 0. Despertar el MCU ANTES del reset (rt2800usb_set_device_state
+    // STATE_RADIO_ON → rt2800usb_set_state(STATE_AWAKE) → MCU_WAKEUP(0x31)
+    // token=0xff arg0=0 arg1=2, rt2800usb.c:328-349, y LUEGO
+    // rt2800usb_enable_radio). Nuestro init NO enviaba este WAKEUP: si el
+    // firmware quedó dormido (p.ej. tras USB_MODE_RESET o un SLEEP previo),
+    // el MAC recibe (RX vive) pero el gestor de la cola TX del 8051 no
+    // consume el bulk OUT → el endpoint ACK-ea 2 URBs y luego NAK para
+    // siempre, con TX_BUSY pegado y TX_STA_CNT*=0 (lo medido en cont.121-123).
+    // RT3070_INIT_WAKE=0 lo desactiva (A/B); por defecto SÍ, como Linux.
+    if std::env::var("RT3070_INIT_WAKE").map(|v| v != "0").unwrap_or(true) {
+        match mcu_request_wait(h, MCU_WAKEUP, 0xff, 0, 2, 300) {
+            Ok(true) => log.push("MCU_WAKEUP consumido (AWAKE)".into()),
+            Ok(false) => log.push("⚠️ MCU_WAKEUP no consumido".into()),
+            Err(e) => log.push(format!("⚠️ MCU_WAKEUP: {e}")),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+
     // 1. Reset MAC+BBP (tolerante). NOTA: el modo va en wValue (rt2x00usb
     // vendor_request_sw: value=mode, offset/index=0).
+    // RT3070_INIT_NORESET=1 salta el USB_DEVICE_MODE RESET (A/B 2026-12-14):
+    // con el firmware del vendor vivo, Linux hace este reset ANTES de cargar
+    // firmware; hacerlo después puede dejar el DMA de TX del 8051 huérfano.
+    let noreset = std::env::var("RT3070_INIT_NORESET").map(|v| v != "0").unwrap_or(false);
     let _ = reg_write(h, PBF_SYS_CTRL, reg_read(h, PBF_SYS_CTRL).unwrap_or(0) & !0x0000_2000);
-    let _ = reg_write(h, MAC_SYS_CTRL, 0x3);
-    let _ = h.write_control(REQ_OUT, USB_DEVICE_MODE, USB_MODE_RESET, 0, &[], REGISTER_TIMEOUT);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let _ = reg_write(h, MAC_SYS_CTRL, 0x0);
-    log.push("reset MAC/BBP ok".into());
+    if noreset {
+        log.push("reset MAC/BBP OMITIDO (RT3070_INIT_NORESET)".into());
+    } else {
+        let _ = reg_write(h, MAC_SYS_CTRL, 0x3);
+        let _ = h.write_control(REQ_OUT, USB_DEVICE_MODE, USB_MODE_RESET, 0, &[], REGISTER_TIMEOUT);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let _ = reg_write(h, MAC_SYS_CTRL, 0x0);
+        log.push("reset MAC/BBP ok".into());
+    }
 
     // 2. Firmware — PROHIBIDO el kick USB_DEVICE_MODE FIRMWARE(8) bajo WinUSB
     // (AGENTS.md: mata el chip 5/5; solo el power-cycle físico lo recupera).
@@ -1194,8 +1308,21 @@ pub fn init_radio(h: &rusb::DeviceHandle<rusb::Context>, channel: u8, _fw_path: 
     // Enable TX primero, luego RX (rt2800lib.c:10712-10730)
     reg_write(h, MAC_SYS_CTRL, 0x04).map_err(|e| e.to_string())?;
     std::thread::sleep(std::time::Duration::from_millis(1));
+    // CRÍTICO (medido 2026-12-14, cont.123): habilitar el PDMA de TX.
+    // `init_registers_rt3070` hace `disable_wpdma` (limpia ENABLE_TX_DMA/
+    // ENABLE_RX_DMA/TX_WRITEBACK_DONE y pone burst=3) como Linux, pero el
+    // tail de `rt2800_enable_radio` (rt2800lib.c:10848-10857) VUELVE a
+    // encenderlo. Nuestro port no lo hacía → WPDMA_GLO_CFG=0 → el MAC nunca
+    // sacaba los paquetes del anillo USB: el bulk OUT aceptaba 1-2 URBs y
+    // luego NAK (ERR Timeout) con TX_BUSY pegado y TX_STA_CNT* a 0, mientras
+    // RX seguía viendo tramas (el firmware hace su propio RX). Lo que impide
+    // TX es el PDMA, no la RF.
+    let wp = reg_read(h, WPDMA_GLO_CFG).unwrap_or(0);
+    reg_write(h, WPDMA_GLO_CFG, wp | 0x0000_0001 | 0x0000_0004 | 0x0000_0040)
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(std::time::Duration::from_millis(1));
     reg_write(h, MAC_SYS_CTRL, 0x0C).map_err(|e| e.to_string())?;
-    log.push("MAC enable TX+RX".into());
+    log.push("MAC enable TX+RX (WPDMA TX+RX_DMA_EN)".into());
 
     // 4. Canal + PA
     config_channel_rt3070(h, channel).map_err(|e| format!("canal {channel}: {e}"))?;
@@ -1278,14 +1405,14 @@ mod tests {
 pub const RT73_PHY_CSR4: u16 = 0x3090;
 
 #[cfg(test)]
-mod lab_config_tests {
+mod config_tests {
     use super::*;
 
-    /// `config/lab.json` es la fuente única: verifica que las constantes del
+    /// `config/uifipill.json` es la fuente única: verifica que las constantes del
     /// driver no se hayan desincronizado de ella.
     #[test]
-    fn driver_consts_match_lab_json() {
-        let raw = include_str!("../../../config/lab.json");
+    fn driver_consts_match_config_json() {
+        let raw = include_str!("../../../config/uifipill.json");
         let get = |key: &str| -> u64 {
             let pat = format!("\"{}\"", key);
             let i = raw.find(&pat).unwrap_or_else(|| panic!("falta clave {key}"));

@@ -60,6 +60,14 @@ name = "rt3070_assoc"
 path = "src/rt3070_assoc.rs"
 
 [[bin]]
+name = "rt3070_wps"
+path = "src/rt3070_wps.rs"
+
+[[bin]]
+name = "rt3070_bbpmcu"
+path = "src/bbpmcu.rs"
+
+[[bin]]
 name = "rt3070_sniff"
 path = "src/sniff.rs"
 
@@ -142,6 +150,7 @@ hmac = "0.12"
 num-bigint = "0.4"
 rand = "0.8"
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Devices_Usb", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_IO"] }
+libc = "0.2"
 [[bin]]
 name = "rt73_probe"
 path = "src/rt73_probe.rs"
@@ -175,3 +184,7 @@ path = "src/vendortx.rs"
 [[bin]]
 name = "rt3070_rawtx"
 path = "src/rawtx.rs"
+
+[[bin]]
+name = "rt3070_txasync"
+path = "src/txasync.rs"

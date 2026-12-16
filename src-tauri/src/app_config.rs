@@ -1,13 +1,13 @@
-//! Configuración única (`config/lab.json`).
+//! Configuración única (`config/uifipill.json`).
 //! LOCAL-FIRST: un solo fichero para backend Tauri, frontend y driver.
-//! Expuesto al frontend con el comando `get_lab_config`.
+//! Expuesto al frontend con el comando `get_app_config`.
 
 use serde_json::Value;
 
-pub const LAB_JSON: &str = include_str!("../../config/lab.json");
+pub const CONFIG_JSON: &str = include_str!("../../config/uifipill.json");
 
 pub fn parse() -> Result<Value, String> {
-    serde_json::from_str(LAB_JSON).map_err(|e| e.to_string())
+    serde_json::from_str(CONFIG_JSON).map_err(|e| e.to_string())
 }
 
 /// Valor numérico de un path ("a.b.c"), con fallback si falta.
@@ -37,7 +37,7 @@ pub fn text(path: &str, default: &str) -> String {
 }
 
 #[tauri::command]
-pub fn get_lab_config() -> Value {
+pub fn get_app_config() -> Value {
     parse().unwrap_or_else(|e| serde_json::json!({ "error": e }))
 }
 
@@ -46,7 +46,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lab_config_keys_present() {
+    fn app_config_keys_present() {
         assert_eq!(num("clientsScan.secondsPerFreq", 0), 6);
         assert_eq!(num("clientsScan.minFrames", 0), 3);
         assert_eq!(num("clientsScan.maxFreqs", 0), 20);
@@ -62,6 +62,10 @@ mod tests {
         assert_eq!(num("crack.generatedRules.funcMax", 0), 4);
         assert_eq!(num("crack.markov.threshold", 0), 1000);
         assert_eq!(text("crack.markov.hcstat2", ""), "hashcat.hcstat2");
-        assert_eq!(text("crack.noExiste", "fallback"), "fallback");
+        // E0-46 F4: l�mites WPS PIN (delay, timeout por paso y tope de intentos).
+        assert_eq!(num("wps.pinDelayMs", 0), 200);
+        assert_eq!(num("wps.stepTimeoutMs", 0), 15000);
+        assert_eq!(num("wps.maxAttempts", 0), 100);
+        assert_eq!(text("wps.noExiste", "fallback"), "fallback");
     }
 }

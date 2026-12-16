@@ -20,7 +20,7 @@ pub fn gen_pwnagotchi_kit(
     let ssid = sanitize(ssid.as_deref().unwrap_or(""));
     let bssid = sanitize(bssid.as_deref().unwrap_or(""));
     let ch = channel.unwrap_or(0);
-    let ssid_label = if ssid.is_empty() { "TU_SSID_LAB".to_string() } else { ssid.clone() };
+    let ssid_label = if ssid.is_empty() { "TU_SSID".to_string() } else { ssid.clone() };
     let bssid_label = if bssid.is_empty() { "AA:BB:CC:DD:EE:FF".to_string() } else { bssid.clone() };
     let ch_label = if ch == 0 { "?".to_string() } else { ch.to_string() };
 

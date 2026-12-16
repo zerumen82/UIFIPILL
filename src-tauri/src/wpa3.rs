@@ -144,12 +144,12 @@ mod tests {
 
     #[test]
     fn rogue_conf_shape() {
-        let t = rogue_conf_text("Lab-WiFi", 6, "wlan1", "rogue_Lab-WiFi.conf");
-        assert!(t.contains("ssid=Lab-WiFi"));
+        let t = rogue_conf_text("Test-WiFi", 6, "wlan1", "rogue_Test-WiFi.conf");
+        assert!(t.contains("ssid=Test-WiFi"));
         assert!(t.contains("channel=6"));
         assert!(t.contains("wpa=2"));
         assert!(t.contains("wpa_key_mgmt=WPA-PSK"));
-        assert!(t.contains("mana_wpaout=rogue_Lab-WiFi.hccapx"));
+        assert!(t.contains("mana_wpaout=rogue_Test-WiFi.hccapx"));
         assert!(!t.contains("sae"));
     }
 }

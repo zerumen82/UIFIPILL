@@ -43,7 +43,7 @@ struct Wpcap {
     close: PcapClose,
     datalink: PcapDatalink,
     geterr: PcapGeterr,
-    /// Solo usada por el test `lab_inject_probe`.
+    /// Solo usada por el test `hw_inject_probe`.
     #[allow(dead_code)]
     sendpacket: PcapSendpacket,
 }
@@ -524,15 +524,15 @@ pub async fn check_injection_capability(iface_guid: String) -> InjectionCheckRes
 }
 
 #[cfg(test)]
-mod lab_capture_tests {
+mod hw_capture_tests {
     //! Captura real con HW (ignorado por defecto).
-    //! `cargo test --lib lab_native_capture -- --ignored --nocapture`
+    //! `cargo test --lib hw_native_capture -- --ignored --nocapture`
     use super::*;
     use crate::monitor_mode::{activate_monitor, monitor_status, restore_managed};
 
     #[tokio::test]
     #[ignore]
-    async fn lab_dlt_matrix() {
+    async fn hw_dlt_matrix() {
         //! Matriz de nombres de dispositivo × promiscuo → DLT (diagnóstico).
         let rep = crate::wifi_adapter::detect_adapters().await;
         let target = rep.adapters.iter().find(|a| a.monitor_capable && !a.guid.is_empty());
@@ -575,11 +575,11 @@ mod lab_capture_tests {
 
     #[tokio::test]
     #[ignore]
-    async fn lab_inject_probe() {
+    async fn hw_inject_probe() {
         //! Sonda de inyección: 1 CTS-to-self (10B, duration 0, inofensivo) por
         //! pcap_sendpacket en el dispositivo WIFI_, con y sin cabecera radiotap.
         //! rc=0 solo dice "aceptado en buffer"; rc=-1 cierra la cuestión.
-        //! `cargo test --lib lab_inject_probe -- --ignored --nocapture`
+        //! `cargo test --lib hw_inject_probe -- --ignored --nocapture`
         use crate::monitor_mode::{activate_monitor, restore_managed};
         let rep = crate::wifi_adapter::detect_adapters().await;
         let target = rep.adapters.iter().find(|a| a.monitor_capable && !a.guid.is_empty());
@@ -642,7 +642,7 @@ mod lab_capture_tests {
 
     #[tokio::test]
     #[ignore]
-    async fn lab_send_managed_ethernet() {
+    async fn hw_send_managed_ethernet() {
         //! Test discriminador TX: en modo MANAGED envía (1) un frame Ethernet
         //! por el LWF normal NPF_ y (2) el CTS-to-self por NPF_WIFI_.
         //! Si (1) da rc=-1 err31 también, el driver TX está roto en general.
@@ -680,11 +680,11 @@ mod lab_capture_tests {
 
     #[tokio::test]
     #[ignore]
-    async fn lab_assoc_send_test() {
+    async fn hw_assoc_send_test() {
         //! Prueba decisiva: enviar frame raw por NPF_WIFI_ estando ASOCIADO a una
         //! red abierta (BSS válido). Si rc=0 asociado vs err31 sin asociar,
         //! la capa nativa 802.11 exige BSS y podríamos inyectar en modo asociado.
-        //! `cargo test --lib lab_assoc_send_test -- --ignored --nocapture`
+        //! `cargo test --lib hw_assoc_send_test -- --ignored --nocapture`
         use std::process::Command;
         let rep = crate::wifi_adapter::detect_adapters().await;
         let a = rep.adapters.iter().find(|x| !x.guid.is_empty()).expect("sin adaptador");
@@ -767,7 +767,7 @@ mod lab_capture_tests {
 
     #[tokio::test]
     #[ignore]
-    async fn lab_native_capture() {
+    async fn hw_native_capture() {
         let rep = crate::wifi_adapter::detect_adapters().await;
         let target = rep.adapters.iter().find(|a| a.monitor_capable && !a.guid.is_empty());
         let guid = match target {
@@ -788,7 +788,7 @@ mod lab_capture_tests {
         let cap = native_capture(
             guid.clone(),
             Some(15),
-            Some(r"C:\Users\INdaHouse\AppData\Local\Temp\opencode\lab_capture.pcap".into()),
+            Some(r"C:\Users\INdaHouse\AppData\Local\Temp\opencode\hw_capture.pcap".into()),
         )
         .await;
         println!("CAPTURE ok={} pkts={} dlt={}({})\n{}", cap.success, cap.packets, cap.datalink, cap.datalink_name, cap.message.lines().next().unwrap_or(""));
@@ -797,7 +797,7 @@ mod lab_capture_tests {
         // Conversión inmediata del mismo fichero (prueba punta a punta)
         let conv = crate::pcap_convert::convert_pcap_to_22000(
             cap.output_file.clone(),
-            r"C:\Users\INdaHouse\AppData\Local\Temp\opencode\lab_capture.22000".into(),
+            r"C:\Users\INdaHouse\AppData\Local\Temp\opencode\hw_capture.22000".into(),
         )
         .await;
         println!("CONVERT hashes={} pmkids={} hs={} {:?}", conv.hash_count, conv.pmkid_count, conv.handshake_count, conv.messages);

@@ -1,5 +1,45 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-16 (documentación alineada al código; sin bump ni commit):**
+> el cuerpo de este archivo, `README.md`, `spec/01`, `spec/02` (E0-04, E0-13,
+> E0-46) y `spec/03` (D-04) dejan de presentar el árbol como limpio en 1.0.123
+> y E0-46 F4 como cerrado al aire. HEAD sigue en **1.0.125** (`60c10fd`).
+> El instalador `UIFIPILL_1.0.126_x64-setup.exe` (13 dic 21:05) es solo el
+> checkpoint cont. 111. El working tree añade E0-46 hasta cont. 127 y no tiene
+> instalador propio. Detalle cont. 128.
+
+> **NOTA 2026-12-13 (versión 1.0.126 — WPS invisible + cazador relanzado; checkpoint):**
+> verde `npm run lint` (89 invokes / 87 onclicks / 128 handlers),
+> `npx vite build`, `cargo test` completo (**122 passed / 8 ignored** + 2 integración),
+> `cargo build --release` **0 warnings**;
+> NSIS `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B) + reinstall `/S`
+> (ProductVersion 1.0.126 verificada).
+> El WPS se detectaba (53 con IE / 44 abiertas en el log 20:36) pero no se
+> veía por red: la columna se había retirado en cont.73. Vuelve SOLO como
+> detección (`wpsCell` desde `_wpsInfo`: abierta/LOCKED con métodos en el
+> tooltip, «sin WPS» medido, «–» sin medir) + detalle por red en el log y
+> poda de `_wpsInfo` viejo al fusionar. Sin ataques WPS nuevos. Y el cazador:
+> `_simpleStop` se resetea al entrar en `simpleAttack` (un Detener anterior
+> abortaba el Atacar siguiente en los bucles de espera, log 20:49:54), y los
+> 3 reintentos manuales sin efecto cuentan para el mismo tope que el bucle
+> del cazador (ya no se relanza tras agotar el manual). Detalle cont. 111.
+> Pendiente: re-medición al aire con esta build.
+
+> **NOTA 2026-12-16 (E0-46 F4 codigo - bucle WPS PIN por mitades; sin bump/release):**
+> verde `npm run lint` (91 invokes / 89 onclicks / 130 handlers),
+> `npx vite build`, `cargo test --bin aic_fw` **41 passed**,
+> `cargo test --lib` **123 passed / 8 ignored**,
+> `cargo clippy --release --lib -- -D warnings` y `cargo build --release` **0 warnings**.
+> E0-46 F4 (solo codigo, NO medido al aire): bucle WPS PIN nativo por mitades
+> (P1 0000-9999 / P2 000-999) reutilizando un enlace asociado; `aic_wps_probe auto:P1:P2`
+> + `AIC_WPS_LOOP/STOP` + cancelacion por fichero; comandos Tauri
+> `aic_wps_pin_loop`/`aic_wps_cancel` con limites `config/uifipill.json` (`wps.pinDelayMs/stepTimeoutMs/maxAttempts`);
+> UI rango P1/P2 + progreso + Detener + gate de red propia; exito SOLO con PSK real de M8.
+> Pixie NO implementada/no viable sin asociacion real (nunca se simula). Bloqueo real sin cambio:
+> asociacion 802.11 nativa AIC/RT3070 no completada (D-04), por eso no hay E2E al aire.
+> Fix menor: `scripts/audit-wiring.cjs` tolera CRLF en marcador de `simpleAttack`.
+> Sin bump de version, sin commit/push. Detalle cont. 127.
+
 > **NOTA 2026-12-13 (versión 1.0.125 — clientes que salían 0/– habiendo clientes; checkpoint):**
 > verde `cargo test` completo (**122 passed / 8 ignored** + 2 integración),
 > `cargo test --lib client_scan` 22 passed, `cargo build --release` **0 warnings**,
@@ -56,7 +96,7 @@
 > fabricante por OUI/SSID, clasifica el keyspace (`deterministic|feasible|lottery|infeasible|unknown`)
 > y `surrender_for` recomienda etiqueta/panel cuando no hay vía offline (Sagemcom
 > ES sin keyspace público; no se inventa). Aditivo: `CrackPlan.profile/surrender`,
-> máscaras del perfil delante y sin duplicar; umbrales en `config/lab.json`.
+> máscaras del perfil delante y sin duplicar; umbrales en `config/uifipill.json`.
 > Fase B (E0-42) acordada solo con `-g` nativo + hcstat2, sin binarios externos.
 > Detalle cont. 107.
 
@@ -95,7 +135,7 @@
 > `clientsScan`: `maxFreqs` 8 → **20** y `secondsPerFreq` 4 → **6** (en la zona
 > hay 18 canales únicos medidos con netsh; el log 21:15 dejaba 20/30 redes sin
 > medir por el límite de 8). Cobertura ≈ 20×6 = 120 s; Atacar la precancela.
-> La UI lee el presupuesto de `get_lab_config` (sin números mágicos). Detalle cont. 104.
+> La UI lee el presupuesto de `get_app_config` (sin números mágicos). Detalle cont. 104.
 >
 > **NOTA 2026-12-12 (versión 1.0.118 — material por objetivo + orquestación; checkpoint):**
 > verde `npm run lint` (87 invokes / 86 onclicks / 127 handlers), `npx vite build`,
@@ -580,18 +620,22 @@ autorización explícita).
 
 **Meta en curso (épica E0 de `spec/02-REQUISITOS.md`): que todo el pipeline RF
 funcione enteramente en Windows** — scan → monitor → RX → TX → captura → crack
-sin salir de la máquina. Ganado hasta hoy: TX cruda al aire (09-25), RX cruda
-(10-01), canal con driver parcheado (09-21), wash E2E (10-01), UI de flujo
-(10-05), RT73 monitor+canal+captura sin parche (10-06). En curso: E0-11
-(sniff sostenido) — infraestructura implementada (usb_raw_sniff_bg, restore,
-PROGRESS 10 s, tests), bloqueado por RX sordo en RT3070 bajo WinUSB (0 frames
-en ambas antenas; reboot pendiente por decisión del usuario). Pendiente:
-PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
+sin salir de la máquina. Ganado y medido en su día: TX cruda al aire (09-25),
+RX cruda (10-01), canal con driver parcheado (09-21), wash E2E (10-01), UI de
+flujo (10-05), RT73 monitor+canal+captura sin parche (10-06), handshake y crack
+por AIC (12-08, D-15/D-17). **En curso: E0-46 (WPS PIN nativo).** El protocolo
+M1–M8 y el bucle por mitades están en el código (cont. 113 y 127); la asociación
+802.11 nativa no se ha completado (RT3070 TX crudo sin radiación desde el
+2026-12-14; AIC por monitor y por `SM_CONNECT` tampoco asocian, cont. 123–126).
+E0-11 quedó en infraestructura cuando el RX crudo estuvo sordo (2026-10-06);
+el 2026-12-13 ese RX volvió al forzar RFCSR1=0xF1 (cont. 115) y el bloqueo
+pasó al TX. E0-12 (PMKID/handshake por RX cruda RT3070) sigue abierto. Fase 7
+del motor dual está cerrada (D-05, 2026-11-19).
 
 ## Reglas del proyecto
 1. **Verificación obligatoria tras tocar código**: `npm run lint` + `npx vite build`
    + `cd src-tauri && cargo build --release` (**0 warnings**) + `cargo test --lib`
-   (84 passed / 9 ignored rev. 2026-12-10 — los `lab_*` exigen HW; `cargo test` completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
+   (123 passed / 8 ignored el 2026-12-16, cont. 127 — los `hw_*` exigen HW; `cargo test` completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
    ~30 s y mata el árbol de procesos → builds largos con `schtasks /create + /run`
    y sondeo del log.
 2. **Sin fakes/stubs**: ningún comando devuelve éxito simulado. Éxito = evidencia
@@ -643,13 +687,34 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
 8. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-10-06, cont. 5)
+## Estado actual (act. 2026-12-16, cont. 128)
+
+- **Versión.** El árbol de trabajo dice **1.0.126** y no está commiteado.
+  `master` y `origin/master` siguen en `60c10fd` (release **1.0.125**, E0-45).
+  El instalador `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
+  21:05) es el checkpoint cont. 111 (columna WPS de detección y cazador). El
+  código de E0-46 (cont. 112–127) está solo en el working tree: no está en
+  ese instalador ni en git.
+- **E0-46, bloqueada en la asociación.** F1 (protocolo M1–M8 en `wps_proto.rs`)
+  y F4 (bucle PIN: `aic_wps_pin_loop` / `aic_wps_cancel`, UI P1/P2, límites en
+  `config/uifipill.json`) compilan y tienen tests. F2 y F3 no se superaron al
+  aire. El éxito WPS sigue exigiendo una PSK real de M8. Pixie no está
+  implementada. La detección WPS sí funciona (wash en la RT73 y scan AIC).
+- **Config.** `config/lab.json` y `lab_config.rs` salen del árbol;
+  entran `config/uifipill.json` y `src-tauri/src/app_config.rs` (sin commit).
+- **Cableado medido el 2026-12-16 (cont. 127), no reejecutado al alinear
+  estos textos:** `npm run lint` 91 invokes / 89 onclicks / 130 handlers;
+  `cargo test --lib` 123 passed / 8 ignored; `cargo test --bin aic_fw` 41
+  passed; clippy y `cargo build --release` a 0 warnings.
+
+### Histórico conservado (act. 2026-10-06, cont. 5)
+
 - **E0-11 (sniff sostenido) — infraestructura implementada (2026-10-06)**:
   `usb_raw_sniff_bg` (300 s, cancelable, watchdog secs+30), PROGRESS cada 10 s,
   `usbRawSniffLong`/`usbRawRestore` en la UI, `usb_raw_restore` (rebind UAC +
   polling `detect_adapters`), 3 tests `sniff_frames` en usb_raw.rs, RT73 añadida
-  a `CHIPS`. Verificado: usb_tx 0 warnings + 3 tests ✅; lab_monitor_cycle +
-  lab_channel_rf PASAN con RT73 (CH1 99% / CH6 92%, sin parche de driver).
+  a `CHIPS`. Verificado: usb_tx 0 warnings + 3 tests ✅; hw_monitor_cycle +
+  hw_channel_rf PASAN con RT73 (CH1 99% / CH6 92%, sin parche de driver).
   **Bloqueo medido**: RT3070 RX sordo en AMBAS antenas (0 frames con aire
   confirmado por RT73: 7 redes, ch3 100%); sospecha stack WinUSB/host acumulado
   → REBOOT PENDIENTE por decisión del usuario. Detalle: memory §1 sesiones
@@ -733,19 +798,18 @@ PMKID/handshake por RX cruda (E0-12), veredicto dual (Fase 7).
   (Wi-Fi 802.11n, MAC 00:c0:ca:59:f8:b5) y **scan real: 10 redes**. HVCI OFF confirmado.
   Detalle: memory §1, sesión 2026-09-30.
 - ~~PENDIENTE: UN REBOOT~~ → **REBOOT HECHO (2026-09-30 21:00) y verificado
-  2026-10-01**: `testsigning Yes` tras arrancar, device OK, `lab_monitor_cycle`
+  2026-10-01**: `testsigning Yes` tras arrancar, device OK, `hw_monitor_cycle`
   pasa (CH6→CH1→restore con beacons). Preflight del 09-30 OK: Secure Boot off,
-  cert `labtest.cer` confiado (Root+TrustedPublisher), HVCI off; hot-swap del
+  cert `el certificado de pruebas` confiado (Root+TrustedPublisher), HVCI off; hot-swap del
   driver **PARCHEADO** (`d2c7cf43…` en `System32\drivers`) via
   `hotswap_driver.ps1`. Rollback posible: copia inbox `94734AEF` desde
   DriverStore. (Nota histórica: bug del wrapper `if ($tsLine -notmatch
   'Yes|S[ií]')` casaba con el "si" de "testsigning" — regex anclada; det.
   memory §1 sesión 2026-09-30.)
-- App instalada en `%LOCALAPPDATA%\UIFIPILL\uifipill.exe`: **1.0.123**
-  (reinstalada `/S` currentUser 2026-12-13 desde
-  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.123_x64-setup.exe` (72.736.376 B);
-  ProductVersion verificado). Árbol de git limpio y sincronizado con
-  `origin/master`; deudas abiertas en `spec/03-PENDIENTES.md`.
+- App instalada el 2026-12-13: el instalador **1.0.126** de las 21:05 (cont. 111)
+  sustituyó a la 1.0.123. Ese binario no incluye E0-46. El estado del repo a
+  2026-12-16 está en la cabecera de esta sección, no en esta frase histórica.
+  Deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
 en 3 mediciones, VirtualHere = licencia de pago). Ruta Windows nativa: TX crudo WinUSB (decisión cerrada 2026-09-25).
 
@@ -753,10 +817,14 @@ en 3 mediciones, VirtualHere = licencia de pago). Ruta Windows nativa: TX crudo 
 - **RT3070 + Windows/Npcap**: captura pasiva SÍ (392 pkts reales), crack/keygen/
   scan SÍ; inyección NO (err 31, Npcap #85). Canal en monitor: SÍ con el driver
   parcheado; el stock y las 3 vías OID fallaban.
-- **RT3070 + WinUSB crudo (usb_tx)**: TX al aire SÍ (beacons "TXTEST" vistos desde
-  otro device, TXDONE confirmado); scan hopping SÍ; **RX SÍ desde 2026-10-01**
-  (524 frames/3 APs/15 s + scan 247 frames/30 s — el «BBP mudo» era el port del
-  canal rf53xx→rf3xxx + RFCSR1 PLL_PD; nunca kick `FIRMWARE(8)`).
+- **RT3070 + WinUSB crudo (usb_tx)**: hitos de 2026-09-25 (TX al aire, beacons
+  «TXTEST») y 2026-10-01 (RX 524 frames/3 APs/15 s y scan 247 frames/30 s; el
+  «BBP mudo» era el path de canal rf53xx más RFCSR1 con PLL_PD). **Eso no es
+  el estado de diciembre de 2026.** Cont. 115–123: con RFCSR1 leído a 0 el
+  RMW dejaba el RF apagado; escribir `0xF1` devolvió el RX. El TX de esta
+  unidad se atasca a los 2 URB o devuelve TXDONE sin que el beacon aparezca
+  en `netsh`. No se kickea `FIRMWARE(8)` salvo el experimento explícito de
+  cont. 119, que tampoco hizo irradiar el beacon.
 - **usbipd → WSL2**: driver perfecto pero RX muerta por el transporte.
 **VirtualHere**: USE rechazado con trial (licencia). **RX completa**: sin ruta nativa en Windows.
 
@@ -795,7 +863,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 ## Key commands (Rust, `src-tauri/src/`)
 | file | purpose |
 |---|---|
-| `lib.rs` | registers all invoke handlers (**134 comandos** registrados; `npm run lint`/audit-wiring reporta **95 invokes** UI) |
+| `lib.rs` | registers all invoke handlers (**130 handlers** en el audit del 2026-12-16, cont. 127; **91 invokes** en la UI). La cifra 134/95 es de cuando existía el Modo IA (retirado en 1.0.96). |
 | `commands.rs` | scan_wifi, scan_airodump (airodump-ng), pmkid_capture/convert/crack, capture_handshake/crack_handshake, wps_pin_bruteforce, wps_pbc_attack (reaver-wps -S), wps_pixiedust (reaver-wps -K 1), deauth/disassoc/fakeauth/arp_replay/chopchop/cafe-latte/interactive/fragment_inject (aireplay-ng), beacon_flood (mdk3), rogue_ap (airbase-ng), injection_test (aireplay-ng), list/kill/cancel_attack, pmkid_capture_bg/capture_handshake_bg/scan_airodump_bg/wps_pin_bruteforce_bg |
 | `monitor_mode.rs` | activate_monitor, restore_managed, set_monitor_channel, monitor_status (NPcap FFI) |
 | `wifi_adapter.rs` | detect_adapters, set_monitor_mode, set_managed_mode |
@@ -803,7 +871,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 | `capture.rs` | native_capture (captura pasiva vía wpcap.dll + libloading, `\Device\NPF_WIFI_{GUID}`) |
 | `pcap_convert.rs` | pcap_to_22000 (parser nativo PMKID/EAPOL, sin hcxpcapngtool) |
 | `wsl.rs` | motor dual WSL2: wsl_exec/attach/detach/from_win/to_win, recetas RF (pmkid, airodump, wash, deauth, reaver, kill, *_stream) y VirtualHere (vh_* ×8) |
-| `usb_raw.rs` | puente a los binarios usb_tx (init/scan/tx/deauth, usb_raw_scan JSON, `aic_mon_capture`, `aic_wps_scan` WPS-IE, `aic_scan_clients`, `aic_handshake`, `aic_deauth`) |
+| `usb_raw.rs` | puente a los binarios usb_tx (init/scan/tx/deauth, usb_raw_scan JSON, `aic_mon_capture`, `aic_wps_scan` WPS-IE, `aic_scan_clients`, `aic_handshake`, `aic_deauth`, `aic_wps_probe`, `aic_wps_pin_loop`, `aic_wps_cancel`) |
 | `crack.rs` / `keygen.rs` / `connect.rs` | estrategia hashcat, keygen Comtrend+Thomson, wifi_connect netsh |
 | `profiler.rs` / `wpa3.rs` / `eviltwin.rs` | perfilado de objetivo, auditoría WPA3, kit Evil Twin |
 
@@ -821,7 +889,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
   `wsl_from_win`/`wsl_to_win` (`D:\` ↔ `/mnt/d`, distro validada anti-inyección);
   recetas `wsl_pmkid_capture`, `wsl_airodump`, `wsl_wash`, `wsl_deauth` (fija
   canal con `iw`), `wsl_reaver`, `wsl_kill` — con `sudo -n` (whitelist
-  `/etc/sudoers.d/uifipill-lab`) + `timeout -s INT` DENTRO de la VM y staging a
+  `la regla sudoers de la VM`) + `timeout -s INT` DENTRO de la VM y staging a
   `%TEMP%`; `wsl_stream_run` (streaming en vivo) y `wsl_health` (veredicto por
   paso: distro→wlan0→monitor→canal→probe RX).
 - VirtualHere: `vh_server_check/provision/daemon/hub_add/list/use/stop/rf_check`.
@@ -850,7 +918,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 - `README.md` — overview, requisitos y mapa «qué corre dónde» para el usuario.
 - `spec/` — especificación SDD creada 2026-10-06: `00-PRINCIPIOS` (constitución
   + Definición de Listo), `01-ARQUITECTURA`, `02-REQUISITOS` (épica E0
-  «Windows nativo», E0-01…E0-34 + E0-32x/y + E-26/E-27 + M-*; `memory` histórico cita E0-01…E0-15 inicial), `03-PENDIENTES` (deudas declaradas),
+  «Windows nativo», E0-01…E0-46 + E0-32x/y + E-26/E-27 + M-*; `memory` histórico cita E0-01…E0-15 inicial), `03-PENDIENTES` (deudas declaradas),
   `04-EJERCITO` (flujo de agentes). Toda historia nueva pasa por `spec/02`
   antes de implementarse.
 

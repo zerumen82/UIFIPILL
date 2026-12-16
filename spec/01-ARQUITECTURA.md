@@ -1,7 +1,7 @@
 # spec/01 — ARQUITECTURA (procesos, contratos, módulos)
 
 > Invariante: cada `invoke` del frontend tiene handler Tauri registrado en
-> `lib.rs` (**134 comandos** registrados; `npm run lint`/audit-wiring reporta **95 invokes** UI) y viceversa; args en **camelCase** (Tauri v2 los
+> `lib.rs` (**130 handlers** en el audit del 2026-12-16, cont. 127; **91 invokes** en la UI) y viceversa; args en **camelCase** (Tauri v2 los
 > convierte), respuestas en snake_case.
 
 ## Procesos
@@ -51,9 +51,9 @@ WinUSB ──restore_netr28ux.ps1──▶ netr28ux (managed)
 - MCU: `MCU_CURRENT=0x36`; BBP preferido por MCU (`MCU_BBP_SIGNAL=0x80`) con
   fallback directo `BBP_CSR_CFG` (`bbp_probe_transport`); nunca kick con MCU vivo.
 ## Configuración única (2026-11-29)
-config/lab.json es la fuente única de constantes del proyecto. Backend Tauri
-(lab_config, comando get_lab_config), frontend (IA_CONFIG) y driver RT3070
-(test driver_consts_match_lab_json) la consumen/verifican. iaAttack delega la
+config/uifipill.json es la fuente única de constantes del proyecto. Backend Tauri
+(app_config, comando get_app_config), frontend (IA_CONFIG) y driver RT3070
+(test driver_consts_match_config_json) la consumen/verifican. iaAttack delega la
 ejecución del plan en window.runToolLoop con hooks (P0-b full).
 
 ## Roles de radio y preparacion TX (2026-11-30)

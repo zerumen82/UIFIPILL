@@ -153,15 +153,15 @@ fn masks_keyspace(masks: &[String]) -> Option<u64> {
 }
 
 fn rate() -> u64 {
-    crate::lab_config::num("crack.rateHashesPerSec", 473_000).max(1)
+    crate::app_config::num("crack.rateHashesPerSec", 473_000).max(1)
 }
 
 fn max_stage_secs() -> u64 {
-    crate::lab_config::num("crack.maxStageHours", 2).max(1) * 3600
+    crate::app_config::num("crack.maxStageHours", 2).max(1) * 3600
 }
 
 fn surrender_secs() -> u64 {
-    crate::lab_config::num("crack.surrenderHours", 24).max(1) * 3600
+    crate::app_config::num("crack.surrenderHours", 24).max(1) * 3600
 }
 
 /// Clasifica un keyspace segun la tasa y los presupuestos configurados.
@@ -269,7 +269,7 @@ pub fn surrender_for(profile: Option<&VendorProfile>) -> Option<Surrender> {
                 "{}: keyspace documentado {} > presupuesto de rendicion ({} h a {} cand/s).",
                 p.vendor,
                 fmt_keyspace(p.keyspace),
-                crate::lab_config::num("crack.surrenderHours", 24),
+                crate::app_config::num("crack.surrenderHours", 24),
                 rate()
             ),
             "No merece la pena seguir a ciegas: usa la etiqueta o el panel (acceso autorizado).".to_string(),

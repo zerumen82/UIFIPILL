@@ -26,7 +26,7 @@
   radio fija en 11; freq OID rechazado 0xE0010017). Límite del driver RT3070, no de
   permisos. Estrategia: operar en el canal donde ya esté el AP (CH11 aquí) o adaptador
   con driver con Dot11 completo (RTL8812AU/AR9271).
-- Vía OID privado Ralink (0xFF0100C8, `lab_vendor_channel`): TAMBIÉN rechazado (0xE0010017).
+- Vía OID privado Ralink (0xFF0100C8, `hw_vendor_channel`): TAMBIÉN rechazado (0xE0010017).
   Agotadas las 3 vías Windows (canal/freq/vendor). En Linux `rt2800usb` sí cambia (nl80211).
 - Compensación implementada: `selectedChannel()` en `app.js` — todos los flujos (PMKID,
   handshake, WPS/PBC/Pixie, auto 5 y 9 pasos, quick) heredan el canal del AP desde el scan.
@@ -53,7 +53,7 @@
 - airodump-ng/aireplay-ng Windows NO soportan Npcap (solo AirPcap HW) y Npcap no
   inyecta: la RF en Windows solo puede ser pasiva. Verificado `Adapter not supported`.
 - Nuevo `capture::native_capture` (libloading + wpcap.dll, sin binarios): abre
-  `\Device\NPF_WIFI_{GUID}` (¡el `NPF_` a secas da Ethernet! — hallazgo `lab_dlt_matrix`),
+  `\Device\NPF_WIFI_{GUID}` (¡el `NPF_` a secas da Ethernet! — hallazgo `hw_dlt_matrix`),
   exige monitor previo, vuelca .pcap clásico, registra comando + botón verde en la
   tarjeta PMKID (rellena el convertidor con el fichero). Respuestas Tauri en snake_case.
 - Prueba real: 392 paquetes 802.11 (270 beacons) en 15s, DLT 127, convertidos a .22000
@@ -63,11 +63,11 @@
   ❌ inyección/deauth y cambio de canal en RT3070 (límites driver/Npcap, no código).
 - Plan motor dual en `§2` (documento vivo con bitácora): UI Windows +
   ejecución RF en WSL2 vía usbipd. Fase actual y siguiente paso, siempre ahí.
-- Inyección MEDIDA (`lab_inject_probe`, CTS-to-self por `pcap_sendpacket` en WIFI_):
+- Inyección MEDIDA (`hw_inject_probe`, CTS-to-self por `pcap_sendpacket` en WIFI_):
   rc=-1, error 31 (ERROR_GEN_FAILURE) con y sin radiotap. Npcap #85 sigue abierto;
   reaver tampoco puede transmitir en Windows+Npcap aunque el port sea correcto.
-- Tests: `lab_detect_and_status` (solo lectura, corre siempre) + `lab_monitor_cycle` (#[ignore],
-  ciclo completo; `cargo test --lib lab_monitor_cycle -- --ignored --nocapture`). Comandos nuevos:
+- Tests: `hw_detect_and_status` (solo lectura, corre siempre) + `hw_monitor_cycle` (#[ignore],
+  ciclo completo; `cargo test --lib hw_monitor_cycle -- --ignored --nocapture`). Comandos nuevos:
   `set_monitor_freq` (OID +54, kHz). UI: input CH en scan → `activate_monitor(guid, channel).
 - Npcap requerido: WinPcap-compat + Dot11Support (este equipo ya los tiene: Dot11Support=1).
 Inventario backend (`src-tauri/src/lib.rs`, ~40 invokes): scan_wifi, pmkid_capture(_bg),
@@ -109,7 +109,7 @@ tools_detect, wifi_adapter, monitor_mode, pcap_convert, wpa3.
   que invoca `wsl_reaver` directamente (60s, canal desde scan). Idem disponible en auto-attack.
 
 ## Estado verificado 2026-09-15 (revisión completa; commits 7891cbb / 08eea7e)
-- `cargo test --lib`: 28 tests → **23 passed / 5 ignored** (los `lab_*` que exigen HW real).
+- `cargo test --lib`: 28 tests → **23 passed / 5 ignored** (los `hw_*` que exigen HW real).
   `cargo build --release` limpio (**0 warnings**, 1m 16s).
 - `npm run lint` OK; `npx vite build` OK (`dist/index.html` 84.5 kB + 36.5 kB JS).
 - JS inline de `index.html` validado: 1 `<script type=module>` (bridge Tauri) + 1 clásico
@@ -302,7 +302,7 @@ DLLs del bundle incluidas). Master con 12 commits sin push.
   SwitchChannel (0x14006a8c2, 11 B + 6 B) y je→jmp en el OID canal para
   aceptar SET en ExtSTA (0x1402163df). Verificado con objdump.
 - `netr28ux_patched_clean.sys` firmado (Authenticode SHA-256, cert
-  `UIFIPILL Lab Test` self-signed, makecert+signtool), checksum PE
+  `certificado de pruebas` self-signed, makecert+signtool), checksum PE
   recalculado, firma vieja eliminada.
 - `deploy_driver.ps1` (admin: backup → confiar cert → testsigning on →
   copiar .sys con fallback a PendingFileRenameOperations si está bloqueado)
@@ -334,11 +334,11 @@ DLLs del bundle incluidas). Master con 12 commits sin push.
   del send engine neutralizados (validador de cola, BSS-mismatch, 9 kills raw
   en dequeue). Despliegue en caliente verificado (ciclo PnP sin reinicio,
   `hotswap_tx1.ps1`).
-- `lab_inject_probe` con TX-3: err 31 persiste; OVERSIZE 6000 B cambia a err 20
+- `hw_inject_probe` con TX-3: err 31 persiste; OVERSIZE 6000 B cambia a err 20
   → el paquete SÍ llega al stack del driver, el rechazo es del LWF/path NPC
   (Npcap #85), NO de la cola NDIS ni del driver. Ningún parche adicional de
   netr28ux.sys lo resolverá.
-- `lab_assoc_send_test` (envío asociado a BSS abierto) CUELGUE el proceso de
+- `hw_assoc_send_test` (envío asociado a BSS abierto) CUELGUE el proceso de
   test en kernel (zombie no matable). Documentado; no repetir sin VM.
 - **Línea de RE del driver CERRADA**: canal ganado (hito 2026-09-21), TX
   imposible por software con RT3070+Npcap. Vías restantes: Linux live USB
@@ -974,7 +974,7 @@ HW+SW radio activado) y **scan real: 10 redes visibles** (RF viva).
    fragmentos cortos sin anclar contra la propia palabra que estás buscando.)
 3. `set_testsigning.ps1` (nuevo): `bcdedit /set testsigning on` → verificado
    **`testsigning Yes`**, Secure Boot **False**, hash sigue `d2c7cf43…`.
-4. Preflight antes de pedir el reboot (todo OK): cert `labtest.cer` confiado en
+4. Preflight antes de pedir el reboot (todo OK): cert `el certificado de pruebas` confiado en
    LocalMachine Root + TrustedPublisher (thumb AB1C71D6…), HVCI
    `Enabled=0` + `SecurityServicesRunning={0}`, Secure Boot off.
    → **El próximo boot debe levantar el device con el parche cargado.**
@@ -982,7 +982,7 @@ HW+SW radio activado) y **scan real: 10 redes visibles** (RF viva).
 ### Siguiente (orden) — tras el REBOOT pendiente
 1. Verificar: `bcdedit testsigning Yes` + device Status OK (problem 0) +
    `netsh` ve la antena + hash `d2c7cf43…`.
-2. `cargo test --lib lab_monitor_cycle -- --ignored --nocapture` (monitor CH6 →
+2. `cargo test --lib hw_monitor_cycle -- --ignored --nocapture` (monitor CH6 →
    set CH1 → restore) = prueba del cambio de canal parcheado. Prueba RF dura
    como el 09-21: `activate_monitor(guid, 1)` + `native_capture` y ver que solo
    aparecen APs del CH1 (DS Parameter Set).
@@ -1173,7 +1173,7 @@ fusionada en **un solo UAC**: INF+PNF desde DriverStore → ConfigFlags=0 →
 remove+rescan → borrar paquete WinUSB `oem180` → add netr28ux → 45 s → verify)
 → **device Status=OK ProblemCode=0**, `netsh` ve 8-18 SSIDs (Wi-Fi, GUID
 `B2449CCC-38E7-4229-9658-A2EFB3C966B6`, MAC 00:c0:ca:59:f8:b5), módulo cargado
-`= D2C7CF43` (**parcheado**), hash idéntico al de System32. `lab_monitor_cycle`
+`= D2C7CF43` (**parcheado**), hash idéntico al de System32. `hw_monitor_cycle`
 pasó no-admin. Lecciones: (a) `Start-Transcript` + `pnputil` elevado en PS 5.1
 **deadlock** → `Start-Process -RedirectStandardOutput` + watchdog; (b) si el
 proceso lanzador muere antes del clic del UAC, el click NO eleva nada (UAC
@@ -1363,7 +1363,7 @@ verificable; no se avanza sin marcarlo. Estado actual arriba del todo.
   wlan0 → monitor → canal → probe RX 6 s con tcpdump (solo lectura, sin TX). Devuelve
   veredicto por paso; distingue «sin attach» de «attach con radio muerta». Con este check,
   cualquier «no funciona el WSL» queda caracterizado en un clic.
-- **sudo -n verificado**: la whitelist `/etc/sudoers.d/uifipill-lab` funciona tal cual
+- **sudo -n verificado**: la whitelist `la regla sudoers de la VM` funciona tal cual
   (probado: `sudo -n timeout -s INT 3 airodump-ng` exit 0). Las recetas no necesitan cambios.
 - **Fix crítico aparte (commands.rs/tools_detect.rs)**: el instalador NSIS pone tools en
   `<exe>\_up_\tools\` y `require_bin`/`install_dirs` no lo miraban → en el instalado
@@ -1463,7 +1463,7 @@ Recomendación: (d) como plan A para RF fiable hoy y (b) como intento gratuito d
   (CSV en staging), `wsl_wash`, `wsl_deauth` (fija canal con `iw` + aireplay),
   `wsl_reaver` (`-K 1` opcional), `wsl_kill` (`pkill -INT`; el timeout del
   cliente `wsl` NO mata procesos en la VM). Todo con `sudo -n` (NOPASSWD en
-  `/etc/sudoers.d/uifipill-lab`) + `timeout -s INT` en-VM. `cargo test` 21 OK.
+  `la regla sudoers de la VM`) + `timeout -s INT` en-VM. `cargo test` 21 OK.
 - Smoke en vivo 2026-09-14 (sin RF útil): airodump 20 s → CSV de 236 B
   (cabeceras) en TEMP ✅ staging; hcxdumptool 30 s → `5 ERROR(s) (broken
   driver)`, `0 Packet(s) captured by kernel`, pcapng 488 B ✅; wash 20 s →
@@ -1748,8 +1748,8 @@ Artefactos en `driver_re/`:
 | Fichero | Qué es |
 |---|---|
 | `netr28ux_patched.sys` | binario con los 3 parches (17 bytes), firma vieja aún dentro |
-| `netr28ux_patched_clean.sys` | **ENTREGABLE**: firma vieja eliminada, overlay truncado, checksum recalculado (0x22DC3C), firmado Authenticode SHA-256 con `CN=UIFIPILL Lab Test` |
-| `labtest.cer` | cert self-signed del proyecto (makecert, EKU CodeSigning) — clave privada en el store personal del usuario |
+| `netr28ux_patched_clean.sys` | **ENTREGABLE**: firma vieja eliminada, overlay truncado, checksum recalculado (0x22DC3C), firmado Authenticode SHA-256 con `CN del certificado de pruebas` |
+| `el certificado de pruebas` | cert self-signed del proyecto (makecert, EKU CodeSigning) — clave privada en el store personal del usuario |
 | `deploy_driver.ps1` | instalación admin: backup del original → confiar cert → testsigning on → copiar a System32\drivers → re-scan. Requiere reinicio |
 | `restore_driver.ps1` | rollback completo (driver original + testsigning off) |
 
@@ -1792,7 +1792,7 @@ el OID al modo ExtSTA.
   (log en `redeploy_log.txt`) — tras reinicio, hash en disco =
   `d2c7cf43…` (PARCHREADO) y servicio netr28ux RUNNING.
 - [x] **VERIFICACIÓN POST-REINICIO — HITO (2026-09-21): la radio SÍ
-  cambia de canal en monitor.** `lab_monitor_cycle` ok (monitor activa,
+  cambia de canal en monitor.** `hw_monitor_cycle` ok (monitor activa,
   restore ok). Prueba de canal REAL por captura + beacons (DS Parameter
   Set): pidiendo CH1 solo aparecen APs del canal 1 (Livebox7-A58C,
   MiFibra-A4DA, NOVAHOME…); pidiendo CH6 solo APs del canal 6 (La Fory
@@ -1845,7 +1845,7 @@ Pendientes de clasificar: `0x14003e866, 0x140047327, 0x14007d6a4, 0x140099042,
 ### 5.4 Siguiente paso (instrumentar, no parchear)
 
 1. WinDbg (livekd) con bp en `0x140015d18+X` (paths de fallo) y `0x140010656`.
-2. Lanzar `cargo test --lib lab_inject_probe -- --ignored --nocapture`.
+2. Lanzar `cargo test --lib hw_inject_probe -- --ignored --nocapture`.
 3. Ver qué gate dispara de verdad (¿colas sin init en monitor? ¿BSS mismatch?
    ¿bit17 en otro sitio? ¿NDIS rechaza antes de llegar al driver?).
 4. Parchear SOLO el gate confirmado + test + medir de nuevo.
@@ -1870,7 +1870,7 @@ enable, SIN reinicio): TX-3 en sitio, servicio RUNNING.
 
 ### Resultado medido (TX-3 activo)
 
-`lab_inject_probe` (monitor + CTS-to-self por `\Device\NPF_WIFI_{GUID}`):
+`hw_inject_probe` (monitor + CTS-to-self por `\Device\NPF_WIFI_{GUID}`):
 
 ```
 SEND con-radiotap len=18  -> rc=-1 err 31 (ERROR_GEN_FAILURE)   [antes igual]
@@ -1884,12 +1884,12 @@ del tamaño/contenido — NO es un rechazo ciego de NDIS por encima. El bloqueo
 de TX sigue DENTRO del stack del driver (o del LWF Npcap), no es la capa NDIS
 genérica.
 
-Discriminador managed (`lab_send_managed_ethernet`): en modo MANAGED, un ARP
+Discriminador managed (`hw_send_managed_ethernet`): en modo MANAGED, un ARP
 por `NPF_` (LWF Ethernet normal) da error 2150891551 (media desconectada,
 esperado sin asociar) y el MISMO frame por `NPF_WIFI_` da err 31 → el path
 802.11 nativo rechaza aunque el otro LWF funcione.
 
-### Prueba asociado (lab_assoc_send_test) — INCONCLUYENTE / CUELGUE
+### Prueba asociado (hw_assoc_send_test) — INCONCLUYENTE / CUELGUE
 
 La prueba (asociarse a red abierta + enviar CTS/QoS-null por NPF_WIFI_)
 CUELGUE el proceso de test: el binario de test queda zombie (1 hilo, Wait:
@@ -1932,7 +1932,7 @@ consumen CPU; la interfaz queda re-asociada a la impresora — desconectar con
   .sys agendado para sustitución en el próximo arranque.
 - 2026-09-20 (3): parche aplicado (P1a+fix+P1b+P2, 17 bytes), verificado
   con objdump. Limpiado security directory viejo, overlay truncado,
-  checksum recalculado. Cert `UIFIPILL Lab Test` creado con makecert y
+  checksum recalculado. Cert `certificado de pruebas` creado con makecert y
   binario firmado con signtool (SHA-256). Scripts deploy/restore listos.
   Pendiente: despliegue con admin + reinicio + medición.
 - 2026-09-21: **HITO — canal funciona.** Driver parcheado cargando
@@ -1945,7 +1945,7 @@ consumen CPU; la interfaz queda re-asociada a la impresora — desconectar con
 - 2026-09-22: fase TX medida con variantes TX-1/2/3 desplegadas en
   caliente (ciclo PnP). err 31 persiste; OVERSIZE (6000 B) cambia el
   error a 20 → el paquete SÍ llega al stack, rechazo del LWF/path NPC.
-  `lab_assoc_send_test` cuelga el proceso de test en kernel (zombie no
+  `hw_assoc_send_test` cuelga el proceso de test en kernel (zombie no
    matable) — documentado, no repetir sin VM. **Veredicto: TX imposible
    por software con RT3070+Npcap; cerrada la línea de RE.** Canal ganado,
    TX vía Linux live USB o antena compatible. Tests: 23 passed / 0 failed
@@ -2423,9 +2423,9 @@ Continuación con «continúa». Secuencia de hallazgos:
   de aire por netsh + 2ª radio pasiva Npcap + antena para Linux. Port del
   protocolo rt73usb a WinUSB = posible historia nueva (E0-16), no iniciada.
 - **✅ RT73: MONITOR + CANAL + CAPTURA VERIFICADOS E2E (misma sesión, tarde)**:
-  añadida a `CHIPS` en wifi_adapter.rs (capable=true) → `lab_monitor_cycle`
+  añadida a `CHIPS` en wifi_adapter.rs (capable=true) → `hw_monitor_cycle`
   PASA con ella: activate_monitor OK (mode=monitor), canal 1 aceptado por
-  OID, restore managed OK. **`lab_channel_rf` PASA**: CH1 → 83/84 beacons
+  OID, restore managed OK. **`hw_channel_rf` PASA**: CH1 → 83/84 beacons
   del canal pedido (99%), CH6 → 80/87 (92%), captura pasiva Npcap real
   (195 y 125 pkts, dlt127). **El driver rt73.sys cambia de canal SIN parche**
   (al contrario que netr28ux stock, que necesitó el parche del 09-21).
@@ -2434,8 +2434,8 @@ Continuación con «continúa». Secuencia de hallazgos:
   capa Npcap — se asume err 31 igual).
 - **Verificación del día**: schtasks E2E verde (probe/init/scan/tx/sniff
   corrieron; el síntoma es HW/entorno, no del cableado); lint/vite/cargo
-  30/8 ✅; usb_tx 0 warnings + 3 tests ✅ (con fix diag.rs); lab_monitor_cycle
-  + lab_channel_rf PASAN con RT73 (2 tests ignorados ejecutados hoy).
+  30/8 ✅; usb_tx 0 warnings + 3 tests ✅ (con fix diag.rs); hw_monitor_cycle
+  + hw_channel_rf PASAN con RT73 (2 tests ignorados ejecutados hoy).
 
 ## SESIÓN 2026-10-06 (cont. 4) — ¿Parchear netr7364.sys (RT73)? VEREDICTO: NO hace falta
 Pregunta del usuario: «¿parchear el driver es más fácil para la RT73?». Análisis
@@ -2455,7 +2455,7 @@ asm en `driver_re/netr7364.asm`, 159k líneas, Intel syntax):
   beacons +0x80). **Sin el gate bit17 (0x20000) del camino Extensible que
   bloqueaba netr28ux** — y de hecho el gate similar está en 0x26aa0 pero es
   cr8 (IRQL), no opState. Esto EXPLICA el medido hoy: el canal funciona de
-  fábrica (lab_channel_rf 99%/92% sin parche).
+  fábrica (hw_channel_rf 99%/92% sin parche).
 - **Consumidor del canal**: 124 lecturas de ctx+0x6ccc; la máquina de estados
   de conexión consume el byte (397de: lo recarga de ctx+0x153ff al iniciar
   state machine) y la sintonía va por tabla ctx+0x2396df (comparación
@@ -2656,7 +2656,7 @@ Petición del usuario (insistente): «el gatillo sigue, dije que lo quitaras», 
 ### SESIÓN 2026-11-22 (cont. 12) — ERROR OPENCL DE HASHCAT RESUELTO + CRACK E2E REAL
 - **Causa** (`./OpenCL/: No such file or directory`): hashcat resuelve `./OpenCL/` y `./modules/*.dll` **respecto al CWD del proceso**, y el NSIS no empaquetaba `OpenCL/`, `modules/`, `charsets/` ni los propios `hashcat.exe/.bin/.hcstat2`; además `crack_custom` lanzaba `shell.command("hashcat")` (nombre suelto → `program not found`) y parseaba la contraseña de stdout (falso positivo: `* Device #1: CUDA...`).
 - **Fix**: `tauri.conf` resources += `tools/OpenCL/*`, `tools/modules/*`, `tools/charsets/*`, `hashcat.exe/.bin/.hcstat2`, `rules/*`, `masks/*`. `crack.rs` y `crack_plan.rs` lanzan hashcat con **ruta absoluta** y `current_dir(tools/)` (también en `crack_backend_check` y `hashcat_major`). `crack_custom` añade `--potfile-disable` para que un hash ya conocido no se omita sin escribir `.cracked`, y lee la contraseña **del fichero `.cracked`** (evidencia real), no de stdout.
-- **Verificación (evidencia real)**: `hashcat -I` desde el instalado detecta `OpenCL 3.0 CUDA 13.5.49`, `NVIDIA GeForce RTX 3060 Ti, 8191 MB, 38MCU` (aviso CUDA SDK → fallback OpenCL, inocuo). `crack_backend_check` → `ready:true, opencl:true`. Generé un `.22000` PMKID sintético con contraseña conocida (`labpass123`) y wordlist de 2 entradas: `crack_custom` → `success:true, PASSWORD: labpass123` y `.cracked` escrito con la línea completa. `cargo test --lib` 42 passed / 0 failed / 8 ignored; lint verdes; NSIS reinstalado exit 0. D-07 queda abierta SOLO para PCFG (hashcat v8+).
+- **Verificación (evidencia real)**: `hashcat -I` desde el instalado detecta `OpenCL 3.0 CUDA 13.5.49`, `NVIDIA GeForce RTX 3060 Ti, 8191 MB, 38MCU` (aviso CUDA SDK → fallback OpenCL, inocuo). `crack_backend_check` → `ready:true, opencl:true`. Generé un `.22000` PMKID sintético con contraseña conocida (`prueba123`) y wordlist de 2 entradas: `crack_custom` → `success:true, PASSWORD: prueba123` y `.cracked` escrito con la línea completa. `cargo test --lib` 42 passed / 0 failed / 8 ignored; lint verdes; NSIS reinstalado exit 0. D-07 queda abierta SOLO para PCFG (hashcat v8+).
 
 ### SESIÓN 2026-11-22 (cont. 13) — COMMIT/PUSH + BARRIDO PMF/STAS
 - **COMMIT + PUSH (petición explícita del usuario)**: `c71b30f` «fix: UI/IA y pipeline E0-20/E0-22/E0-23 (v1.0.13)» → `origin/master` (`43f8385..c71b30f`), 27 ficheros, +1817/-118. Incluye los 4 ficheros fuente nuevos (`pmf.rs`, `dictionary.rs`, `ia_memory.rs`, `rt3070_chan_preflight.rs`). **Fuera del commit** (decisión deliberada): scripts `.cjs` de diagnóstico, `*.bak`, `memory_backup.txt`, `test64.html` y `tools/` (con rockyou de 140 MB y binarios).
@@ -2776,7 +2776,7 @@ Petición del usuario (insistente): «el gatillo sigue, dije que lo quitaras», 
 - RF: RT3070 sigue en `netr28ux` (experimento dos radios), cazador detenido; el handshake ya conseguido está persistido en `npcap_capture_1795439368.22000`. Veredicto final honesto: **material capturado, clave NO obtenida**.
 
 ### SESIÓN 2026-11-23 (cont. 37) — E0-28 WORDLIST POR IA + M-08: HANDSHAKES REALES
-- **Petición/decisión**: el usuario preguntó si la IA generaba diccionarios, eligió «que Ollama proponga candidatas» y aprobó el plan (E0-28 + M-08). Autorizó explícitamente `sagemcomDEF0` (44:D4:54:BC:DE:F6). Aclarado: `labpass123` fue una **prueba controlada sintética** (ESSID LABTEST, contraseña conocida); **ninguna red real se ha crackeado** todavía.
+- **Petición/decisión**: el usuario preguntó si la IA generaba diccionarios, eligió «que Ollama proponga candidatas» y aprobó el plan (E0-28 + M-08). Autorizó explícitamente `sagemcomDEF0` (44:D4:54:BC:DE:F6). Aclarado: `prueba123` fue una **prueba controlada sintética** (ESSID REDTEST, contraseña conocida); **ninguna red real se ha crackeado** todavía.
 - **E0-28** (`dictionary.rs`): `generate_dictionary_ai(ssid,bssid,hints,model,limit)` → POST `/api/generate` de Ollama LOCAL con `.no_proxy()` y `localhost` (medido: `127.0.0.1` fallaba de forma intermitente en este equipo), prompt, parser de texto/JSON/viñetas/comas, filtro WPA (8..64 ASCII sin espacios, dedupe), escribe `<ssid>-ia.txt` y **relee el fichero** para contar. Registrado en `lib.rs`, whitelist `ollama_tools` (commands.rs) e `IA_TOOL_SPECS` (ia.js) + comando de consola `diccionario-ia`. Evidencia: `miwifi_apum-ia.txt` **202 líneas** y `sagemcomdef0-ia.txt` 171/60 líneas reales, con candidatas IA delante de los patrones base.
 - **M-08a**: `crack_plan_run_bg` rechaza `.22000` sin `WPA*01/WPA*02` antes de lanzar hashcat (evidencia: `{"error":"El .22000 no contiene líneas WPA*01/WPA*02 válidas…"}`). El orquestador IA (`app.js`) solo marca `ctxPaths.hashOk` con `hash_count>0`/`inspect_hash.total>0` y omite inspección/crack con motivo.
 - **M-08b (tres causas raíz del `netsh connect` del log)**: (1) faltaba `interface=` con dos radios; (2) `detect_adapters` da el nombre completo `Wi-Fi 5 (802.11n USB Wireless LAN Card)` pero netsh quiere `Wi-Fi 5`; (3) el plugin shell de Tauri pasa args a `CreateProcess` sin cmd.exe → las comillas literales de `name="X"` son parte del valor. Fix en `connect.rs`: adaptador NO monitor, `iface_short_name()`, `name={profile} interface={cliente}` sin comillas. Evidencia E2E: `conectar=true (iface Wi-Fi 5) · La solicitud de conexión se completó correctamente`.
@@ -3500,7 +3500,7 @@ libs KMDF** (`WdfDriverEntry.lib`), así que el driver es **WDM puro**, no KMDF.
   Todos los URBs llevan timeout con `IoCancelIrp`.
 - `\\Device\rt3070raw` + `\DosDevices\rt3070raw` (la interfaz PnP propia falló en este
   equipo; se hizo opcional y no bloquea `Started`).
-- Compila/liga 0 errores, firmado con `labtest.pfx` (testsigning), catálogo Inf2Cat.
+- Compila/liga 0 errores, firmado con `el PFX de pruebas` (testsigning), catálogo Inf2Cat.
   **Nota Inf2Cat**: rechaza DriverVer en el futuro **en UTC** (11/29 a las 00:04 local =
   11/28 UTC). Y el DriverVer debe ser **más nuevo** que `rt3070_winusb.inf` (10/01/2026)
   o SetupAPI marca el paquete "Superado". Además hace falta `SourceDisksFiles` +
@@ -3656,8 +3656,8 @@ etsh conecta con clave dummy). Npcap #85 sigue cerrando inyección por Npcap, pe
 
 ## 2026-11-29 (cont.) - P0-b full + config sistema (spec/01) + E2E backend
 - **P0-b FULL**: app.js:iaAttack ya NO tiene bucle propio; delega en window.runToolLoop(steps, hooks). hooks conservan TODO lo medido: mapArgs (GUID/ctx, omisiones sin material/0 hashes/trigger_handshake, 0 clientes/5GHz, deauth reactivo target_mac), confirmMessage, onProgress, beforeExecute (set_monitor_channel pre-captura), execute (iaDeauthBurst/iaTriggerHandshake/iaPmkidProbe/iaExecuteTool), onSuccess (set_monitor_channel post-activate, waitForAttack crack, ctxPaths/ctxDiag, detect_adapters GUID). runToolLoop añade mapArgs/beforeExecute/execute/onSuccess/onProgress/confirmMessage + skipped + rejected en catch. Sin regresión: lint+audit(83)+vite+test-ia 11 PASS.
-- **Config sistema (spec/01)**: config/lab.json fuente única; src-tauri/src/lab_config.rs (include_str!, num/text/float/get_lab_config, test) + comando get_lab_config registrado; commands.rs::ollama_tools/ollama_chat leen modelo/timeout/num_predict/temperature del JSON con fallback a consts; ia.js carga cfg.ia en window.IA_CONFIG al arrancar; driver common.rs tiene test driver_consts_match_lab_json que verifica constantes contra el JSON (5 passed por bin). Backend cargo test 57 passed / 9 ignored.
-- **E2E backend real**: lab_ollama_tools_real -> tool_calls reales [scan_networks] (5.41s).
+- **Config sistema (spec/01)**: config/uifipill.json fuente única; src-tauri/src/app_config.rs (include_str!, num/text/float/get_app_config, test) + comando get_app_config registrado; commands.rs::ollama_tools/ollama_chat leen modelo/timeout/num_predict/temperature del JSON con fallback a consts; ia.js carga cfg.ia en window.IA_CONFIG al arrancar; driver common.rs tiene test driver_consts_match_config_json que verifica constantes contra el JSON (5 passed por bin). Backend cargo test 57 passed / 9 ignored.
+- **E2E backend real**: prueba_ollama_tools_real -> tool_calls reales [scan_networks] (5.41s).
 - Bitácora: no se inventa E2E de UI/hardware; solo backend + offline verificados.
 
 ## Corrección 2026-11-29 (usuario): el hardware NO está pendiente
@@ -3678,7 +3678,7 @@ Lo dije mal al marcar «E2E con hardware» como pendiente. La capa RF/TX ya est�
 
 Lo único no ejecutado en vivo es **la interacción de UI** (clics en Modo IA con
 iaAttack→runToolLoop ya refactorizado). Eso **no es hardware**: el backend
-Ollama está verificado (lab_ollama_tools_real ... ok, tool_calls reales) y el
+Ollama está verificado (prueba real con tool_calls reales) y el
 exe arranca (MainWindowTitle='UIFIPILL'). No se inventa ese resultado.
 
 ## 2026-11-30 - Fix del cazador: roles RT73/RT3070 + Preparar TX (WinUSB)
@@ -5765,11 +5765,11 @@ ia_memory tras operacion real). 4 fixes aplicados:
    (46656×9×52 = 21.840.192) desde las constantes y lo imprime exacto.
 3. **`crack_plan.rs` / `app.js`**: el "~15 h a 490 kH/s" del PCFG queda marcado
    "orientativo … en una RTX 3060 Ti" (no es universal; atado a la GPU medida).
-4. **`eapol_hunt.rs`**: eliminado el default de lab `"La Fory 3H"`; `net_name` es
+4. **`eapol_hunt.rs`**: eliminado el default del entorno de pruebas `"La Fory 3H"`; `net_name` es
    opcional y si falta el ESSID se deriva del beacon (el kick de netsh solo corre
    si hay iface+nombre).
 - **No era fake (verificado)**: `capture.rs` `.expect("wpcap")` solo en tests
-  `lab_*` ignorados; la produccion (`native_capture`, `capture_until_eapol`) ya
+  `hw_*` ignorados; la produccion (`native_capture`, `capture_until_eapol`) ya
   usa `Wpcap::load()` con `Err` accionable ("Instala Npcap…").
 - **Bug real colateral**: `usb_raw.rs` test `aic_cache_reads_meta_and_hash_before_cleanup`
   NO compilaba (closure con lifetime) -> `cargo test --lib` roto en el commit;
@@ -5808,14 +5808,14 @@ Peticion del usuario (tras revision previa): «DOCUMENTALO TODO Y COMIT PUSH Y S
 - `cargo test --lib` **72 passed / 0 failed / 9 ignored** (antes bump). No se afirma `cargo test` completo.
 - **`cargo test` completo NO verde (no gate):** `src-tauri/tests/pcap_convert_headless.rs` no compila `E0432`. Realidad API: `use uifipill_lib::crack::{classify_line, HashKind}`; `classify_line -> Option<(HashKind, Option<String>)>`; `HashKind={Pmkid,EapolChallenge,EapolAuthorized}`; `hex_to_ascii` PRIVADO; no `EapolAuthor`/`EapolM3`/`EapolM4`; `classify_line` solo `WPA*01/02`, no `WPA*03/04`; ESSID `f[5]` debe ser hex ASCII; `message pair` normaliza `00`->`0`. memory 2026-11-27 solo documentaba «usar uifipill_lib». La puerta obligatoria `cargo test --lib` pasa. **No se repara en esta peticion** salvo documentacion; queda pendiente explicito.
 - `cargo clippy --release --lib` **33 warnings** no bloqueantes (8 `needless_borrows`, 3 manual char, 3 redundant import, 3 `Iterator::last`, 2 closures, 2 collapsible, 2 complex types, `unwrap` after check, too many args 8/7 & 9/7, `INSTALL_HINTS.get(0)`, `filter_map identity`, unnecessary cast, `trim` before `split_whitespace`, `reason.unwrap_or(7)`, etc.); `cargo build --release` 0 rustc warnings. `cargo clippy --all-targets` ademas choca con test roto.
-- `driver_re/usb_tx`: `cargo build --release` 0 warnings; `cargo test` todos los bins pasan; **`cargo test --bin aic_fw` 18 passed** (docs previas 15/17); `driver_consts_match_lab_json` verde. 
+- `driver_re/usb_tx`: `cargo build --release` 0 warnings; `cargo test` todos los bins pasan; **`cargo test --bin aic_fw` 18 passed** (docs previas 15/17); `driver_consts_match_config_json` verde. 
 - `node scripts/test-ia.js` **24 PASS / 0 FAIL**. 
 - hashcat `tools/hashcat.exe --version` **v8.1.0**; `tauri.conf` `hashcat-8.1.dll`; **rockyou.txt 139.921.497 bytes (139,9 MB decimal / 133,4 MiB); 14.344.391 lineas `ReadAllLines`; 14.344.390 no vacias + 1 en blanco; LF=14.344.391; termina con salto.** `Measure-Object -Line` da 14.344.390 porque no cuenta blanco; no es discrepancia. `tools/rules` 29 + `best64`; `pcfg` etc.
 - **130 comandos** registrados `generate_handler!` (no 95/93). `wifi_probe_trigger` NO registrado (`#[allow(dead_code)]` historico; no fake); `wpa2_trigger` eliminado; `trigger_handshake` eliminado; `wifi_probe_trigger` guardias `audit-wiring`. `connect::wifi_reset_admin`, `wifi_disconnect`, `wifi_connect`; `scan_wifi`; etc. `send_assoc`, `eapol_hunt` bins. `usb_raw::aic_deauth`, `aic_handshake`, `aic_scan_clients`, `aic_vendor_restore`. 
 - `CSP=null`, sin meta CSP. `process_util::hidden_command`. `npm warn install-scripts .npmrc` por `C:\Users\INdaHouse\.npmrc allow-scripts=node-pty protobufjs` no parseable en esta npm; no afecta build. `.gitignore` duplicado + `compilacion` render; UTF-8 valido; junk no tracked. `.gitignore` `*.cjs` pero `scripts/audit-wiring.cjs` tracked. `memory_backup.txt`, `index.html.bak`, `prev_index.html`, `_tmp_attack_tab.txt`, `test64.html`, `*.pcap`, `*.22000`, `tools/`, `memory_backup` etc no fiables.
 - **`iaConfirm`:** `window.iaConfirm = ... window._attackAwaitingConfirm=false; log(...AUTO); return Promise.resolve(true)`. `IA_CONFIG.confirm=false`; `window._iaMode`; whitelist + `iaValidateTool`; `IA_MAX_STEPS`; watchdog; `experimental` bloqueado salvo `allowExperimental`; `ctxDiag.rxAlive`. `app.js` comentarios stale «iaConfirm interactivo»/«confirma en pantalla» no reflejan codigo. **No hay confirmacion real por paso**; memory 2026-11-27 habia documentado «Modo IA sin confirmaciones». `spec/02 E0-18` sincronizado. 
 - `window.aicHandshake` (boton UI) invoca `aic_handshake` directo + `autoCrackHandshake` con `count:8 scanSecs:10 observeSecs:15`, **no fija `_aicBusy`** ni usa `window.runAicHandshake`. `window.runAicHandshake` usa `_aicBusy`, `_hunterPausedAic`, `scanSecs||8 observeSecs||12`, `altBssid`, `_aicBusy` wait 120s; backend `aic_lock`. Pendiente menor unificar. `window.aicHandshake` no `_aicBusy`; `aic_lock` backend sigue. `aic_deauth` no `wpa2_trigger`.
-- `window.aicHandshake` `freq` default 5180 historico UI; no hardcode backend `freq` required; `pmkidChannel=11` en `lab.json`; `ia.deauthCount=8`, etc config. `reasonDefault=7`. No se afirma no hardcode total; `C:\Users\Public`, `freq`, `WrongPass` historico retirado, etc.
+- `window.aicHandshake` `freq` default 5180 historico UI; no hardcode backend `freq` required; `pmkidChannel=11` en `uifipill.json`; `ia.deauthCount=8`, etc config. `reasonDefault=7`. No se afirma no hardcode total; `C:\Users\Public`, `freq`, `WrongPass` historico retirado, etc.
 
 ### Documentacion sincronizada en esta peticion (no se reescribe memory historia)
 - **memory.md §1 indice** actualizado a 2026-12-06 + nota `cont.` historicos/duplicados. Se anade esta entrada. No se corrigen todos los `cont.N` duplicados, ordering, mojibake historicos (`no quedaUna`, `ificar`, `框架`, `no 恢复`, etc.), ni `cont.8/9` etc. `memory_backup.txt` no fiable. **memory.md** queda bitacora; no spec normativa.
@@ -5849,7 +5849,7 @@ Peticion: usuario `FIX` tras `SI HAZLO`/`NO ENTIENDO FIRMWARE...`. No confirma `
 - `profile_target` no cambia; `monitor_capable=false` AIC no cambia; `scan_wifi` no `monitor`; Npcap `NPF_WIFI` no AIC monitor. **`FIRMWARE(8)` no se ejecuta; no se añade; no se quita sin medicion. `rt73_init` kick RT73 no se toca. `monitor_capable` no se fuerza. `iaConfirm` no se toca. `pcap_convert` no se toca. `spec/02` no se toca. `memory` esta nota.**
 - Verificado offline tras editar: `npm run lint` OK 91/79; `npx vite build` OK `index-DqIkfpUv.js`; `node scripts/test-ia.js` 24 PASS; `cargo test --lib` 72/9; `cargo build --release` 0 warnings. **No hardware/RF/UAC.** `cargo test` completo sigue roto `pcap_convert_headless`. **No se declara `fix C` hardware PASS; no se declara monitor/arreglado.**
 ## 2026-12-06 - MONITOR AIC: pcap real desde `aic_fw mon/monmulti` (medido con HW; sin commit)
-Peticion del usuario: `quiero que funcione monitor y todo` (acepta UAC). Se ejecuto el test de laboratorio reversible existente `driver_re/usb_tx/aic_safe_rebind_test.ps1` (rebind AIC->WinUSB, monitor, restauracion vendor en finally).
+Peticion del usuario: `quiero que funcione monitor y todo` (acepta UAC). Se ejecuto el test de entorno de pruebas reversible existente `driver_re/usb_tx/aic_safe_rebind_test.ps1` (rebind AIC->WinUSB, monitor, restauracion vendor en finally).
 - **MEDIDO 19:25 (antes del cambio)**: CH1 925 tramas (mgmt 694/data 211/ctrl 20, **eapol=1**), CH6 798, CH36 2993; vendor restaurado `aicusbwifi/oem410.inf`, `result=0`. **MEDIDO 19:35-19:36 (con pcap)**: CH1 1022, CH6 874, CH36 995; `C:\Users\Public\aic_mon_test.pcap` **626.173 B**; vendor restaurado, `result=0`.
 - **Cambio**: `driver_re/usb_tx/src/aic_fw.rs` `monitor_listen` escribe cada trama al pcap opcional (DLT 105, 802.11 crudo, reusa `pcap_global_header`/`pcap_pkt_header`); `mon`/`monmulti` aceptan 4o arg ruta pcap (`aic_fw.exe monmulti 2412,2437,5180 12 file.pcap`). `aic_safe_rebind_test.ps1` pasa `C:\Users\Public\aic_mon_test.pcap`. `cargo build --release` usb_tx 0 warnings.
 - **Conversion real**: `cargo run --release --example pcap_to_22000 -- aic_mon_test.pcap aic_mon_test.22000` -> `Procesados 2891 paquetes`, `0 PMKIDs, 0 handshakes completos`, `.22000` 0 lineas. Honesto: el pcap es valido y el pipeline monitor->pcap->conversor funciona; **no habia material EAPOL en esa ventana** (eapol=0). El EAPOL=1 de las 19:25 no esta probado como pareja M1+M2.
@@ -5915,7 +5915,7 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 - **Review entregado (B1-B8 + doc desincronizada)**: B1 `aic_mon_capture`/`aic_handshake` devolvian `success=true` aunque `result=2` (vendor NO restaurado); B2 rutas hardcodeadas `C:\Users\INdaHouse\...\Temp\kilo` y `.code` viejo no borrado; B3 `_aicCancelRequested` (puesto por «Detener» del cazador) bloqueaba el crack delegado de acciones manuales; B4 `_aicBusy`/`aic_lock` incompletos en `aicMon`, `aicDetectClients`, `aicDeauth`, `aic_scan_clients`; B5 fallback `5180` fijo en deauth/scan de clientes (atacaba 5 GHz un objetivo 2,4 GHz); B6 `#sab-meta` acumulaba «N cliente(s)» en cada clic; B7 `parse_aic_clients` dedupe solo contiguo tras sort por frames; B8 doc/contadores obsoletos (130 comandos / 91 invokes / test-ia 24).
 - **E0-35 implementada** (decisiones usuario 1b/2a/3b/4a): `scan_clients_all` (client_scan.rs) mide UNA pasada pasiva por canal y devuelve `per_network` (BSSID->MACs) + `route`/`freqs`/`packets`/`pcap`/`restored_vendor`. Ruta 1 monitor Npcap (`activate_monitor`+`set_monitor_channel`+`native_capture`+`restore_managed`); si 0 tramas o no hay monitor -> ruta 2 `aic_mon_capture` (WinUSB, un UAC). `aic_lock` NO se toma en `scan_clients_all` (lo toma dentro `aic_mon_capture`; mutex no reentrante). Valor honesto: `success = packets>0 && restored_vendor && aic_ok`; red no muestreada se omite -> UI «–».
 - **Parser**: `walk_pcap` acepta DLT **127** (radiotap), **105** (802.11 crudo del `aic_fw monmulti`) y **1**; `clients_by_bssid_from_pcap` atribuye STA a su BSSID (ToDS/FromDS, sin multicast, sin otra BSS del router, umbral `minFrames`). 2 tests nuevos: `dlt105_raw_80211_is_parsed_per_bssid` y `clients_by_bssid_respects_min_frames_and_unknown_bssid` (tambien corregidos dos fixtures con longitud de radiotap mal declarada).
-- **UI**: 7ª columna «Clientes» (`clientCountCell`, `–` si sin medir) + `#clients-detail` con las MACs al clic (`showClientsDetail`, delegation con `.client-count` y stopPropagation), boton «👥 Contar clientes», disparo automatico en `doScan` (250 ms, se omite si `_attackBusy`/`_aicBusy`/cazador vivo), cache `window._clientCounts` depurada por escaneo. Config en `config/lab.json > clientsScan` (secondsPerFreq 4, minFrames 3, maxFreqs 8).
+- **UI**: 7ª columna «Clientes» (`clientCountCell`, `–` si sin medir) + `#clients-detail` con las MACs al clic (`showClientsDetail`, delegation con `.client-count` y stopPropagation), boton «👥 Contar clientes», disparo automatico en `doScan` (250 ms, se omite si `_attackBusy`/`_aicBusy`/cazador vivo), cache `window._clientCounts` depurada por escaneo. Config en `config/uifipill.json > clientsScan` (secondsPerFreq 4, minFrames 3, maxFreqs 8).
 - **Verificado**: `npm run lint` OK (audit-wiring **93 invokes / 82 onclicks**), `npx vite build` OK, `cargo build --release` 0 warnings, `cargo test --lib` **74 passed / 9 ignored**, `test-ia` **25 PASS / 0 FAIL**. **Deuda D-18**: E2E al aire pendiente de aceptar el UAC (rebind AIC).
 
 ## 2026-12-07 (cont. 41) - E0-36: honestidad del recuento (canal real) + progreso/cancelacion
@@ -6429,7 +6429,7 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 
 ## 2026-12-10 (cont. 72) - Modo IA eliminado por completo + auditoría de ataques con arreglos altos
 
-**Eliminación IA (orden del usuario: «si no sirve, quítalo»):** fuera el toggle, `iaAttack`, `src/js/ia.js` entero, la consola-IA, y los comandos backend `ollama_check/chat/tools`, `ia_memory_*` y `generate_dictionary_ai` (134→**127 comandos**; el diccionario IA solo funcionaba con Ollama y su medición real fue 0/202 — para ataques normales quedan el generador determinista por SSID, keygens, reglas y rockyou). `iaDeauthBurst`/`iaPrepareTx`/`iaConfirm` se rescatan como `deauthBurst`/`prepareTx`/`confirmStep` (los usa el flujo determinista). Borrados también `test-ia.js`, las secciones `ia`/`ollama` de `config/lab.json` y los chequeos IA del auditor (sustituidos por una anti-regresión «el Modo IA no vuelve»).
+**Eliminación IA (orden del usuario: «si no sirve, quítalo»):** fuera el toggle, `iaAttack`, `src/js/ia.js` entero, la consola-IA, y los comandos backend `ollama_check/chat/tools`, `ia_memory_*` y `generate_dictionary_ai` (134→**127 comandos**; el diccionario IA solo funcionaba con Ollama y su medición real fue 0/202 — para ataques normales quedan el generador determinista por SSID, keygens, reglas y rockyou). `iaDeauthBurst`/`iaPrepareTx`/`iaConfirm` se rescatan como `deauthBurst`/`prepareTx`/`confirmStep` (los usa el flujo determinista). Borrados también `test-ia.js`, las secciones `ia`/`ollama` de `config/uifipill.json` y los chequeos IA del auditor (sustituidos por una anti-regresión «el Modo IA no vuelve»).
 
 **Auditoría de ataques (3 zonas, orientada a éxito real) — arreglos aplicados de bajo riesgo:**
 - **Crack:** `.cracked` obsoleto borrado también en `crack_custom`; el plan valida que el `.cracked` corresponda al `.22000` actual antes de darlo por crackeado; etapas con fallo fatal conocido (`No hashes loaded`, sin dispositivos, opción inválida…) abortan sin marcar «agotada» en el ledger. `pmkid_crack`/`crack_handshake` ganan `--potfile-disable` y CWD en `tools/` (vía `run_bin_cwd`).
@@ -6688,7 +6688,7 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 
 **Release 1.0.110:** versión en los 6 sitios + README. NSIS `UIFIPILL_1.0.110_x64-setup.exe`, **69.071.132 B**. Instalado `/S`, `ProductVersion=1.0.110`; hashes repo=instalado en `aic_fw.exe` y en los 3 .ps1.
 
-**Pendientes honestos:** con DOS unidades AIC a la vez, la resolución elige la primera presente por VID&PID (y `aic_fw` abre la primera por VID:PID): no se garantiza que sean la misma unidad ni se soporta selección explícita; la RT73 (monitor por GUID) no usa InstanceId y no cambia; los scripts históricos de laboratorio `e1_*`/`fix_*` conservan instancias fijas (no son rutas de la app); el retry de canal ante un CFM perdido sigue sin ejercitarse en vivo (la prueba de hoy entró al primer intento).
+**Pendientes honestos:** con DOS unidades AIC a la vez, la resolución elige la primera presente por VID&PID (y `aic_fw` abre la primera por VID:PID): no se garantiza que sean la misma unidad ni se soporta selección explícita; la RT73 (monitor por GUID) no usa InstanceId y no cambia; los scripts históricos de entorno de pruebas `e1_*`/`fix_*` conservan instancias fijas (no son rutas de la app); el retry de canal ante un CFM perdido sigue sin ejercitarse en vivo (la prueba de hoy entró al primer intento).
 
 ## 2026-12-11 (cont. 95) - Log 15:19-16:14: clientes 8/8 confirmados en vivo; micro-fix PMF/latido; release 1.0.111
 
@@ -6842,7 +6842,7 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 
 **Medición en vivo (netsh wlan show networks mode=bssid, 2026-12-12):** 59 bloques (dos radios) → **18 canales únicos** (1,3,4,5,6,8,10,11,13,36,44,52,60,64,100,108,112,116). Con 8 canales se muestreaba menos de la mitad.
 
-**Cambio 1.0.119 (aprobado: ampliar canales/segundos):** `config/lab.json → clientsScan`: `maxFreqs` 8 → **20** (cubre los 18 medidos con margen para canales nuevos) y `secondsPerFreq` 4 → **6** (más probabilidad de pillar clientes dormidos/entrelazados). Presupuesto 20×6 = **120 s** (~2 min) en la medición automática; «Atacar» la precancela como antes. `minFrames` sigue 3. Fallbacks alineados en `client_scan.rs` y `usb_raw.rs` (6 s) y test de `lab_config` fija 20. La UI ya **no hardcodea** el presupuesto: `clientsScanBudgetText()` lo lee de `get_lab_config` (nuevo invoke en el frontend, 88 invokes).
+**Cambio 1.0.119 (aprobado: ampliar canales/segundos):** `config/uifipill.json → clientsScan`: `maxFreqs` 8 → **20** (cubre los 18 medidos con margen para canales nuevos) y `secondsPerFreq` 4 → **6** (más probabilidad de pillar clientes dormidos/entrelazados). Presupuesto 20×6 = **120 s** (~2 min) en la medición automática; «Atacar» la precancela como antes. `minFrames` sigue 3. Fallbacks alineados en `client_scan.rs` y `usb_raw.rs` (6 s) y test de `app_config` fija 20. La UI ya **no hardcodea** el presupuesto: `clientsScanBudgetText()` lo lee de `get_app_config` (nuevo invoke en el frontend, 88 invokes).
 
 **Descartado por ahora (el usuario eligió la opción simple):** respaldo AIC **por red** cuando la monitor da 0 en una red aunque otras tengan clientes (ve clientes solo-BlockAck). Sigue fuera; el fallback global de 1.0.117 (solo si el total es 0) permanece. Mostrar las MACs en la tabla/tooltip tampoco se hizo en esta release.
 
@@ -6889,7 +6889,7 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 
 **Motivo:** el plan dirigido podía gastar horas sobre una clave de etiqueta sin keyspace público (caso `sagemcomDEF0`: WPA2-PSK de 8–12 caracteres alfanuméricos, 62¹² ≈ 3,2·10²¹). Antes no había forma de decir «esto no se crackea offline; ve a la etiqueta/panel» sin que sonara a excusa. E0-41 lo convierte en dato.
 
-**Cambio:** nueva tabla curada y bundled en `config/keyspace.json` (`include_str!` en `src-tauri/src/keyspace.rs`), con cuatro patrones **documentados/implementados**: Comtrend (keygen determinista), Thomson (21.840.192), TP-Link numérico (8 dígitos, confianza baja) y Sagemcom ES (**keyspace desconocido**, sin inventar). Umbrales en `config/lab.json`: `crack.rateHashesPerSec=473000`, `crack.maxStageHours=2`, `crack.surrenderHours=24`. `keyspace::profile_for(ssid, bssid)` infiere fabricante por OUI (`44:D4:54` y `D8:A7:56` = Sagemcom Broadband SAS, verificado en maclookup) o regex de SSID, calcula keyspace (explícito o suma de máscaras) y clasifica `deterministic|feasible|lottery|infeasible|unknown`. `surrender_for` devuelve `surrender=true` cuando no hay keyspace público o supera la rendición, con recomendación explícita de etiqueta/panel (acceso autorizado). `CrackPlan` gana `profile` y `surrender` aditivos (`skip_serializing_if`); las máscaras del perfil se insertan delante de las genéricas y se deduplican; la UI del preview pinta perfil, veredicto y rendición.
+**Cambio:** nueva tabla curada y bundled en `config/keyspace.json` (`include_str!` en `src-tauri/src/keyspace.rs`), con cuatro patrones **documentados/implementados**: Comtrend (keygen determinista), Thomson (21.840.192), TP-Link numérico (8 dígitos, confianza baja) y Sagemcom ES (**keyspace desconocido**, sin inventar). Umbrales en `config/uifipill.json`: `crack.rateHashesPerSec=473000`, `crack.maxStageHours=2`, `crack.surrenderHours=24`. `keyspace::profile_for(ssid, bssid)` infiere fabricante por OUI (`44:D4:54` y `D8:A7:56` = Sagemcom Broadband SAS, verificado en maclookup) o regex de SSID, calcula keyspace (explícito o suma de máscaras) y clasifica `deterministic|feasible|lottery|infeasible|unknown`. `surrender_for` devuelve `surrender=true` cuando no hay keyspace público o supera la rendición, con recomendación explícita de etiqueta/panel (acceso autorizado). `CrackPlan` gana `profile` y `surrender` aditivos (`skip_serializing_if`); las máscaras del perfil se insertan delante de las genéricas y se deduplican; la UI del preview pinta perfil, veredicto y rendición.
 
 **Honestidad (regla 2):** un fabricante sin perfil no se declara inviable (el plan genérico sigue teniendo sentido). `unknown` solo aparece con un patrón positivo (Sagemcom). El veredicto es orientativo y se calcula a la tasa medida **por digest**; con N digests el tiempo real crece ~N.
 
@@ -6903,9 +6903,9 @@ Origen: danielmiessler/SecLists (MIT). Wishlist de `find_extra_wordlists` correg
 
 **Motivo:** el plan no tenía reglas aleatorias reproducibles ni control explícito de markov. Se eligió **solo nativo de hashcat** (sin bundlear `rulegen`/`hcstat2gen`): menos superficie, cero binarios nuevos.
 
-**Cambio (1) `rules_generated`:** etapa `-a 0 -g <count> --generate-rules-seed=<seed> --generate-rules-func-min/max` sobre rockyou. Verificado con hashcat 8.1.0 y el `.22000` real: `-g 2` termina `Exhausted 6/6`, exit 1, sin «Unknown option». No es adaptativa al hash (genera reglas random), y el texto de la etapa lo dice. Parámetros en `config/lab.json` (`crack.generatedRules`: count 50, seed 20261213, funcMin 1, funcMax 4); keyspace `14.344.391 × count` acotado por `crack.maxStageHours`; material del ledger = count+seed+func min/max+hash de rockyou (cambiar la semilla reactiva). Orden: tras best64/best66.
+**Cambio (1) `rules_generated`:** etapa `-a 0 -g <count> --generate-rules-seed=<seed> --generate-rules-func-min/max` sobre rockyou. Verificado con hashcat 8.1.0 y el `.22000` real: `-g 2` termina `Exhausted 6/6`, exit 1, sin «Unknown option». No es adaptativa al hash (genera reglas random), y el texto de la etapa lo dice. Parámetros en `config/uifipill.json` (`crack.generatedRules`: count 50, seed 20261213, funcMin 1, funcMax 4); keyspace `14.344.391 × count` acotado por `crack.maxStageHours`; material del ledger = count+seed+func min/max+hash de rockyou (cambiar la semilla reactiva). Orden: tras best64/best66.
 
-**Cambio (2) markov en máscaras:** `--markov-hcstat2=<ruta del hcstat2 bundled>` + `--markov-threshold` desde `config/lab.json` (`crack.markov`: `hashcat.hcstat2`, umbral 1000). Se aplica a todas las etapas `kind="mask"` (perfil, SSID y genéricas) y se anota en el `why`. **Reordena, no amplía.** Medido con `--stdout -a 3 ?d?d`: markov `12 02 22 32 92 42 52 82…` vs `--markov-disable` `00 10 20 30…`; el flag explícito coincide con el default de hashcat. Se descartó una etapa `mask_markov` separada: duplicaría el mismo keyspace sin añadir candidatas.
+**Cambio (2) markov en máscaras:** `--markov-hcstat2=<ruta del hcstat2 bundled>` + `--markov-threshold` desde `config/uifipill.json` (`crack.markov`: `hashcat.hcstat2`, umbral 1000). Se aplica a todas las etapas `kind="mask"` (perfil, SSID y genéricas) y se anota en el `why`. **Reordena, no amplía.** Medido con `--stdout -a 3 ?d?d`: markov `12 02 22 32 92 42 52 82…` vs `--markov-disable` `00 10 20 30…`; el flag explícito coincide con el default de hashcat. Se descartó una etapa `mask_markov` separada: duplicaría el mismo keyspace sin añadir candidatas.
 
 **Verificación:** `npm run lint` OK (**88 invokes / 86 onclicks / 127 handlers**), `npx vite build` OK, `cargo test` completo OK, `cargo test --lib` **120 passed / 8 ignored** (3 tests nuevos: semilla/material estable de `-g`, args de markov con hcstat2, nota de markov en máscaras), `cargo build --release` 0 warnings, `cargo clippy --release --lib` 0 warnings.
 
@@ -6953,3 +6953,200 @@ Tests: `aic_plan_covers_unsampled_and_sampled_without_clients`, `evidence_passes
 **Verificación:** `cargo test` completo **122 passed / 8 ignored** + 2 integración; `cargo test --lib client_scan` 22 passed; `cargo build --release` y `cargo clippy --release --lib` 0 warnings. Sin cambios JS (lint no afectado; wiring intacto). Pendiente: re-medición al aire con build nueva (la pasada AIC ahora repetirá los canales muestreados sin clientes: sesión más larga, Atacar la precancela).
 
 **Release 1.0.125 (13/12, tras aprobación del usuario):** bump en los 6 sitios + README. NSIS `UIFIPILL_1.0.125_x64-setup.exe` (**72.811.451 B**); reinstall `/S` `ExitCode=0` (app cerrada para instalar); `ProductVersion=1.0.125`/`FileVersion=1.0.125` verificadas. Siguiente paso acordado: sonda WPS E0-44 al aire contra La Fory 3H (propia) y re-medición de clientes.
+
+## 2026-12-13 (cont. 111) - WPS no aparecía: columna de detección restaurada + cazador relanzado sin control
+
+**Síntoma (usuario, log 20:33–20:50):** «ahora parece más real lo de los clientes… pero no aparece WPS». El log sí decía `[wps] 53 router(s) con WPS (44 abiertas)` y `30 AP(s) vistos sin IE WPS`, pero sin decir cuáles: la columna WPS se había retirado en cont. 73 (decisión de entonces: fuera ataques WPS sin ruta nativa) y solo quedó el agregado en el log; además el log citaba una «columna «sin WPS»» inexistente y `renderWashRows()` pintaba en un `#wash-tbody` ya ausente del HTML (no-op).
+
+**Decisión del usuario (13/12):** columna WPS + detalle por red en el log (solo detección; nada de ataques nuevos), y revisar también el cazador.
+
+**Cambio WPS (solo JS/HTML):**
+1. Columna WPS restaurada en la tabla principal (7→8): `wpsCell(bssid)` lee `_wpsInfo` — «WPS 2.0 abierta/LOCKED» con métodos/estado en el tooltip (`wpsDetail`), «sin WPS» = AP visto sin IE (medido), «–» = sin medir. `rowsHtml` + `<th class="th-wps">` + colspans 7→8; CSS `th-wps`/`td-wps` ya existían.
+2. Detalle por red en el log tras el agregado (como clientes, cont. 80): máx. 15, abiertas primero, formato `SSID (BSSID): WPS 2.0 · PIN etiqueta · abierta`.
+3. Poda al fusionar (espejo de clientes cont. 83): si la captura pasiva produjo datos, los BSSID escaneados que hoy no salieron pierden su `_wpsInfo` viejo (también los campos espejo en `lastNets`); sin datos frescos no se poda.
+4. Audit anti-regresión actualizado: cabecera 8 columnas + chequeo `th-wps`/`wpsCell(n.bssid)` presente.
+
+**Bug del cazador encontrado en el mismo log (20:49:54):** tras Detener (20:49:49) con el intento del cazador en vuelo, el usuario seleccionó MIWIFI_APUM y pulsó Atacar; el ataque abortó en el mismo segundo con «Ataque detenido por el usuario durante la espera». Causa en código: `simpleAttack` resetea `_aicCancelRequested` al entrar pero **no** `_simpleStop`, que solo se reseteaba tras los bucles de espera que lo consultan — el flag del Detener anterior hacía salir al instante al nuevo Atacar. Fix: `_simpleStop=false` + `_autoStop=false` junto al reset de B3 (un Detener *durante* la espera sigue funcionando: vuelve a poner el flag).
+
+**Relanzamiento del cazador tras ataque manual agotado:** el manual ya gasta 3 variantes AIC; si las 3 dan «deauth sin efecto observado» (reassoc=0), el `finally` lanzaba el cazador con el contador a 0 y este repetía hasta 3 tandas más (~12 min). Ahora las variantes manuales incrementan/resetan el mismo `window._aicNoEffectStreak` que usa el cazador (1.0.105), y el `finally` no lanza ni reanuda cazador si el contador ≥3 (log explícito; se limpian las pausas para no dejarlas colgadas).
+
+**Verificación:** `npm run lint` OK (89 invokes / 87 onclicks / 128 handlers; audit con chequeo 8 columnas); `npx vite build` OK; `wpsCell` probada en Node con los 4 estados (abierta con tooltip de métodos, LOCKED, sin WPS medido, «–»); `cargo test --lib` **122 passed / 8 ignored**; `cargo build --release` 0 warnings. Sin cambios Rust/TX/D-19.
+
+**Release 1.0.126 (13/12, tras aprobación del usuario):** bump en los 6 sitios + README. NSIS `UIFIPILL_1.0.126_x64-setup.exe` (**72.774.514 B**); reinstall `/S` `ExitCode=0` (app no estaba corriendo); `ProductVersion=1.0.126`/`FileVersion=1.0.126` verificadas. Pendiente: re-medición al aire con esta build (confirmar columna WPS por red y que el cazador ya no se relanza tras 3 manuales sin efecto).
+
+## 2026-12-13 (cont. 112) - Reaver en Windows: repro elevada hoy; sigue bloqueado por Npcap TX (D-04 reafirmada)
+
+**Petición del usuario:** «hay que bajar el programa reaver y detectar porque no ataca en windows y hacerlo», tras confirmar que la columna WPS ya sale. Aclarado en el chat: la columna/log es detección; Atacar no usa WPS (hace handshake AIC). Elegida por el usuario la **ruta A** (repro elevada hoy) entre: A repro, B descargar/compilar v1.6.6, C enrollee nativo USB crudo (épica), descargar .exe de terceros (descartado).
+
+**Hechos verificados:**
+- Ya hay un Reaver Windows parcheado empaquetado: `tools/reaver.exe` == `tools/wash.exe` (SHA256 `C342DA14…`, binario dual por argv[0]). Imprime aviso propio `[!] Windows/Npcap: reaver no cambia el canal de la radio; fijalo con -c (el backend ya aplica set_monitor_channel antes de lanzar)`.
+- El upstream oficial hoy es `t6x/reaver-wps-fork-t6x` (renombrado; API GitHub verificada: v1.6.6, 2026-11-24 sigue siendo la fuente; releases solo `reaver-1.6.6.tar.xz` fuente Linux). **No existe binario Windows oficial que descargar.**
+- Repro elevada (script diagnóstica en `%TEMP%\opencode\reaver_diag.ps1`, fuera del repo; OID vía `DeviceIoControl` BIOCSETOID `0x0021A820` sobre `\\.\Npcap\WIFI_{RT73}`, réplica de `monitor_mode.rs`): SET monitor OK, SET CH1 OK (OID privado RT2870 rechazado, best-effort como en el backend), radio restaurada a managed OK al terminar. Reaver contra `sagemcomDEF0` (44:D4:54:BC:DE:F6, CH1, `-p 12345670 -g 1`): `Received beacon` → `Trying pin` → `Sending authentication request` → **sin respuesta ni error en 130 s** (matado por timeout). Idéntico a la medición de octubre (`pcap_sendpacket rc=-1 err 203`, Npcap #85): el frame de auth no sale por Npcap TX. Npcap instalado: 1.10.5.
+
+**Conclusión:** el bloqueo es del driver Npcap (TX 802.11 en NPF_WIFI_), no de la versión de Reaver; descargar/compilar otro Reaver Windows usaría el mismo `pcap_sendpacket` y fallaría igual (D-04 sigue cerrada en ese sentido). La única vía capaz de transmitir en esta máquina sigue siendo USB crudo (AIC E0-44 hasta M4, bloqueada en asociación cont.98; RT3070 sin implementar para WPS STA) = ruta C, épica con plan propio si el usuario decide abrirla. Sin cambios de código ni bump en esta entrada.
+
+## 2026-12-13 (cont. 113) - E0-46 ruta C: plan aprobado (RT3070, ambas modalidades por fases) y F0/F1 hechos
+
+**Decisión del usuario:** abrir ruta C con transporte **RT3070 crudo**, alcance **ambas** modalidades por fases (F3: 1 PIN completo M1–M8; F4: bucle por mitades reutilizando sesión + Pixie oportunista), aprobado empezar por F0/F1. Plan completo presentado en el chat (fases con puertas de hardware, riesgos de lockout/PMF, verificación por fase).
+
+**F0 (spec):** entrada **E0-46** en `spec/02-REQUISITOS.md` y reapertura anotada de **D-04** en `spec/03-PENDIENTES.md` (revierte el cierre de 2026-11-19 por decisión expresa del orquestador, tras la repro cont.112).
+
+**F1 (protocolo offline, sin TX):** nuevo módulo compartido `driver_re/usb_tx/src/wps_proto.rs` siguiendo las fuentes hostap del fork t6x (`wps_enrollee.c`, `wps_registrar.c`, `wps_attr_build.c`, `wps_common.c`, `wps_defs.h`, descargadas para contraste):
+- Movidos desde `aic_fw.rs`: primo DH-1536, `dh_pubkey/dh_shared`, `hmac_sha256`, `wps_kdf`, `wps_pin_checksum`, TLVs, `build_eap_wfa`. La sonda AIC (`aic_wps_probe`) pasa a usar `EnrolleeSession::{process_m2, build_m3, process_m4}` conservando sus tokens de resultado (`AIC_WPS_PROBE_RESULT ... cfg_error=...`, ahora `Some(0)` solo si la 1ª mitad queda probada vía R-Hash1).
+- **Correcciones de protocolo** frente al prototipo (nunca contrastado con registrador real): MessageType on-wire **0x04–0x0c** (era 1–4), Version de **1 byte** 0x10 (era u16), AssocState u16 NOT_ASSOC como hostap.
+- Nuevo: `EnrolleeSession` completo — derivación de claves (DHKey/KDK/KDF 80B), PSK1/2 por mitades, M3 (E-Hash1/2), proceso M4 (Authenticator + descifrado + verificación R-Hash1), **M5** (E-SNonce1 en Encrypted Settings), proceso M6 (R-SNonce2 + R-Hash2 de M4), **M7** (E-SNonce2), proceso M8 (Credential → PSK). Encrypted Settings = **AES-128-CBC** (KEK) con IV prefijado + PKCS#7 e KeyWrapAuth interno (nuevo AES-128 propio, sin dependencias nuevas, verificado con vector FIPS-197; roundtrip/tamper en tests).
+- Tests nuevos (6): vector AES FIPS-197, roundtrip Encrypted Settings, regresión de MessageType/Version on-wire, y flujo sintético completo enrollee↔registrador falso (M1→M8 con PSK `test-pass-123` recuperada) + negativos por mitades (1ª mal → `FirstHalfMismatch` en M4; 2ª mal → `SecondHalfMismatch` en M6).
+
+**Verificación F1:** `cargo test --bin aic_fw` **36 passed** (30 previos + 6 nuevos), `cargo build --bin aic_fw` sin warnings. Sin cambios en el backend Tauri ni en la UI; sin bump (no hay release hasta F2/F3 en hardware). Pendiente honesto: **F2** (sonda de transporte RT3070: auth+assoc IE WPS+EAPOL-Start contra AP propio; puerta `AssocResp status=0` + IdentityReq) requiere la RT3070 visible por USB (hoy phantom, cont.99) y OK del usuario para TX real.
+
+## 2026-12-13 (cont. 114) - E0-46 F2: RT3070 cruda sorda hoy en las dos unidades (vendor OK); puerta F2 no superada
+
+**Contexto:** el usuario enchufó una RT3070 (luego la segunda, mismo modelo) y se ejecutó la sonda F2 nueva (`driver_re/usb_tx/src/rt3070_wps.rs`, bin `rt3070_wps`): init en proceso → auth open → assoc con IE WPS → EAPOL-Start. Primera corrida con init separado por proceso: 0 beacons, TX con timeout. Corregido a **init_radio en el mismo proceso** (la sonda de transporte BBP de `init_radio` no se hereda entre procesos; `rt3070_scan` hace lo mismo) + contadores RX: tampoco RX (ΔCRC=ΔCCA=0).
+
+**Diagnóstico encadenado (todas elevadas, logs en `C:\Users\Public\rt3070_*.log`):**
+- `rt3070_scan` conocido-bueno (8 s, saltando canales): **0 frames** en ambas unidades, antes y después de power-cycle físico de 15 s.
+- `rt3070_bbpmcu` 10 s CH1: BBP directo vivo (2/2), MCU-BBP timeout (0/5), RFCSR programados correctos por canal (readback N/K/R OK, RF1=0xf1, RF23=0x09), contadores RX_CNT0/1/2 a cero antes/después; su propio veredicto: «CCA=0 en 1..14 → RF sordo».
+- `rt3070_coldrx` (UNPLUG frío + autoload): 0 frames en ambas unidades.
+- Volcado de registros (`rt3070_dumpregs` tras scan): MAC_SYS_CTRL=0xC, DMA armado, RX_FILTER=0x93 — configuración sana con contadores RX en cero absoluto.
+- **Testigo vendor (decisivo):** tras retirar los paquetes WinUSB (oem395 y oem180 — el script `to_netr28ux.ps1` solo borraba oem395 y el RESULT que imprime puede ser la RT73), la RT3070 enlaza `netr28ux` como «Wi-Fi 8» y `netsh wlan show networks interface="Wi-Fi 8"` ve **14 redes al 100 %** (La Fory 3H incluida). **Hardware, antena y puerto están bien en la unidad actual.**
+- Secuencia exacta de octubre (vendor con firmware cargado → switch in-place a WinUSB con `winusb_prepare.ps1` → scan inmediato, sin UNPLUG ni replug): **también 0 frames**. El código de `init_radio/config_channel/init_registers/rx_filter/init_bbp/init_rfcsr` es **byte-idéntico** al commit de la RX confirmada (33b2b6b, 2026-10-06; verificado por diff de cuerpos) y `scan.rs` no cambió.
+
+**Conclusión:** la ruta cruda RT3070 no demodula hoy pese a que el mismo código recibió 524 frames el 2026-10-01 y el hardware responde perfecto con el driver vendor. Causa no aislada (sospechosos: estado de firmware residente tras resets de binding/re-enumeración, overrides EFUSE por unidad que el vendor lee y nuestro init hardcodea de la captura de otra unidad/época). La sonda quedó en WinUSB (restaurado y verificado) y **la puerta F2 no se superó**: sin AssocResp no hay F3. No se hizo TX WPS útil contra el AP en ninguna corrida (auth/assoc sin respuesta; los envíos en crudo no consta que salieran al aire). Pendiente de decisión del usuario: seguir diagnosticando el init crudo (volcado BBP directo vs vendor.pcap, EFUSE) o pivotar el transporte F2 a TX crudo RT3070 + RX monitor RT73/Npcap (probada hoy mismo en la ventana de clientes).
+
+## 2026-12-13 (cont. 115) - E0-46 F2: causa raíz RX encontrada y arreglada (RFCSR1); TX crudo no sale al aire
+
+**Diagnóstico del init crudo (decisión del usuario) — causa raíz RX:** el volcado post-init en el modo `dump` de `rt3070_wps` mostró **RFCSR1=0xf0** (bit0 `RF_BLOCK_EN`=0). `config_channel_rt3070` hacía RMW `(r1 & 0x01) | 0xA0 | 0x50`: en frío el bit0 se lee 0 y el RMW lo perpetúa (bloque RF apagado → radio sorda en las dos unidades, CCA=0 en 1..14). En octubre leía 1 (restos del vendor) y el RMW "funcionaba". Experimento decisivo en el propio `dump`: forzar `RFCSR1=0xF1` → readback 0xf1, ΔCCA=332806 en 2,5 s y **107 frames / 90 beacons en 2 s en CH1**. Fix en `common.rs`: `config_channel_rt3070` escribe `RFCSR1_VIVO` (0xf1) completo sin preservar el bit0. Verificado: `rt3070_scan` vuelve a ver redes (20+ APs en 8 s). El código de init era idéntico al de octubre (diff de cuerpos 33b2b6b..HEAD): no hubo regresión, fue el estado del bit0. EFUSE de la unidad actual: presente, chip 0x3070, MAC 00:C0:CA:59:A7:D8, NIC_CONF0=0x0000 (RF3020, coherente con nuestro init).
+
+**TX crudo — sigue sin salir al aire (medido hoy, dos vías):** con firmware residente (sesión vendor netr28ux → switch in-place a WinUSB con `winusb_prepare.ps1`, sin resets), la sonda F2 obtiene `TXDONE success=true` en cada Auth/Assoc pero el AP no responde; y el test independiente de beacon (`rt3070_tx UIFIPILL-TX-TEST` CH6, **89.750 frames escritos con TXDONE success=true en ~40 s**) **no fue visible en 12 escaneos `netsh`** desde las otras interfaces. Es el mismo síntoma de 2026-11-28 cont.9 (TXDONE ≠ aire). El testigo dual RT73-monitor se intentó tres veces (scapy sin interfaz WIFI_, wpcap con struct pkthdr/USB mal y canal RT73 no fijado por OID desde Python): inconcluyente por el testigo, no por el TX. **Puerta F2 no superada**: RX crudo OK, TX al aire no demostrado.
+
+**Nota de proceso:** el script del test de beacon falló varias veces por un error de sintaxis PowerShell propio (`$i:` interpretado como unidad) — no por cancelaciones del usuario; las elevaciones UAC/schtasks derivadas fueron una pista falsa. Los bins `rt3070_*` funcionan **sin elevar** (WinUSB lo permite), verificado corriendo el test de beacon sin UAC.
+
+**Estado:** F1 (protocolo M1–M8) hecho y verde; fix RFCSR1 en `common.rs`; sonda `rt3070_wps` con modos `assoc_probe` y `dump`; bin `rt3070_bbpmcu` registrado en Cargo (era huérfano). Sin bump ni commit. Siguiente paso pendiente de decisión: cazar el TX al aire (descriptor/cola TX vs captura vendor, o secuencia `rt3070_linuxfull` con carga de firmware — el kick FIRMWARE(8) está prohibido por regla dura y requeriría aceptación explícita del riesgo + power-cycle).
+
+## 2026-12-14 (cont. 116) - TX crudo RT3070 no sale al aire (beacon test decisivo); descriptor coincide con Linux
+
+**Testigo de beacon (dos variantes, mismo veredicto):** `rt3070_tx UIFIPILL-TX-TEST` en CH6 con ~90–97 mil frames escritos y `TXDONE success=true` constante, **nunca visible en 12 escaneos `netsh`** desde AIC/RT73 — (a) tras `rt3070_init` y (b) tras sesión vendor (netr28ux ve 18–21 redes) → switch in-place a WinUSB → beacon **sin init entre medias**. Se descarta que los resets de `init_radio` sean la causa.
+
+**Contraste offline:** nuestro `send()` (TXINFO+TXWI) coincide campo a campo con Linux `rt2800usb_write_tx_desc` (PKT_LEN=roundup(len,4)−4, WIV=bit24, QSEL=2 en bits25–26, NEXT_VALID/BURST a 0, MCS0+PHYMODE CCK, MPDU_TOTAL_BYTE_COUNT, PACKETID queue/entry). Las capturas existentes no contienen TX de datos del vendor aprovechable (`vendor.pcap` es RX/scan; `vendor_tx.pcap` resultó ser tráfico de nuestra propia `rt73_tx`).
+
+**Conclusión:** el TX crudo RT3070 acepta descriptores (TXDONE) pero no irradia en el estado actual — mismo síntoma medido el 2026-11-28 (cont.9). La puerta F2 sigue bloqueada en TX. Siguiente paso decisivo propuesto (pendiente de OK): captura USBPcap del TX real del driver vendor (asociado a AP propio + tráfico) y diff byte a byte de sus URB EP01 contra nuestro `send()`. Alternativa con riesgo explícito: `rt3070_linuxfull` (carga de firmware tipo Linux; incluye kick FIRMWARE(8) prohibido por regla dura, recuperable con power-cycle).
+
+## 2026-12-14 (cont. 117) - Captura TX vendor: el driver transmite, el descriptor aún sin aislar
+
+**Ejecutado (aprobado por el usuario):** descriptor TX contrastado offline contra Linux `rt2800usb_write_tx_desc` — coincide campo a campo (PKT_LEN=roundup(len,4)−4, WIV bit24, QSEL=2 bits25–26, MCS0+PHYMODE CCK, MPDU_TOTAL_BYTE_COUNT, PACKETID queue/entry). Captura USBPcap del vendor (`capture_vendor_tx.ps1` del repo + barrido de hubs `USBPcap1` — solo existe ese): el driver netr28ux autenticando contra La Fory 3H genera tráfico y se ven sus probe requests (SA=00:C0:CA:59:A7:D8, MAC del EFUSE de esta unidad) en el pipe RX, pero **los URB EP01 OUT de la RT3070 no quedan aislables** en las capturas (los EP01 presentes son de AIC/RT73); el diff byte a byte contra nuestro `send()` queda pendiente de una captura centrada en la ventana de connect con el dispositivo ya identificado por bus/puerto. Nota de proceso: dos scripts de diagnóstico perdieron tiempo por errores de sintaxis PowerShell propios (`$i:`/`$n:` como unidad) — no fue el usuario cancelando UACs. Los bins `rt3070_*` funcionan sin elevar (WinUSB lo permite), verificado con el test de beacon.
+
+**Estado al cerrar:** fix RFCSR1 en `common.rs` (RX crudo restaurado, verificado con scan); protocolo WPS M1–M8 en `wps_proto.rs` (36 tests del binario `aic_fw` en verde); sonda `rt3070_wps` (assoc_probe/dump) escrita; puerta F2 **sigue sin pasarse** por el TX al aire no demostrado (beacon invisible pese a TXDONE masivo, cont.116). Antena en WinUSB. Sin bump ni commit.
+
+## 2026-12-14 (cont. 118) - F2: linuxfull --resume no recupera tras port-reset; beacon sigue invisible
+
+**Intento (aprobado por el usuario: «quiero que habilitemos el wps ataque»):** secuencia vendor (firmware cargado por netr28ux) → switch in-place a WinUSB (`winusb_prepare.ps1` OK) → `rt3070_linuxfull --resume 6` (port reset de software, sin kick): el dispositivo **no reapareció en 60 s** tras el reset (`reopen_after_reenum` agotó), exit=2. El TX de beacon posterior sin init previo escribió 2 frames, luego timeouts bulk, con un TXDONE rezagado — y `UIFIPILL-TX-TEST` **tampoco visible** en 10 escaneos `netsh`. La antena quedó presente y OK en WinUSB al terminar (re-enumerada). Descriptor TX ya contrastado con Linux (cont.117): coincide campo a campo; la vía TX del chip no irradia en el estado actual ni con firmware vendor recién cargado ni tras la secuencia completa tipo Linux en modo resume.
+
+**Estado:** puerta F2 sigue sin pasarse (solo falta el TX al aire; RX y protocolo están). Quedan dos caminos, a decidir por el usuario: (1) `rt3070_linuxfull` completo con descarga de firmware + kick FIRMWARE(8) — prohibido por regla dura (medido 5/5 chip muerto bajo WinUSB; recuperación = power-cycle físico + rebind vendor), requiere aceptación explícita del riesgo; (2) aparcar F2 con lo ya verificado (fix RFCSR1 + protocolo M1–M8 + sonda) y retomarlo cuando se decida. Sin bump ni commit en esta entrada.
+
+## 2026-12-14 (cont. 119) - linuxfull completo ejecutado (con kick aceptado): firmware cargado, TX sigue sin salir
+
+**Ejecución (riesgo aceptado explícitamente por el usuario):** `rt3070_linuxfull 6` completo: `autorun_detect=0` (NORMAL) → descarga de firmware 64/64 chunks → kick FIRMWARE(8) enviado → el device no reapareció por la vía de reapertura del binario (su lógica espera cambio de dirección USB), pero **el chip sobrevivió**: presente OK en WinUSB, `rt3070_init` posterior lo encuentra «MCU vivo» **sin** sufijo AutoRun (firmware del kick corriendo). Test de beacon inmediato: **100.000 frames escritos, TXDONE success=true en todos, `UIFIPILL-TX-TEST` invisible en 12 escaneos `netsh`**. Ni siquiera con el firmware cargado por descarga directa irradia nuestro TX.
+
+**Contraste de descriptores (offline):** nuestro TXINFO/TXWI coincide campo a campo con Linux `rt2800usb_write_tx_desc`. Las capturas existentes no aislaban EP01 OUT del vendor; en la captura nueva el payload de control EP0 lleva 1 byte de prefijo antes del setup (alineación localizada, análisis de writes a TX_PIN_CFG/TX_SW_CFG pendiente de completar en la próxima sesión). El volcado de registros con vendor activo vía rusb es imposible (driver kernel posee la interfaz; `open` → NotSupported): la comparación debe hacerse desde la captura USBPcap.
+
+**Estado:** puerta F2 bloqueada en TX al aire pese a RX restaurado (cont.115), protocolo M1–M8 listo (F1) y firmware cargado. Antena en WinUSB funcionando para RX. Sin bump ni commit.
+
+## 2026-12-14 (cont. 120) - Captura TX vendor: probes confirmados en RX; URB EP01 propios sin aislar aún
+
+**Hecho:** captura USBPcap1 (`capture_vendor_tx.ps1` del repo: vendor + connects dummy + scans) y análisis offline. La MAC del RT3070 (00:C0:CA:59:A7:D8, del EFUSE) aparece solo en 10 probe requests (broadcast) recibidos por el pipe RX — el vendor transmite probes al escanear, pero **ningún Auth/Assoc ni ningún URB EP01 OUT atribuible a la RT3070** quedó en la captura (los EP01 presentes son de AIC «USBC» y de la RT73). El descriptor TX propio ya coincide con Linux campo a campo (cont.117). La identificación del hub/controlador USBPcap correcto para la RT3070 (tras los cambios de puerto) queda pendiente: el siguiente paso es repetir la captura probando `USBPcapN` hasta ver sus EP01 de probe (sin asociar a nada: los scans bastan) y diff contra nuestro `send()`. Nota: los bins `rt3070_*` funcionan sin elevar; dos scripts de diagnóstico perdieron tiempo por sintaxis PowerShell propia (`$i:`/`$n:` como unidad), no por el usuario.
+
+## 2026-12-14 (cont. 121) - E0-46 F2: misterio USBPcap resuelto (hub); receta tx.rs corregida; TX atascado en 2 URBs por estado del fw
+
+**USBPcap1 = hub externo, no root hub (resuelve cont.120):** cadena PnP: RT73 y AIC cuelgan del hub Realtek `VID_0BDA&PID_5411` (raíz puerto 6); la RT3070 está directa en `ROOT_HUB30` (`Port_#0004.Hub_#0001`). El filtro USBPcap1 solo cubre el subárbol del hub externo: en `vendor_tx.pcap` (00:21) dev6 es la RT73 (sus probes EP01 llevan SA `00:0e:2e:4d:ee:4b`) y la MAC de la RT3070 (`00:c0:ca:59:a7:d8`) solo aparece oída en RX de la RT73 (n=10) — la RT3070 no generó ni un URB en la captura pese a restart+connects+scans sobre Wi-Fi 8. Parser: el byte de stage va en el offset 27 (hlen=28; stage 3 = completion con datos) — `parse_usb_out.py` lo lee desplazado y pierde el control. El usuario no quiere mover cables (su instrucción previa de puerto directo venía de la inestabilidad xHCI de octubre, memory:2407; en noviembre la RT3070 sí se capturó en ese hub, dev30, memory:3646): la captura vendor queda superseded por el diagnóstico de receta de abajo.
+
+**Receta de `tx.rs` corregida a la medida (2026-11-29):** el beacon test de cont.115/116/119 usaba `USB_DMA_CFG_VALUE` sin resetdma, sin cmds MCU, PKT_LEN con +4 y sin end-pad — divergente de `deauth.rs`. `tx.rs` pasa a la receta exacta: pulso TX_CLEAR|PHY_CLEAR → `USB_DMA_CFG_SANO` → `MAC_SYS_CTRL=0x0c` → `RFCSR1_VIVO`, cmds MCU `0x111c/0x3e04/0x111c` antes de cada frame, PKT_LEN = TXWI+frame+pad (sin TXINFO) + end-pad 4, drenaje TX_STA_FIFO por frame. Build verde.
+
+**Pero el TX se atasca en 2 URBs en cualquier variante (medido hoy):** frames 0–1 escritos, desde el 2 `ERR Timeout` permanente, sin líneas TXDONE; `USB_DMA_CFG=0xc1e01418` (TX_BUSY pegado, el síntoma de memory:3632). Idéntico con: receta noviembre, receta vieja de HEAD (git checkout temporal), híbrido VALUE+MCU, y el binario de noviembre `rt3070_deauth` tal cual. También tras sesión vendor fresca completa (`restore_run3` → netr28ux ve redes en Wi-Fi 8 → `winusb_prepare` → `rt3070_init` «MCU vivo» → deauth: mismo atasco). `init_radio` nunca descarga firmware (gate vivo/error, common.rs:1138) y sus resets MAC/BBP no desatascan la cola TX: el bloqueo es el **estado/firmware residente** (identidad desconocida: vendor no recarga si el MCU ya vive con el fw de `linuxfull` cont.119; en diciembre ese fw aceptaba 100k writes con TXDONE). El diff EP01-vs-vendor ya no es el camino: el descriptor coincide y el atasco es previo a la radiación.
+
+**Estado:** antena en WinUSB (firmware residente). Código: `tx.rs` con receta noviembre (sin verificar al aire por el atasco); `rt3070_wps.rs::send()` además carece del 3º cmd MCU `0x111c` que sí lleva `deauth.rs` (corregir cuando el TX desatasque). Sin bump ni commit. Siguiente paso decisivo pendiente de OK del usuario: **power-cycle físico de 15 s en el mismo puerto** (limpia SRAM/firmware residente y la cola TX; los resets por software no lo hacen) → sesión vendor → switch → init → deauth de prueba. Si tras power-cycle el atasco persiste, el chip está degradado (regla dura AGENTS) y F2 se aparca con lo verificado (RFCSR1 + protocolo M1–M8).
+
+## 2026-12-14 (cont. 122) - E0-46 F2: power-cycle hecho; TX sigue atascado en 2 URBs en puerto directo
+
+**Ejecutado (OK del usuario):** power-cycle físico 15 s en el mismo puerto directo → vendor fresco (`restore_run3`: netr28ux carga su firmware desde cero, MCU estaba muerto tras el corte) → scan Wi-Fi 8 OK → `winusb_prepare` → `rt3070_init` «MCU vivo» → `rt3070_deauth` ×8: **frames 0–1 escritos, 2–7 ERR Timeout, sin TXDONE**. Idéntico al estado previo: el atasco NO era SRAM/firmware residente corrupto.
+
+**Variante descartada:** estado del chip. **Sospechoso nº1 ahora: el puerto directo xHCI USB3.** La RT3070 es USB 2.0; en noviembre (TX al aire verificado, memory:3634) estaba en el hub externo con la RT73/RTL (dev30 en la captura, memory:3646) y el TX funcionaba; en diciembre siempre ha estado en puerto directo del root hub y el TX se atasca en 2 URBs en todas las recetas/estados (cont.115–122). La línea 2407 ya sospechaba del xHCI («ambas cayeron en Port_#0005.Hub_#0001 del host Intel USB 3.0»). Alternativa no distinguible sin prueba: degradación del camino TX de esta unidad.
+
+**Estado:** antena en WinUSB tras las pruebas. Sin bump ni commit. Siguiente paso decisivo (requiere mover el cable una vez, reversible): RT3070 al hub externo → vendor → switch → init → deauth; captura USBPcap1 también la vería ahí (EP01 diff recuperable). Si en el hub funciona: puerto directo xHCI = causa (y la app debe documentar «hub USB2» para el TX RT3070). Si también se atasca: degradación de la unidad → probar la segunda unidad RT3070 o aparcar F2.
+
+## 2026-12-14 (cont. 123) - E0-46: RT3070 TX agotado por software (entorno); testigo; AIC WPS monitor y SM_CONNECT medidos
+
+(Comentarios de código de esta sesión citan cont.123-125 por etapas; es esta misma entrada.)
+
+**RT3070 TX (WinUSB) - agotado, NO arreglado (sin commit):** el atasco "2 URBs bulk OUT y luego NAK para siempre, TX_STA_CNT*=0, TXRXQ TX0/1/2Q=0, RX0Q crece, RX vivo" se reproduce con TODAS las variables aisladas una a una: bind fresco + ráfaga RAW sin escribir NI UN registro (`RT3070_RAW`), OUT asíncrono por FFI (10 URBs a la vez, `rt3070_txasync`), 8 URBs RX asíncronos siempre pendientes durante la ráfaga (452 paquetes RX en vuelo), power-cycle físico en el mismo puerto, puerto directo xHCI vs hub externo, binario de noviembre (c416524 compilado en worktree), DMA value/sano/pulso TX_CLEAR, SET_CONFIGURATION omitido, MCU_WAKEUP, init sin 2º reset, padding a 512 B, delay 0, drenaje RX. En el MISMO puerto y bind el vendor transmite (`TX_STA_CNT1`=0x45/0x66/0x87 en sesiones; autoload `USB_DMA_CFG=0x00201418` con AGG_EN=1 y TX_BULK_EN=0) y Windows 26H2 trae hotfixes del 9-12/12 (ventana en que dejó de funcionar). Incidencia: `rt3070_txasync` quedó ZOMBI (transfers libusb sin timeout) reteniendo la interfaz → el remove-device del restore fue vetado (`PNP_VetoOutstandingOpen`, needs reboot) y el devnode desapareció → no re-enumeraba ni con rescan/root-hub/xHCI restart → power-cycle físico lo trajo de vuelta (y el paquete WinUSB se desinstaló al restaurar). Regla: nunca someter transfers USB sin timeout; el restore debe detectar el veto y parar en vez de borrar el paquete. Estado al cerrar: RT3070 restaurada a netr28ux.
+
+**Testigo RT3070:** el RX sirvió para medir varias sesiones (AuthResp x4 retransmitidos, 36 AssocReq al aire ACKeados a nivel MAC, CERO AssocResp, Disassoc reason=7 a los 8 s = "trama de clase 2 de STA no autenticado"), pero al final el dongle quedó sordo por USB (0 frames también tras replug): el testigo se agota. `walk_rx` ahora acepta >=10 B (antes <24 descartaba ACK/CTS de 14 B).
+
+**AIC WPS por vif monitor (aic_wps_probe extendida a M5-M8):** `EnrolleeSession` ya tenía build_m5/process_m6/build_m7/process_m8; la sonda ahora los encadena y añade m5/m6/m7/m8/cred/eap_success a `AIC_WPS_PROBE_RESULT` (parser Tauri sigue leyendo tokens clave=) y pinta `AIC_WPS_CREDENTIAL` si llega. Medido contra La Fory 3H, sagemcomDEF0, TP-Link_29D6 y TechAB13: AuthResp status=0 se recibe, pero el AP retransmite AuthResp y jamás responde al AssocReq (idéntico en los 4 APs). Causa medida con testigo: el AP solo marca autenticada a una STA si ACKea su AuthResp dentro de SIFS y la vif monitor no ACKea; el ACK por software (ráfaga de ACK de control RA=BSSID) llega tarde y no sirve; `auto_reply` de `me_config_monitor_req` (offset verificado en lmac_msg.h + lmac_mac.h) tampoco ACKea. La ruta monitor para ASOCIAR queda CERRADA con evidencia; el M1-M8 sobre monitor sigue siendo código muerto hasta que haya asociación.
+
+**AIC SM_CONNECT (MLME del firmware, `aic_sm_probe` nueva):** vif STA + SM_CONNECT_REQ (ie_buf RSN del AP + WPS IE, control-port host) + SCANU previo. Medido: SM_CONNECT_CFM status=0 (acepta), SM_CONNECT_IND status=1 instantáneo con BSSID a cero y req/rsp IE len 0 → el MLME del firmware aborta ANTES de autenticar. El scan del firmware sí funciona cuando la BSS está en su caché (1 RESULT_IND con la trama del AP, layout ALINEADO de scanu_start_req: 376 B, off vif=366/chan_cnt=367/ssid_cnt=368/duration=372). MM_CHAN_CTXT_ADD no recibe CFM del firmware; MM_SET_VIF_STATE dejó el IPC mudo (retirado). Probado auth_type OPEN, flags 0x3/0xB, tx_power 0/20, layout packed/alineado de sm_connect_req, freq fija y 0xFFFF. El driver vendor sí asocia (Wi-Fi 6 en netsh), así que falta plumbing de arranque del MLME (probablemente secuencia de vif/chanctx/scan previa del driver Linux). No se promete nada sin asociación real.
+
+**Builds:** `cargo build --release` OK de aic_fw, rt3070_init/deauth/sniff/txasync/txdiag/wps. Ficheros tocados: aic_fw.rs, common.rs, sniff.rs, deauth.rs, txdiag.rs, txasync.rs (nuevo bin), Cargo.toml (dep libc + bin), aic_deauth.ps1 (modo smprobe), rebind_fresh.ps1 (nuevo). Sin bump ni commit.
+
+**Estado:** WPS objetivo NO conseguido. Antenas restauradas a vendor (AIC=aicusbwifi, RT3070=netr28ux). Bloqueo restante: bring-up del MLME del firmware AIC para asociar (sin asociación no hay EAPOL WPS); la vía monitor está cerrada por el ACK de hardware.
+
+## 2026-12-15 (cont. 124) - E0-46 SM_CONNECT: secuencia vendor capturada (USBPcap1); bug de offset corregido; el firmware sigue abortando
+
+(La sesión se escribió en código con citas cont.125; es esta misma entrada.)
+
+**Captura USBPcap operativa:** el servicio `USBPcap` no existía (pnputil deja el paquete ClassFilter staged pero sin AddService). Instalación válida: `rundll32 setupapi,InstallHinfSectionFromFile USBPcap.inf DefaultInstall 132` (elevado) + `sc start USBPcap` + restart del ROOT_HUB30. Tras un restart de dispositivo/hub el filtro **pierde ese dispositivo** hasta el próximo boot (por eso las capturas de bring-up por restart salieron vacías; el de boot con tarea ONSTART llegó tarde al bring-up porque el driver carga antes de que Task Scheduler capture). Control correcto: `\\.\USBPcap1` (hub externo; USBPcap0 no existe). Scripts: `install_usbpcap.ps1`, `install_usbpcap2.ps1`, `capture_test.ps1`, `capture_vendor.ps1`, `capture_connect.ps1`, `capture_restart.ps1`, `capture_hubrestart.ps1`, `capture_usb0.ps1`, `capture_boot.ps1` (tarea ONSTART, se autoprotege y borra).
+
+**Secuencia vendor al conectar (capturada, 440 KB + boot 601 KB):** SCANU_START ->(+1.5 s) SM_CONNECT ->(+0.4 s) MM_KEY_ADD x2 (PTK/GTK tras asociar) -> MM+97 (IP) -> latido MM+117 cada 5 s. Nada de MM_SET_VIF_STATE, chanctx ni STA_ADD en el flujo normal.
+
+**Layout SM_CONNECT medido (fuente: paquete vendor de 320 B):** ssid(33) + **pad@33** + bssid@34 + chan.freq@40 + band@42 + flags@43 + tx_power@44(=0) + pad@45..47 + flags@48(=8) + ethertype@52 = bytes `88 8E` + ie_len@54 + listen@56(=3) + dont_wait@58=0 + auth@59=0 + uapsd@60=0 + vif@61=0 + pad@62 + ie_buf@64. **El bug histórico era nuestro**: poníamos el pad DESPUÉS del bssid (@39) en vez de antes (@33) → el firmware leía otro BSSID y abortaba. También: ethertype va como bytes `88 8E` (no LE). SCANU alineado confirmado (376 B; chan stride 6; vif@366, chan_cnt@367, ssid_cnt@368, duration@372; vendor: 39 canales, ssid wildcard len0, bssid `00:ff:ff:ff:ff:ff`, duration=0).
+
+**Estado tras copiar el layout vendor byte a byte:** SM_CONNECT_CFM=0 siempre; el IND ya no es el abort instantáneo de 340 ms de antes en todas las corridas, pero tampoco llega IND=0: aborta IND=1 ~340 ms o no emite IND en 120 s según flags/estart/scan. Probado sin aislar la causa: flags 0x8/0xB/0x3, listen 0/3/10, tx_power 0/20, ethertype LE/BE, RSN real/genérica/ninguna (ie_len=0), scan dirigido/wildcard con caché poblada (RESULT_IND recibido), key_add dummy previo, phy_cfg por defecto Karst (0x01000000 x8 + path=2 en MM_START), set_channel correcto (index=0), freq fija/-1, bssid específico/wildcard, reintentos x5, estart periódico/tras IND. phy_cfg real del vendor viene de fichero de calibración por unidad (no enumerable sin captura del load, que el filtro no retiene tras restart).
+
+**Modo stale (asociación vendor + inyección spoofeando su MAC) descartado por timing**: el switch a WinUSB tarda ~20 s y el AP desautentica al fallar el 4-way en segundos; no hay ventana útil.
+
+**Código:** aic_fw.rs gana `aic_sm_probe` (scan+SM_CONNECT+estart tras IND), `aic_sta_probe` con cola ROBUST (sin efecto), modo stale por env en aic_wps_probe (sin usar), auto_reply fijo en monitor (sin efecto en assoc). Sin bump ni commit. Antenas en vendor (AIC=aicusbwifi, RT3070=netr28ux restaurada).
+
+**Bloqueo:** el firmware AIC no completa la asociación por ninguna vía host (monitor: sin ACK de hardware -> el AP ignora el AssocReq; SM: aborta pre-auth sin transmitir). WPS ataque sigue sin funcionar en ninguna antena; detección sí (wash RT73 + scan AIC). Pendiente solo: captura del bring-up en boot real (el filtro no sobrevive a restarts) o RE del payload phy_cfg por unidad.
+
+## 2026-12-15 (cont. 125) - E0-46: captura de bring-up imposible con USBPcap (pierde el AIC tras re-enumerar); SM sigue sin asociar
+
+**USBPcap operativo pero con límite duro:** servicio registrado vía rundll32 InstallHinfSection (pnputil no crea el servicio en paquetes ClassFilter) + hub restart. Captura válida solo para el PDO activo al abrir la sesión: tras restart/disable-enable del AIC (o del hub) el dispositivo queda **invisible** para el filtro hasta el próximo boot (descriptores sí, bulk nunca). Por eso el bring-up de driver-load no se puede capturar con USBPcapCmd lanzado por tarea/servicio (PnP enumera antes de que SCM/Task Scheduler arranque la captura; y cualquier re-enumeración posterior pierde el filtro). Verificado con captura de disable/enable: 0 paquetes bulk al AIC pese a driver OK.
+
+**Secuencia vendor de connect ya capturada en cont.124 sigue siendo la referencia** y nuestros parámetros SM_CONNECT son byte-idénticos a los del vendor (layout con pad@33, flags=8, listen=3, tx_power=0, ethertype 88 8E, RSN real). Aun así el firmware aborta (IND=1 ~340 ms, req/rsp len 0, BSSID a cero) o no emite IND en 120 s según variante. phy_cfg por defecto Karst (0x01000000 x8 + path=2) ya se rellena en MM_START sin cambiar el resultado. La calibración real por unidad va embebida en aicusbwifi.sys (sin .bin separado en disco).
+
+**Estado al cerrar:** el ataque WPS sigue bloqueado en la asociación en las tres antenas (AIC SM aborta, AIC monitor sin ACK de hardware, RT3070 TX degradado, RT73 sin TX). Detección WPS sí funciona (wash RT73 + scan AIC). Antenas en vendor. Sin bump ni commit. Scripts de captura en driver_re/usb_tx (capture_*.ps1, install_usbpcap*.ps1); tarea de boot ya ejecutada y borrada.
+
+## 2026-12-15 (cont. 126) - E0-46: intercambio Identity real via assoc stale (una vez); dual-vif no viable
+
+**Breakthrough parcial (14:48):** con la RT73 asociada con clave erronea y deshabilitada por pnputil a ~1 s tras asociar (antes del M2 malo), el AP entro en fase identidad ante nuestros EAPOL-Start (x14 IdentityReq) y acepto nuestras IdentityResp suplantando la MAC RT3070 desde el AIC monitor. El M1 de entonces llevaba id de EAP=1 fijo (incorrecto; el AP usa id=0) y no obtuvo M2. Corregido despues: M1 usa el id del IdentityReq (m1_id_used) y la identidad enviada es la MAC STA.
+
+**Por que no se repitio:** el AP (sagemcomDEF0) alterna entre fase identidad (si llega EAPOL-Start del supplicant real antes de su M1) e ir directo a 4-way ignorando EAPOL-Start; ademas el registrar puede entrar en lockout tras sesiones fallidas. Carreras probadas: disable por pnputil (script, ~1-3 s), kill por rusb reset (open imposible con driver vendor bound), congelado por autoconfig-off (impide el EAPOL-Start del supplicant que dispara la fase identidad), kill por CM_Disable_DevNode desde la sonda al ver AssocResp (llega antes del EAPOL-Start del supplicant -> tampoco hay fase identidad) y al ver IdentityReq (tarde: el AP ya decidio 4-way en la mayoria de ciclos). Ninguna estabilizo el intercambio mas alla de M1.
+
+**Dual-vif (STA+monitor) descartado:** con STA vif presente el RX monitor muere (data_ap=0, RSN no capturable) en ambos ordenes de creacion; el firmware no mezcla RX STA/monitor en esta build. Queda tras flag AIC_WPS_DUAL (defecto off).
+
+**Estado:** sin bump ni commit. Hardware en vendor. El ataque WPS sigue sin funcionar de forma fiable en esta maquina; la deteccion WPS si. Relacion cont.124-125.
+
+
+## 2026-12-16 (cont. 127) - E0-46 F4 codigo: bucle WPS PIN por mitades + comandos/UI (sin E2E al aire)
+
+**Objetivo:** cerrar F4 del plan aprobado (bucle PIN por mitades reutilizando sesion asociada, con limites/parada honesta) y cablearlo a config/comando/UI; Pixie solo si viable.
+
+**Codigo (compila, tests verdes; NO medido al aire):**
+- `driver_re/usb_tx/src/wps_proto.rs`: `PinAttemptOutcome::Cancelled` + `PinLoopStop::Cancelled` y test de cancelacion. `run_pin_loop` ya existia (cont. 126) con 11 tests sinteticos (incluye P1/P2, lockout 15/18, max, inconcluso, cancelado).
+- `driver_re/usb_tx/src/aic_fw.rs` (`aic_wps_probe`): modo `auto[:P1:P2]` recorre `PinScheduler` por mitades reutilizando un solo enlace/assoc; args `[max_attempts] [delay_ms] [step_timeout_ms]`; emite `AIC_WPS_LOOP` por intento (PIN enmascarado `********`) y `AIC_WPS_LOOP_STOP`; progreso a `AIC_WPS_PROGRESS_FILE`; cancelacion por `AIC_WPS_CANCEL_FILE` (fichero bandera, chequeado en esperas y entre intentos); asocia una sola vez y reutiliza `privk` DH/sesion por PIN. Sin `FIRMWARE(8)`.
+- `driver_re/usb_tx/aic_deauth.ps1` (Mode wpsprobe): pasa `WpsMaxAttempts/WpsDelayMs/WpsStepTimeoutMs/ProgressPath/CancelPath`; loguea PIN enmascarado.
+- `config/uifipill.json`: seccion `wps` = `pinDelayMs:200, stepTimeoutMs:15000, maxAttempts:100`. `src-tauri/src/app_config.rs`: test `app_config_keys_present` cubre `wps.*`.
+- `src-tauri/src/usb_raw.rs`: `aic_wps_pin_loop` (lee config `wps.*`, lock `aic_lock`, lanza elevated script, sondea progreso y emite `wps-progress`, parsea `AIC_WPS_PROBE_RESULT/LOOP_STOP/CRED`, exito SOLO con PSK real de M8, limpieza de ficheros temp) + `aic_wps_cancel` (escribe bandera); `parse_wps_progress_line` ignora PIN con digitos.
+- `src-tauri/src/lib.rs`: registra `aic_wps_pin_loop` y `aic_wps_cancel`.
+- UI (`index.html` + `src/app.js`): controles P1/P2, boton "Bucle PIN por mitades" + "Detener bucle WPS", progreso en vivo (`listen wps-progress`), gate red propia (`ensureAttackTargetAuthorized`) + checkbox propia/autorizada, PIN nunca en claro en logs (enmascarado). `aicWpsProbe` (1 PIN) se mantiene.
+
+**Pixie oportunista:** NO implementada / no viable ahora. Motivo honesto: requiere E-Hash1/E-Hash2 y nonces en un intercambio M1-M2 real sobre enlace asociado; la asociacion 802.11 nativa AIC/RT3070 sigue bloqueada (D-04), asi que no hay material fiable para ejecutar/validar Pixie sin simular. Nunca se simula.
+
+**Verificacion:** `npm run lint` OK (91 invokes, 89 onclicks, 130 handlers; se corrigio falso positivo CRLF en `scripts/audit-wiring.cjs` para el marcador de `simpleAttack`); `npx vite build` OK; `cargo test --bin aic_fw` 41 passed; `cargo test --lib` 123 passed / 8 ignored; `cargo clippy --release --lib -- -D warnings` OK; `cargo build --release` OK (0 warnings).
+
+**Bloqueo real (sin cambio):** asociacion 802.11 nativa no completada en AIC/RT3070 -> el bucle WPS no puede llegar a EAPOL/M1-M8 al aire; el codigo reporta `unassociated`/cancelado/lockout honestamente. E2E al aire pendiente solo cuando haya transporte de asociacion real. Sin bump de version, sin commit/push.
+
+## 2026-12-16 (cont. 128) - Documentación alineada al código (sin bump ni commit)
+
+**Qué estaba mal:** el cuerpo de `AGENTS.md` seguía diciendo app instalada 1.0.123, árbol limpio y épica parada en el RX sordo de octubre. `spec/02` E0-46 listaba F4 como si las puertas F2/F3 se hubieran pasado. `spec/03` D-04 decía a la vez «CERRADA 2026-11-19» y «reabierta». `README` resumía RT3070+WinUSB como TX/RX sí, y presentaba el instalador 1.0.126 como el código actual. `spec/01` seguía en 134 comandos / 95 invokes.
+
+**Qué dice ahora:** HEAD `60c10fd` = release 1.0.125. El árbol de trabajo es 1.0.126 sin commit. El exe `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 13 dic 21:05) es solo cont. 111. E0-46: F0 y F1 hechas; F2 y F3 no superadas al aire; F4 escrita y sin E2E. D-04 abierta. Cableado citado del cont. 127 (91/89/130, lib 123/8, `aic_fw` 41), no reejecutado en esta alineación. Sin cambio de código de producto, sin bump, sin commit.

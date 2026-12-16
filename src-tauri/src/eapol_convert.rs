@@ -189,10 +189,10 @@ mod tests {
         }
         let path = std::env::temp_dir().join("uifipill_eapol_eth_test.pcap");
         std::fs::write(&path, &pcap).unwrap();
-        let lines = convert_pcap(path.to_str().unwrap(), "LABTEST", &ap);
+        let lines = convert_pcap(path.to_str().unwrap(), "TESTNET", &ap);
         assert_eq!(lines.len(), 1);
         assert!(lines[0].starts_with("WPA*02*"));
-        assert!(lines[0].contains("4c414254455354")); // SSID "LABTEST" en hex
+        assert!(lines[0].contains("544553544e4554")); // SSID "TESTNET" en hex
         std::fs::remove_file(path).ok();
     }
 }

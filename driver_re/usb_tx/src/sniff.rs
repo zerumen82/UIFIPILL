@@ -99,7 +99,7 @@ fn main() {
                 // ([4][32 rxwi]) escribía basura en el pcap.
                 for f in walk_rx(&buf[..n]) {
                     let frame_len = f.data.len().saturating_sub(4); // sin FCS
-                    if frame_len >= 24 {
+                    if frame_len >= 10 {
                         let mut rec = rt.clone();
                         rec.extend_from_slice(&f.data[..frame_len]);
                         file.write_all(&pcap_packet(ts, &rec)).unwrap();

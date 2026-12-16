@@ -74,7 +74,11 @@ if (/\bactiveNet\b/.test(appCode)) {
 const saStart = appSrc.indexOf('window.simpleAttack = async function () {');
 // 1.0.107: hay un `try` menor antes del principal (pausa del cazador
 // envuelta); el marcador inequívoco del try del pipeline es su 1er comentario.
-const saTryMarker = appSrc.indexOf('\n  try {\n    // Material provisto', saStart);
+const saTryMarker = (() => {
+  const lf = appSrc.indexOf('\n  try {\n    // Material provisto', saStart);
+  if (lf >= 0) return lf;
+  return appSrc.indexOf('\r\n  try {\r\n    // Material provisto', saStart);
+})();
 const saTry = saTryMarker >= 0 ? saTryMarker : appSrc.indexOf('\n  try {', saStart);
 if (saStart >= 0 && saTry > saStart) {
   const preTry = appSrc.slice(saStart, saTry);
@@ -274,12 +278,18 @@ if (!/id="autoClientsChk"/.test(html) || !/_autoClientsEnabled/.test(appSrc)) {
 if (!/listen\('clients-progress'/.test(appSrc)) {
   console.error('REGRESSION: falta el progreso por canal del recuento (E0-36).'); bad++;
 }
-// La cabecera de la tabla debe tener 7 columnas (la 5ª «Clientes»; la de WPS
-// se eliminó el 2026-12-10: el ataque WPS no tiene ruta nativa, cont. 73).
+// La cabecera de la tabla debe tener 8 columnas (la 5ª «Clientes», la 6ª
+// «WPS» de detección). La columna WPS se retiró en cont. 73 (el ataque no
+// tiene ruta nativa) y volvió en cont. 111 SOLO como detección pasiva: el
+// backend la sigue midiendo en la misma captura y el usuario no tenía forma
+// de verla por red (solo el agregado en el log). Nada de ataques WPS nuevos.
 const thead = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
 const thCount = (thead.match(/<th[\s>]/g) || []).length;
-if (thCount !== 7) {
-  console.error(`REGRESSION: la cabecera de #net-tbody tiene ${thCount} columnas, se esperaban 7 (E0-35 Clientes; WPS retirada cont. 73).`); bad++;
+if (thCount !== 8) {
+  console.error(`REGRESSION: la cabecera de #net-tbody tiene ${thCount} columnas, se esperaban 8 (E0-35 Clientes + WPS detección cont. 111).`); bad++;
+}
+if (!/th-wps/.test(thead) || !/function wpsCell/.test(appSrc) || !/wpsCell\(n\.bssid\)/.test(appSrc)) {
+  console.error('REGRESSION: falta la columna WPS de detección (th-wps/wpsCell en la fila).'); bad++;
 }
 if (/<td colspan="6">[\s\S]{0,200}empty-state/.test(html) || /<td colspan="6">[\s\S]{0,200}empty-row/.test(appSrc)) {
   console.error('REGRESSION: la tabla de escaneo volvió a 6 columnas sin la de clientes (E0-35).'); bad++;

@@ -67,7 +67,7 @@
                 &#x1F465; Contar clientes
               </button>
               <button class="scan-btn" id="scanWpsBtn" onclick="doCmd('wps_scan', doWpsScanAny)" style="background:#5a4a2b"
-                      title="Detección WPS (AIC raw WinUSB si hay AIC8800D80; si no, Wash + monitor): el resultado va al log. El ataque WPS no tiene ruta nativa en Windows.">
+                      title="Detección WPS (AIC raw WinUSB si hay AIC8800D80; si no, Wash + monitor): el resultado va al log y a la columna WPS de la tabla. El ataque WPS no tiene ruta nativa en Windows.">
                 &#x1F511; WPS
               </button>
               <button class="scan-btn" id="scanClientsStopBtn" onclick="stopClientsScan()" style="background:#7a2b2b;display:none"
@@ -116,13 +116,14 @@
                   <th class="th-num th-signal" style="text-align:right">% Señal</th>
                   <th class="th-num th-channel" style="text-align:right">Canal</th>
                   <th class="th-num th-clients" style="text-align:right" title="Clientes vistos en una captura pasiva (cota inferior; un cliente dormido puede no verse)">Clientes</th>
+                  <th class="th-num th-wps" style="text-align:right" title="WPS detectado en la misma captura pasiva (IE WPS del beacon): «abierta»/«LOCKED» con métodos, «sin WPS» = AP visto sin IE WPS (medido), «–» = sin medir. Solo detección: el ataque WPS no tiene ruta nativa en Windows">WPS</th>
                   <th class="th-security">Seguridad</th>
                   <th class="th-bssid">BSSID</th>
                 </tr>
               </thead>
               <tbody id="net-tbody">
                 <tr class="empty-row">
-                  <td colspan="7">
+                  <td colspan="8">
                     <div class="empty-state">
                       <span class="ei">&#128245;</span>
                       <p>Haz clic en <strong>Escanear</strong> para listar las redes</p>
@@ -434,16 +435,7 @@
                     <p class="wiz-desc" style="margin:6px 0">El botón azul encadena deauth + captura EAPOL + <code>.22000</code> + hashcat (medido E2E 2026-12-03). No necesita Npcap ni monitor: es la vía real cuando el AIC8800 es la única antena. Requiere aceptar UAC.</p>
                     <!-- E0-44: sonda WPS nativa (1 intento) -->
                     <div style="margin-top:10px;border-top:1px dashed var(--border,#333);padding-top:8px">
-                      <h4 style="margin:4px 0">WPS nativo — 1 intento (red propia)</h4>
-                      <p class="wiz-desc" style="margin:4px 0">Enrollee WPS PIN por USB crudo (sin Npcap). Bloqueo conocido: la asociación puede no completar según AP; si no completa, se dice y no se simula. Tampoco promete la PSK: el worker llega a M3/M4 (verifica la primera mitad del PIN).</p>
-                      <div class="atk-fields">
-                        <div class="field-row"><label>PIN (7 u 8 dígitos):</label><input id="aic-wps-pin" type="text" inputmode="numeric" maxlength="8" placeholder="12345670"></div>
-                        <div class="field-row"><label><input id="aic-wps-own" type="checkbox"> Confirmo que la red es mía o tengo autorización explícita</label></div>
-                      </div>
-                      <div class="wiz-btns">
-                        <button class="atk-btn atk-btn--blue" onclick="aicWpsProbe()">&#x1F511; Sonda WPS (1 intento)</button>
-                      </div>
-                      <div id="aic-wps-result" class="wiz-status" style="margin-top:6px"></div>
+                      <h4 style="margin:4px 0">WPS nativo - PIN (red propia)</h4>                       <p class="wiz-desc" style="margin:4px 0">Enrollee WPS PIN por USB crudo (sin Npcap), flujo M1–M8 completo; éxito solo con PSK real parseada del Credential de M8. Sonda de 1 PIN o bucle por mitades (P1/P2) con parada honesta ante lockout/cancelación/tope. Bloqueo conocido: la asociación 802.11 puede no completar según AP; si no completa, se dice y no se simula.</p>                       <div class="atk-fields">                         <div class="field-row"><label>PIN (7 u 8 dígitos, sonda):</label><input id="aic-wps-pin" type="text" inputmode="numeric" maxlength="8" placeholder="12345670"></div>                         <div class="field-row"><label>Bucle desde P1 (0000-9999):</label><input id="aic-wps-p1" type="number" min="0" max="9999" value="0"></div>                         <div class="field-row"><label>Bucle desde P2 (000-999):</label><input id="aic-wps-p2" type="number" min="0" max="999" value="0"></div>                         <div class="field-row"><label id="aic-wps-config">Límites: config/uifipill.json (wps.maxAttempts / pinDelayMs / stepTimeoutMs)</label></div>                         <div class="field-row"><label><input id="aic-wps-own" type="checkbox"> Confirmo que la red es mía o tengo autorización explícita</label></div>                       </div>                       <div class="wiz-btns">                         <button class="atk-btn atk-btn--blue" onclick="aicWpsProbe()">&#x1F511; Sonda WPS (1 PIN)</button>                         <button class="atk-btn atk-btn--blue" onclick="aicWpsPinLoop()">&#x1F501; Bucle PIN por mitades</button>                         <button class="atk-btn atk-stop" id="aic-wps-stop" onclick="aicWpsCancel()" disabled>&#x25A0; Detener bucle WPS</button>                       </div>                       <div id="aic-wps-progress" class="wiz-status" style="margin-top:6px"></div>                       <div id="aic-wps-result" class="wiz-status" style="margin-top:6px"></div>
                     </div>
                     <div id="aic-result" class="wiz-status" style="margin-top:8px"></div>
                   </div>

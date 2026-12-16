@@ -249,7 +249,7 @@ fn wsl_to_win_path(p: &str) -> String {
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // FASE 6 — Recetas de ataque v1 (requieren RF funcional en WSL2; ver ROADMAP).
-// Todas usan `sudo -n` (NOPASSWD en /etc/sudoers.d/uifipill-lab) +
+// Todas usan `sudo -n` (NOPASSWD en la regla sudoers de la VM) +
 // `timeout -s INT` DENTRO de la VM para autolimitarse (el timeout de wsl_exec
 // es solo backstop: matar el cliente `wsl` NO mata el proceso en la VM).
 // ═══════════════════════════════════════════════════════════════════════════════

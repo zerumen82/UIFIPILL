@@ -341,12 +341,12 @@ mod tests {
 
     #[test]
     fn kit_files_shape() {
-        let h = hostapd_conf("Lab-WiFi", 6, "wlan1");
-        assert!(h.contains("ssid=Lab-WiFi") && h.contains("channel=6") && !h.contains("wpa="));
+        let h = hostapd_conf("Test-WiFi", 6, "wlan1");
+        assert!(h.contains("ssid=Test-WiFi") && h.contains("channel=6") && !h.contains("wpa="));
         let d = dnsmasq_conf("192.168.254.1");
         assert!(d.contains("address=/#/192.168.254.1") && d.contains("192.168.254.100"));
-        let p = portal_html("Lab-WiFi");
-        assert!(p.contains("Lab-WiFi") && p.contains("name=\"key\"") && p.contains("/submit"));
+        let p = portal_html("Test-WiFi");
+        assert!(p.contains("Test-WiFi") && p.contains("name=\"key\"") && p.contains("/submit"));
         let v = verify_sh();
         assert!(v.contains("-m 22000") && v.contains("--show"));
         let r = run_sh("192.168.254.1");
