@@ -1084,114 +1084,100 @@ mod tests {
 
     #[test]
     fn wps_pin_from_halves_generates_valid_pins() {
-        // Probar varios PINs conocidos
-        let test_cases = [
-            (0, 0, "00000000"), // PIN 0000 000 con checksum 0
-            (1234, 567, "12345679"), // PIN 1234 567 con checksum 9
-            (9999, 999, "99999999"), // PIN 9999 999 con checksum 9
+        // (p1, p2, pin ASCII esperado = p1(4) + p2(3) + checksum(1))
+        let test_cases: [(u16, u16, &str); 3] = [
+            (0, 0, "00000000"),    // prefix 0000000 -> checksum 0
+            (1234, 567, "12345670"), // prefix 1234567 -> checksum 0
+            (9999, 999, "99999995"), // prefix 9999999 -> checksum 5
         ];
-
-        for (p1, p2, expected_hex) in test_cases {
+        for (p1, p2, expected) in test_cases {
             let pin = wps_pin_from_halves(p1, p2).unwrap();
-            let hex_str: String = pin.iter().map(|b| format!("{b:02x}")).collect();
-            assert_eq!(hex_str, expected_hex, "PIN {}:{} debería ser {}", p1, p2, expected_hex);
-
-            // Verificar que el checksum es correcto
-            let pin_u32 = u32::from_be_bytes([pin[0], pin[1], pin[2], pin[3]]) * 1000 + u32::from_be_bytes([pin[4], pin[5], pin[6], pin[7]]) / 10; // simplified
-            let expected_checksum = wps_pin_checksum(pin_u32);
-            let actual_checksum = pin[7];
-            assert_eq!(actual_checksum, expected_checksum, "Checksum incorrecto para PIN {}", hex_str);
+            let pin_str = std::str::from_utf8(&pin).unwrap();
+            assert_eq!(pin_str, expected, "PIN {}:{} inesperado", p1, p2);
+            let prefix = p1 as u32 * 1000 + p2 as u32;
+            let c = wps_pin_checksum(prefix);
+            assert_eq!(pin[7], b'0' + (c as u8), "checksum incorrecto para PIN {}", pin_str);
         }
+        assert!(wps_pin_from_halves(10_000, 0).is_none());
+        assert!(wps_pin_from_halves(0, 1000).is_none());
     }
 
     #[test]
     fn pin_scheduler_advances_correctly() {
         let mut sched = PinScheduler::starting_at(0, 0);
+        assert_eq!((sched.p1(), sched.p2()), (0, 0));
 
-        // Debería comenzar en P1=0, P2=0
-        assert_eq!(sched.p1(), 0);
-        assert_eq!(sched.p2(), 0);
-
-        // Probar FirstHalfRejected: avanza P1
+        // FirstHalfRejected: avanza P1, P2 vuelve a start_p2
         sched.on_pin_step(PinStep::FirstHalfRejected);
-        assert_eq!(sched.p1(), 1);
-        assert_eq!(sched.p2(), 0); // P2 vuelve a 0
-
-        // Otro FirstHalfRejected: avanza P1 a 2
+        assert_eq!((sched.p1(), sched.p2()), (1, 0));
         sched.on_pin_step(PinStep::FirstHalfRejected);
-        assert_eq!(sched.p1(), 2);
-        assert_eq!(sched.p2(), 0);
+        assert_eq!((sched.p1(), sched.p2()), (2, 0));
 
-        // Probar FirstHalfAccepted: marca que la primera mitad ok, no avanza aún
+        // FirstHalfAccepted: marca primera mitad ok, no avanza
         sched.on_pin_step(PinStep::FirstHalfAccepted);
-        assert_eq!(sched.p1(), 2);
-        assert_eq!(sched.p2(), 0);
+        assert_eq!((sched.p1(), sched.p2()), (2, 0));
         assert!(sched.first_half_ok());
 
-        // Probar SecondHalfRejected: avanza P2 (ahora P2=1)
+        // SecondHalfRejected con first_half_ok: avanza P2 dentro de la misma P1
         sched.on_pin_step(PinStep::SecondHalfRejected);
-        assert_eq!(sched.p1(), 2);
-        assert_eq!(sched.p2(), 1);
-
-        // Otro SecondHalfRejected: P2=2
+        assert_eq!((sched.p1(), sched.p2()), (2, 1));
         sched.on_pin_step(PinStep::SecondHalfRejected);
-        assert_eq!(sched.p1(), 2);
-        assert_eq!(sched.p2(), 2);
+        assert_eq!((sched.p1(), sched.p2()), (2, 2));
 
-        // Cuando P2 llega a 999, el siguiente SecondHalfRejected avanza P1
-        sched.on_pin_step(PinStep::SecondHalfRejected);
-        assert_eq!(sched.p1(), 3);
-        assert_eq!(sched.p2(), 0);
+        // Al agotar P2 (999), SecondHalfRejected pasa a la siguiente P1
+        let mut sched2 = PinScheduler::starting_at(5, 0);
+        sched2.on_pin_step(PinStep::FirstHalfAccepted);
+        for _ in 0..999 {
+            sched2.on_pin_step(PinStep::SecondHalfRejected);
+        }
+        assert_eq!((sched2.p1(), sched2.p2()), (5, 999));
+        sched2.on_pin_step(PinStep::SecondHalfRejected); // P2==999 => avanza P1
+        assert_eq!((sched2.p1(), sched2.p2()), (6, 0));
+        assert!(!sched2.first_half_ok());
 
-        // Probar Credential: fija finished=true
+        // Credential: termina
         sched.on_pin_step(PinStep::Credential);
         assert!(sched.is_finished());
-        assert_eq!(sched.attempts(), 1);
+        assert_eq!(sched.attempts(), 5); // 2 FirstHalfRejected + 2 SecondHalfRejected + 1 Credential
     }
 
     #[test]
     fn pin_scheduler_exhaustion() {
-        let mut sched = PinScheduler::starting_at(9999, 999);
+        // starting_at(10000, 0) está fuera de rango -> nace terminado
+        let sched = PinScheduler::starting_at(10_000, 0);
         assert!(sched.is_finished());
+        assert!(sched.current().is_none());
 
-        // Empezar desde 0,0 y recorrer casi todo el rango
-        let mut sched2 = PinScheduler::starting_at(0, 0);
-        // Forzamos advance_p1 muchas veces para agotar
-        for _ in 0..9999 {
-            sched2.advance_p1();
-        }
+        // advance_p1() agota al llegar a p1==9999 (no incrementa más)
+        let mut sched2 = PinScheduler::starting_at(9998, 0);
+        assert!(!sched2.is_finished());
+        sched2.advance_p1(); // p1 -> 9999
+        assert!(!sched2.is_finished());
+        assert_eq!(sched2.p1(), 9999);
+        sched2.advance_p1(); // p1==9999 => finished
         assert!(sched2.is_finished());
         assert_eq!(sched2.p1(), 9999);
-        assert_eq!(sched2.p2(), 999);
+        assert_eq!(sched2.p2(), 0);
     }
 
     #[test]
     fn pin_scheduler_current_returns_pin() {
-        let mut sched = PinScheduler::starting_at(12, 34);
-
+        let sched = PinScheduler::starting_at(12, 34);
         let pin = sched.current().unwrap();
-        let pin_hex: String = pin.iter().map(|b| format!("{b:02x}")).collect();
-        // P1=12 (0x000C), P2=34 (0x0022), debería ser "00120034??"
-        assert!(pin_hex.starts_with("0012"), "current() debería empezar con P1=12, got {}", pin_hex);
-        assert!(pin_hex.contains("0034"), "current() debería contener P2=34, got {}", pin_hex);
+        let pin_str = std::str::from_utf8(&pin).unwrap();
+        // formato ASCII: p1(4) + p2(3) + checksum(1)
+        assert!(pin_str.starts_with("0012"), "P1 esperado 0012, got {}", pin_str);
+        assert_eq!(&pin_str[4..7], "034", "P2 esperado 034, got {}", pin_str);
+        let expected = wps_pin_from_halves(12, 34).unwrap();
+        assert_eq!(pin, expected);
     }
 
     #[test]
     fn wps_pin_checksum_algorithm() {
-        // PIN 12345678 debería tener checksum 8
-        let pin = 1234567u32;
-        let checksum = wps_pin_checksum(pin);
-        assert_eq!(checksum, 8, "El checksum de 1234567 debería ser 8");
-
-        // PIN 00000000 debería tener checksum 0
-        let pin0 = 0u32;
-        let checksum0 = wps_pin_checksum(pin0);
-        assert_eq!(checksum0, 0, "El checksum de 0000000 debería ser 0");
-
-        // PIN 99999999 debería tener checksum 9
-        let pin9 = 9999999u32;
-        let checksum9 = wps_pin_checksum(pin9);
-        assert_eq!(checksum9, 9, "El checksum de 9999999 debería ser 9");
+        // prefijo de 7 dígitos -> checksum (dígito 8)
+        assert_eq!(wps_pin_checksum(0), 0, "checksum de 0000000");
+        assert_eq!(wps_pin_checksum(1234567), 0, "checksum de 1234567");
+        assert_eq!(wps_pin_checksum(9999999), 5, "checksum de 9999999");
     }
 
     // ── Registrador sintético (lado AP) para el flujo completo ──────────────
