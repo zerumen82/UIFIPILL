@@ -188,3 +188,15 @@ path = "src/rawtx.rs"
 [[bin]]
 name = "rt3070_txasync"
 path = "src/txasync.rs"
+
+[[bin]]
+name = "rt3070_vendorstyle"
+path = "src/vendorstyle.rs"
+
+[[bin]]
+name = "rt3070_tx_novcompat"
+path = "src/tx_novcompat.rs"
+
+[[bin]]
+name = "rt3070_tx_oneproc"
+path = "src/tx_oneproc.rs"

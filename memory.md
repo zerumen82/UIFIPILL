@@ -7150,3 +7150,271 @@ Tests: `aic_plan_covers_unsampled_and_sampled_without_clients`, `evidence_passes
 **Qué estaba mal:** el cuerpo de `AGENTS.md` seguía diciendo app instalada 1.0.123, árbol limpio y épica parada en el RX sordo de octubre. `spec/02` E0-46 listaba F4 como si las puertas F2/F3 se hubieran pasado. `spec/03` D-04 decía a la vez «CERRADA 2026-11-19» y «reabierta». `README` resumía RT3070+WinUSB como TX/RX sí, y presentaba el instalador 1.0.126 como el código actual. `spec/01` seguía en 134 comandos / 95 invokes.
 
 **Qué dice ahora:** HEAD `60c10fd` = release 1.0.125. El árbol de trabajo es 1.0.126 sin commit. El exe `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 13 dic 21:05) es solo cont. 111. E0-46: F0 y F1 hechas; F2 y F3 no superadas al aire; F4 escrita y sin E2E. D-04 abierta. Cableado citado del cont. 127 (91/89/130, lib 123/8, `aic_fw` 41), no reejecutado en esta alineación. Sin cambio de código de producto, sin bump, sin commit.
+
+## 2026-12-16 (cont. 129) - Plan E0-46 (criterio): destrabar WPS estilo reaver por TX real
+
+**Contexto (pedido usuario):** 3 antenas conectadas; 2 funcionaron en Linux atacando WPS. Pide por que no funciona el ataque estilo reaver y pide seguir segun criterio, todo documentado. Restriccion explicita del usuario: no usar "Windows" como excusa; se puede modificar driver.
+
+**Criterio elegido (documentado en spec/02 E0-46 "Plan siguiente"):**
+- Antena prioritaria: **RT3070 (148F:3070, softmac) primaria; RT73 secundaria**. Razon: ya funcionaron en Linux para WPS; softmac encaja con reaver-style (monitor+inject+assoc). AIC8800D80 queda diferida (fullmac, MLME firmware, SM_CONNECT aborta cont.123-126).
+- Camino principal: **Ruta A** = depurar TX WinUSB crudo RT3070 hasta radiacion real al aire (no vale TXDONE/URB). Ruta B = inyeccion usable por reaver via driver/capa Windows. Ruta C = AIC solo si A/B agotan.
+- Puertas de evidencia: (1) TX radiada visible al aire; (2) Auth/Assoc real status=0 contra AP propio; (3) EAPOL-Start/Identity/M1-M3; (4) M1-M8 completo con PSK real de M8. Cada puerta con captura/log en bitacora.
+
+**Por que falla hoy (evidencia, no excusa):** reaver necesita RX+TX real+assoc+EAPOL. Npcap/reaver.exe bloqueado por Npcap #85 (sin inyeccion). RT3070 WinUSB: RX recuperado (cont.115) pero TX no irradia (cont.116-123, TXDONE/2 URB sin frame en aire) y assoc no completada. AIC monitor sin ACK HW; SM_CONNECT aborta. RT73 sin TX en este stack. El protocolo WPS (F1/F4) ya existe en codigo; el bloqueo es transporte/asociacion.
+
+**Siguiente paso propuesto (sin ejecutar aun):** sesion de medicion Ruta A en RT3070: comparar USBPcap (driver vendor bueno / Linux) vs nuestro TX crudo para mismo frame; verificar TXD/TXWI, cola DMA, estado MAC/BBP/RF/PA, y confirmar frame en aire con sniffer. No code changes en esta entrada; solo plan/documentacion.
+
+## 2026-12-16 (cont. 130) - Ruta A (RT3070): baseline USBPcap vendor capturado
+
+**Ejecutado (elevado, UAC aceptado por usuario):** captura USBPcap del root hub Intel xHCI (`\\.\USBPcap1`, unico root hub; RT3070 en `USB\VID_148F&PID_3070\1.0`, parent hub Realtek `VID_0BDA&PID_5411`, Port_#0004.Hub_#0003) mientras el driver vendor `netr28ux` hacia scan (`netsh wlan show networks mode=bssid`, 7 scans, 15 s).
+- Log: `C:\Users\Public\uifipill_usbcap_vendor.log`
+- Pcap: `C:\Users\Public\rt3070_vendor_scan.pcap` (500946 bytes)
+- Estado: captura OK, device siguio en vendor/OK. Sin rebind, sin FIRMWARE(8).
+
+**Pendiente (Ruta A paso 2, requiere confirmacion operativa en sesion elevada):** rebind RT3070 a WinUSB (reversible, `rebind_winusb.ps1`/restore) + captura USBPcap simultanea + `rt3070_txasync.exe <BSSID_AP_PROPIO> <canal> 20 100` con `RT3070_ASYNC_RX=8` vs `0` + verificacion en aire con sniffer externo. Comparar traza vendor vs raw (TXD/TXWI, URBs RX pendientes, colas/EP, init). No se ejecuto el rebind automaticamente: `pnputil /enum-drivers` no mostro paquete `rt3070_winusb`/`netr28ux` oem; el script de rebind existente es agresivo (borra paquete netr28ux y oculta INF inbox) y debe usarse solo con restore verificado.
+
+**Hallazgo de codigo (diagnostico):** `tx.rs` usa QSEL=2/WIV=1/EP0x01 + receta MCU reset; `txasync.rs` prueba hipotesis "faltan RX URBs IN pendientes (Linux mantiene ~128)". `TXDONE` no es prueba de aire (regla proyecto). Puerta F2 sigue: frame visto en aire.
+
+## 2026-12-16 (cont. 131) - Ruta A paso 2 (RT3070 WinUSB txasync): RX vivo, TX atascado igual con/sin RX URBs
+
+**Ejecutado (elevado, script unico con restore en finally):** `winusb_prepare.ps1` (RT3070 `USB\VID_148F&PID_3070\1.0`) OK -> service WinUSB. Probe OK (chip habla, MAC_SYS_CTRL=0x00000000 via MULTI_READ, USB HS 480Mbps, EP 0x81 IN + 0x01-0x06 OUT). `rt3070_init.exe 1` OK (MCU awake, sin FIRMWARE(8), BBP/RFCSR/MAC init, canal 1, PA). Luego dos pruebas `rt3070_txasync.exe d8:a7:56:31:bf:13 1 10 100` (OUT async).
+
+**Resultados:**
+- `RT3070_ASYNC_RX=8`: RX URBs IN pendientes (EP 0x81). RX funciona: pkts 25/6512 bytes pre, 166/46536 bytes total. TX: `async OUT completados=2 errores=0 timeouts=8` (2/10 frames). `TX_STA_CNT0 0x00000000->0x00000000`, `TX_STA_CNT1 0x00002538->0x00000000` (delta raro), `TXRXQ 0x00000000->0x00000000`. Pcap `C:\Users\Public\rt3070_rawtx_rx8.pcap` (161216 B).
+- `RT3070_ASYNC_RX=0`: sin RX URBs. RX pkts=0 (esperado). TX identico: `2/10 completados, 8 timeouts`, `TX_STA_CNT0` sin delta, `TXRXQ 0x22000000->0x40000000`. Pcap `C:\Users\Public\rt3070_rawtx_rx0.pcap` (97570 B).
+
+**Conclusion (evidencia):** la hipotesis `txasync` "falta RX URBs pendientes para que el firmware consuma TX" queda **disproven** para este sintoma: TX se atasca a 2 URBs y luego timeout en ambos casos. RX si funciona con URBs pendientes. TXDONE/contador de exito no sube. El bloqueo de TX es otro (cola/DMA/TXD/estado TX/firmware/hang de endpoint tras 2 URBs), no la ausencia de RX.
+
+**Restore:** `restore_netr28ux.ps1` ejecuto (quitado oem180.inf winusb, add-driver netr28ux desde DriverStore). Estado final verificado: service=`netr28ux`, `Status=OK`, `Problem=CM_PROB_NONE` (`802.11n USB Wireless LAN Card`). Log: `C:\Users\Public\uifipill_rt3070_step2.log`.
+
+**Siguiente diagnostico (Ruta A):** comparar USBPcap vendor (`rt3070_vendor_scan.pcap`) vs rawtx (`rt3070_rawtx_rx8.pcap`) a nivel de URB bulk OUT/IN (descriptores TXD/TXINFO/TXWI, endpoints, tamanos, orden, respuestas) y revisar por que el endpoint TX acepta 2 URBs y luego NAK/timeout (posible cola mal seleccionada, WPDMA/TX ring, o formato TXD que el firmware rechaza silenciosamente). Sin FIRMWARE(8).
+
+## 2026-12-16 (cont. 132) - Comparacion pcap USBPcap (vendor vs rawtx): formato TX ok, OUT no visible / stall
+
+**Parseo USBPcap (linktype 249) corregido (header 27B: hdr_len,irpId,status,function,info,bus,dev,ep,transfer,dataLength).**
+
+**Vendor (`rt3070_vendor_scan.pcap`, netr28ux scan):** RT3070 identificado como dev con bulk IN ep 0x81 + muchos ctrl vendor + bulk OUT ep 0x01 (dev 26 en esa captura: 66 OUT ep1, 3590 ctrl, 352 IN; dev 5 tambien con 1158 IN/342 ctrl). OUT ep1 son frames TX reales: TXINFO `60 00 00 05` => len=0x60, WIV=1, QSEL=2 (coincide con nuestro formato). TXWI 20B + 802.11 probe req (SA 00:c0:ca:59:a7:d8 Ralink, DA/BSSID ff:ff:ff:ff:ff:ff). Control vendor usa reqs 0xc0/0x40 (lectura/escritura reg) sobre registros 0x0404/0x308c etc.
+
+**Rawtx RX8 (`rt3070_rawtx_rx8.pcap`):** dev 5 = RT3070 (168 ctrl, 456 bulk IN ep 0x81). Bulk OUT a dev 5 = 0. Solo 2 bulk OUT totales en toda la captura: dev 25 ep 0x02, dlen 392, data `84 01 11 00...` (no es TXINFO/TXWI/deauth; no ep 0x01). **No se ven nuestros OUT ep0x01 en USBPcap.**
+
+**Rawtx RX0 (`rt3070_rawtx_rx0.pcap`):** dev 5 = RT3070 (168 ctrl, 354 bulk IN). **0 bulk OUT en toda la captura.**
+
+**Lectura:** el programa reporto 2/10 OUT completados + 8 timeouts en ambos casos, pero USBPcap no muestra nuestros frames TX en ep 0x01. Puede ser (a) OUTs completados en capa WinUSB/libusb sin llegar al bus visible como frame TX nuestro esperado, (b) problema de captura/parseo de endpoint, o (c) envio a endpoint equivocado (menos probable: txasync usa EP 0x01 por defecto). Aun con la ambiguedad de captura, la evidencia de dispositivo es concluyente: `TX_STA_CNT0` sin exito y 8/10 timeouts => no hay TX util. El formato TXINFO/TXWI nuestro coincide con vendor.
+
+**Siguiente paso tecnico:** abrir los 3 pcaps en Wireshark (USBPcap dissector) para confirmar endpoint real de los 2 OUT y comparar secuencia vendor vs nuestro (init + bulk OUT ep1). Si no aparecen OUT ep1 nuestros, instrumentar txasync para loguear endpoint/retorno por URB y probar EP correcto/cola.
+
+## 2026-12-16 (cont. 133) - Ruta A paso 3 (rt3070_tx sync): mismo stall 2/10, sin TXDONE
+
+**Ejecutado (elevado, restore en finally):** winusb_prepare OK -> probe/init ch1 OK -> `rt3070_tx.exe "UIFIPILL-TX-TEST" 1 10` (sincrono, 1 frame/vez, `RT3070_DMA=value`, `RT3070_MCU_CMDS=1`, EP 0x01) con USBPcap.
+
+**Resultado:** `2/10 frames escritos al chip (ultimo error: Some("Timeout"))`. Frames [0],[1] `escrito 92 bytes` (write_bulk OK) luego [2..] `ERR Timeout`. **Sin lineas TXDONE.** Pcap `C:\Users\Public\rt3070_tx_sync.pcap` (280248 B). Log `C:\Users\Public\uifipill_rt3070_step3.log`.
+
+**Restore:** netr28ux OK/CM_PROB_NONE.
+
+**Conclusion:** mismo sintoma que txasync (2 aceptados, luego timeout). No es batching async. No hay evidencia de TX en aire ni contador TX_STA_CNT de exito. En las 3 capturas rawtx no aparecen bulk OUT ep0x01 del RT3070 (dev5) con nuestro payload/SSID; si aparecen ctrl/IN del dev5. El vendor capture si muestra OUT ep0x01 (probe req). Diferencia de captura/visibilidad por confirmar en Wireshark; la evidencia funcional (timeout + sin TXDONE/contador) ya es concluyente para F2.
+
+## 2026-12-16 (cont. 134) - WPDMA_GLO_CFG no aplica en USB; stall TX persiste
+
+**Prueba 5 (fix WPDMA):** se habilito WPDMA_GLO_CFG en tx.rs + arm_tx_dma (|0x1 TX_DMA_EN|0x4 RX_DMA_EN|0x40 TX_WRITEBACK_DONE). Resultado: `antes=0x00000000 escrito=0x00000045 leido=0x00000000` -> **el registro no se pega en RT3070 USB** (lee 0 siempre, tambien antes en cont.133). El fix no sirve en USB.
+
+**TX igual:** 2/10 `escrito 92 bytes` luego `ERR Timeout`, sin TXDONE. `USB_DMA_CFG` antes `0x00c02d80` (limpio) -> despues `0xc1e01418` (TX_BUSY + campos alterados). `WPDMA_GLO_CFG` 0 antes/despues. `TX_STA_CNT0=0`. BBP reads por txdiag en timeout (pero init/probe reportaron BBP vivo; posible diferencia de metodo/estado).
+
+**Conclusion:** el stall 2-URB no era por WPDMA_GLO_CFG (ese reg no aplica en USB). Causa aun abierta: DMA/cola USB firmware-side se atasca (USB_DMA_CFG termina en TX_BUSY). El formato TX coincide con vendor. RX funciona. Siguiente pista: comparar init/control vendor (pcap vendor) vs nuestro (reg writes secuencia), y probar variaciones USB_DMA_CFG/EP/queue; o usar ruta B (driver parcheado con inyeccion) para WPS.
+
+## 2026-12-16 (cont. 135) - Ruta A paso 6: DMA=sano+RESETDMA+maxpwr sin cambio
+
+**Prueba 6:** winusb_prepare + init + `rt3070_txdiag set` (max power) + `rt3070_tx.exe` 10 frames con `RT3070_DMA=sano RT3070_RESETDMA=1 RT3070_MCU_CMDS=1`. Resultado identico: 2/10 escrito, resto `ERR Timeout`, sin TXDONE. `WPDMA_GLO_CFG` leido 0x00000000 (no pega en USB). `USB_DMA_CFG` termina `0xc1e01418` (TX_BUSY). Restore netr28ux OK.
+
+**Conclusion de Ruta A (WinUSB crudo RT3070, 6 corridas cont.130-135):** TX no irradia. Acepta 2 URBs y se atasca (timeout) en todos los modos (async/sync, RX URBs 8/0, DMA value/sano, RESETDMA, MCU_CMDS, max power). RX si funciona. WPDMA_GLO_CFG no aplica en USB. Formato TXINFO/TXWI coincide con vendor. Causa raiz no resuelta; sospecha: secuencia/init DMA/endpoint/firmware-side distinta al driver vendor (comparar pcap vendor vs nuestro en Wireshark), o limitacion de este camino WinUSB para TX en esta unidad/stack.
+
+**Decision recomendada:** pivotar a Ruta B (inyeccion via driver netr28ux parcheado / camino que ya transmite en Windows) para WPS reaver-style en RT3070/RT73; mantener Ruta A solo como investigacion de bajo nivel. AIC queda diferida (fullmac SM_CONNECT aborta).
+
+## 2026-12-16 (cont. 136) - Ruta B (plan ejecutable): inyeccion para reaver-style en Windows
+
+**Contexto:** Ruta A (RT3070 WinUSB crudo) fallo 6/6: TX no irradia (stall 2 URBs, TX_BUSY, sin TX_STA_CNT/TXDONE). RX si funciona. WPS protocolo listo en codigo pero sin transporte TX. Las antenas RT3070/RT73 funcionaron en Linux para WPS => el hardware sirve.
+
+**Ruta B objetivo:** conseguir inyeccion 802.11 en monitor mode usable por reaver/bully en Windows.
+
+**Opciones (criterio):**
+- **B1 (recomendada): reaver contra driver netr28ux parcheado con TX habilitado.** El driver netr28ux ya esta parcheado para cambio de canal en monitor (2026-09-21). Falta TX/inyeccion: Npcap falla con `err 31 / Npcap #85` en send. Dos sub-vias: (B1a) parchear Npcap (npcap.sys/Packet.dll) para permitir send en monitor para este adaptador; (B1b) parchear netr28ux para aceptar frames de inyeccion por el camino NDIS que Npcap usa (OID/DOT11 send) o exponer un ioctl propio. Requiere RE puntual del punto donde Npcap/NDIS rechaza (err 31 = ERROR_GEN_FAILURE en pcap_sendpacket).
+- **B2: backend TX alternativo para reaver.** Modificar reaver-wps (tenemos build portable) para que TX/RX use nuestro camino (no pcap_sendpacket) o un puente. Bloqueado mientras no haya TX que irradie (Ruta A fallida). Solo viable si se arregla TX WinUSB.
+- **B3: Linux real/VM con passthrough USB.** Las antenas ya funcionan en Linux para WPS. WSL2+usbipd tuvo RX muerta antes; VirtualHere requiere licencia. Alternativa: Linux live/dual boot o VM con passthrough USB completo. Es la via mas probable de exito rapido, pero el usuario pidio priorizar Windows/modificar driver.
+
+**Siguiente accion concreta (B1a/B1b):** 1) Reproducir err 31 con traza: capturar con Wireshark/Npcap + log de `pcap_sendpacket` y confirmar que falla en Packet.dll/npcap.sys (no en netr28ux). 2) Si falla en Npcap: parchear Npcap para permitir transmit en modo monitor (o usar Npcap OEM/source). 3) Si falla en netr28ux: RE del path de send monitor (netr28ux.sys/asm ya en driver_re/). 4) Prueba de exito: `aireplay-ng --test` o `reaver -i <iface> -b <BSSID propio> -c <ch> -vv -K 1` muestra TX aceptado y respuesta.
+
+**Evidencia base:** memory §3, Npcap #85, netr28ux parcheado canal OK, TX Npcap err 31. Archivos: `driver_re/netr28ux*.sys|.asm`, `driver_re/deploy_*.ps1`.
+
+## 2026-12-16 (cont. 137) - B1a Npcap patch probado: err 31 persiste
+
+**Parche:** npcap.sys (1.10.5) 2 bytes JE->JMP en 0x140007e57 y 0x14000831a (ruta raw-wifi bit0 ctx+0x48 -> forzar NdisFSendNetBufferLists en vez de helper 0x8654). Firmado con driver_re/labtest.pfx. Carga OK (servicio npcap RUNNING). Original restaurado siempre.
+
+**Prueba directa (pcap_sendpacket, npcap parcheado cargado, RT3070 GUID A828E86F-3942-458D-91B0-5A9FA4535F1B, sin monitor mode activo por OID script err=1):**
+- `\Device\NPF_WIFI_{GUID}` (raw WiFi) => `send rc=-1 err 31` ("Un dispositivo conectado al sistema no funciona", ERROR_GEN_FAILURE) — **igual que antes**.
+- `\Device\NPF_{GUID}` (normal) => err 2150891551 media desconectada (esperado, control).
+
+**Conclusion B1a:** el bypass del helper raw 0x8654 NO elimina err 31. El rechazo no estaba en ese helper; sigue en la ruta normal de envio (Npcap->NDIS->netr28ux) o en el estado monitor/NDIS del adaptador. Siguiente: B1b (RE netr28ux send path / por que NDIS rechaza TX en monitor) o probar con monitor mode real activo desde app + aireplay/reaver.
+
+**Prueba B1a-real (cont.137b, monitor OID desde script tambien fallo err=1 por metodo; send igualmente ejecutado):** log `C:\Users\Public\uifipill_npcap_b1_real.log`. Mismo resultado: WIFI_ err 31, NPF_ 2150891551. OID monitor fallaba en el script (no en app) pero la evidencia de err 31 es la misma firma ya medida en monitor mode en sesiones previas (memory 2026-09-22). B1a descartado como fix.
+
+## 2026-12-17 (cont. 138) - Ruta A paso 7 (TXWI 16B WCID=ff PACKETID=0 + TX_PWR) y analisis vendor pcap: vendor escribe todo con SINGLE_WRITE 16-bit
+
+**Paso 7 (elevado, log `C:\Users\Public\uifipill_rt3070_step7.log`, 09:15:10-09:16:24):** tras `winusb_prepare`, `rt3070_init 1` OK (MCU_WAKEUP consumido, BBP directo, 17 BBP + 19 RFCSR + calibracion, canal 1 + PA), TXWI de 16 B (w0=0, w1=0x003fff00: WCID=0xff, MPDU=63, PACKETID=0), TXINFO 0x05000050, URB 88 B -> EP 0x01, PACKETID=0 y delay 100 ms. Resultado: **2/120 URBs escritos y luego 6 Timeout seguidos** (pass2 PACKETID=1: 0/10); sin lineas TXDONE; witness netsh Wi-Fi 7 + Wi-Fi 6: **0 hits** de UIFIPILL-TX-TEST.
+
+**diagA (tras init):** MAC_SYS_CTRL=0x0c, TX_PIN_CFG=0x00050302 (igual que vendor), USB_DMA_CFG=0x00c02d80, TX_BAND_CFG=4, WPDMA_GLO_CFG=0 (no aplica en USB), TX_RTS_CFG=0x01092b07 (vendor=0x01ffff07), TX_PWR_CFG_0..3 = 0xcccc8888/0xbbbb88aa/0xbbbb7799/0xaaaa77aa (16-bit SINGLE_WRITE: si pegan), TX_PWR_CFG_4=0x00006688 (half alto 0x1326 lee 0), MAC_ADDR real 00:c0:ca:59:a7:d8, TXRXQ_PCNT=0. BBP R1/R49/R50/R63 en txdiag dan Timeout (txdiag usa via MCU por defecto, que no responde; el init uso via directa).
+
+**diagB (tras TX):** USB_DMA_CFG=0xc1c02d80 (TX_BUSY bit31 + RX_BUSY bit30 + EP_OUT_VALID=1 stuck), MAC_STATUS_CFG=2, TXRXQ_PCNT=0x35000000 (**RX0Q=53 paginas, TX0/1/2Q=0**), PBF_DBG 0x8420a0fe -> 0x842880c9, RX_STA_CNT0/1/2 cambiaron (0x001e01b3/0x00047558/0x03690000), TX_STA_CNT*=0. Restore: service=netr28ux status=OK problem=CM_PROB_NONE.
+
+**USBPcap de step7 ciego a la RT3070:** `rt3070_tx_vendorfmt.pcap` no contiene trafico del dev RT3070 (solo RT73/AIC: la RT3070 no esta en el subarbol del hub que captura USBPcap1; cont.120/121).
+
+**Analisis del vendor pcap ground-truth (`rt3070_vendor_scan.pcap`, dev 26; decodificador `vendor_decode.py` -> `vendor_seq_full.txt`):**
+- **TODAS las escrituras del vendor netr28ux son SINGLE_WRITE (bm=0x40, req=2, wValue=val16, wIndex=addr, 0 datos) de 16 bits**; un write de 32 bits son dos: low16 en addr y high16 en addr+2. Las lecturas son MULTI_READ (req=7, 4 bytes). Linux usa MULTI_WRITE (req=6) con 4 bytes. Nuestro `reg_write` va por MULTI_WRITE; solo `reg_write16` (TX_PWR, MCU/BBP) usa SINGLE_WRITE.
+- **Secuencia wake/init del vendor (4.688-4.701):** R MAC_CSR0=0x30700201; W 0x7010=0x0200, 0x7012=0x0103 (mailbox 0x01030200 = OWNER=1, TOKEN=3, ARG0=2, ARG1=0), W 0x0404=0x0031 (MCU_WAKEUP), 0x0406=0; R CID=0xffffff03, R STATUS=0xffffff01; W STATUS (0x701c/0x701e)=0xffff, W CID (0x7014/0x7016)=0xffff; R MAC_SYS_CTRL=0x0000000c; W MAC_SYS_CTRL=0x000c, 0x1006=0; R/W TX_RTS_CFG=0x01ffff07 (escribe low16=0xff07, high16=0x01ff). Linux manda WAKEUP con token=0xff arg0=0 arg1=2 y no limpia CID/STATUS.
+- **RF del vendor:** todo por pares SINGLE_WRITE en 0x0500 (low16 = valor|reg<<8) y 0x0502 (high16 = flags: 0x0003=WRITE|BUSY, 0x0002=BUSY read); lecturas igual con 0x0500=reg<<8, 0x0502=0x0002 y polling de BUSY. Valores por canal: primer bloque 1=0xf1, 7=0x70, 9=0x0f, 21=0xdb, 2=N, 3=0x32/0x37..., 6=0x02, 12=0x66, 13=0x05, 1=0xf1, 23=0x09, 24=0x0b, 31=0x0b, 7=0x71; siguientes canales repiten 2,3,6,12,13,1,23,24,31,7(0x70->0x71). **Nuestro config_channel escribe RFCSR7=r7|1 (=0x61, falta bit4=0x10) y RFCSR24/31 con el valor calibrado (default 0x09) en vez de 0x0b.**
+- **BBP del vendor:** SIEMPRE por MCU (`H2M_BBP_AGENT` 0x7028 low16=valor|reg<<8, 0x702a=flags 0x000a write / 0x000b read; luego `0x7010=0x0000, 0x7012=0x01ff` + `0x0404=0x0080, 0x0406=0` = MCU_BBP_SIGNAL; polling 0x7028 hasta BUSY=0) y NUNCA toca BBP_CSR_CFG (0x101c). Secuencia por canal: 62=0x37, 63=0x37, 64=0x37, 82=0x62, 75=0x46 y 66=0x1c (nuestro config_channel no escribe 66=0x1c; el init si). Nuestro init eligio via directa porque la sonda MCU da timeout (posible causa: wakeup con argumentos Linux y CID/STATUS sin resetear).
+- **TX del vendor (t=4.712):** tras TX_PIN_CFG (0x1328/0x132a = 0x00050302), TX_BAND_CFG (0x132c=4), TX_PWR_CFG_0..4 (0x1314..0x1326, 16-bit, valores 0x8888/0xcccc/0x88aa/0xbbbb/0x7799/0xbbbb/0x77aa/0xaaaa/0x6688/0xcccc) y BBP 66=0x1c, 33 bulk OUT EP1 (dlen 104, TXINFO=0x05000060, TXWI w0=0, w1=0x0050ff00 = WCID 0xff, MPDU 80, PACKETID=0; frame probe req 80 B + 4 B end-pad). Vendor NO escribe 0x02a0, 0x0208, 0x020c en el scan y lee TXRXQ_PCNT=0 en reposo; durante el scan alterna RF/BBP por canal + TX.
+
+**Hipotesis abiertas para paso 8:** (a) replicar el estilo vendor completo (todo write por SINGLE_WRITE 16-bit con `RT3070_VENDOR=1`, wakeup token=3/arg0=2, reset CID/STATUS=0xffff, BBP via MCU, RFCSR7=0x71, RFCSR24/31=0x0b, TX_RTS_CFG=0x01ffff07) en un solo proceso init+TX (sin reabrir/SET_CONFIGURATION) con drenaje RX en paralelo; (b) confirmar si TX_PWR se escribia bien (si) y si el atasco 2-URB es del DMA/firmware al no consumir el bulk OUT (TX_BUSY + EP_OUT_VALID=1, RX0Q crece). Codigo tocado sin commit cont.138: common.rs/tx.rs ya con TXWI 16B, WCID=ff, PACKETID=0, TX_PWR y arm_tx_dma.
+
+### 2026-12-17 (cont. 139) — vendorstyle A/B (SINGLE_WRITE) + hallazgo env-var TX_REDMA
+
+**Herramienta nueva (diagnostico, no commit):** `driver_re/usb_tx/src/vendorstyle.rs` + bin `rt3070_vendorstyle`. Reproduce la secuencia del vendor netr28ux observada en `rt3070_vendor_scan.pcap` (dev 26, cont.138) usando SINGLE_WRITE 16-bit (`wValue=val,wIndex=addr`) para despertar/limpiar CID, MAC_SYS_CTRL/TX_RTS_CFG, RF (0x0500/0x0502), BBP (0x7028/0x702a + MCU_BBP_SIGNAL) y TX_PWR_CFG. Modos: `VS_MODE=min|full`, `VS_DMA=keep|vendor|sano|0xHEX`, `VS_WAKE=vendor|linux|none`, `VS_BBP=auto|mcu|direct`, `VS_RF=vendor|std`, `VS_PKID`. Compila (`cargo build --release --bin rt3070_vendorstyle`).
+
+**step8 (elevado, log `C:\Users\Public\uifipill_rt3070_step8.log`, 09:55:46-09:57:05, restaurado a netr28ux OK):** winusb_prepare OK; probe vivo (`USB_DMA_CFG=0x00201418`, MAC_SYS_CTRL=0). init ch1 OK (MCU_WAKEUP consumido, BBP directo, radio ON).
+- A (`min keep wake=vendor bbp=auto rf=vendor pkid=0`, 15 frames): wake vendor aplicado OK (CID/STATUS limpiados, MAC_SYS_CTRL=0x0c, TX_RTS_CFG=0x01ffff07 escritos como 16-bit singles). DMA se mantuvo 0x00c02d80. **MCU BBP timeout** en el primer BBP (reg 66): `H2M_BBP_AGENT=0x000a421c` (BUSY pegado) → fallback a BBP directo. Luego **RF BUSY pegado** en la primera escritura RF reg 1 (`RF wr 1 BUSY pegado`) — mi secuencia RF cruda (write 0x0500/0x0003 sin el read-select previo que hace el vendor/nuestro `rfcsr_write`) dejó la interfaz RF atorada. TX: **2/15 URBs aceptados y luego Timeout x5**, `USB_DMA_CFG 0x00c02d80 -> 0x40c02d80 -> 0xc1c02d80`, `TXRXQ_PCNT 0 -> 0x10000000 -> 0x3f000000`, `TX_STA_CNT*=0`, sin FIFO. Mismo síntoma.
+- B/C/D (`bbp=direct`, DMA keep/vendor/sano): **invalidos como A/B limpio** porque heredaron el estado atorado de A (DMA ya 0xc1c02d80, TXRXQ_PCNT 0x3f000000, BBP_AGENT 0x000a421c, HOST_CMD 0x00000080; RF seguía BUSY). Todos 0/N timeout inmediato.
+
+**Lectura (honesta):** step8 NO aísla "SINGLE_WRITE arregla TX" porque (1) el intento MCU BBP envenenó el agente y (2) mi secuencia RF vendor-style estaba mal (faltó el ciclo read-select + read + write que usa el vendor y que implementa `rfcsr_write`/`rfcsr_read`; escribí ciego 0x0500/0x0502). Tampoco hubo reset entre A/B/C/D. Lo que sí confirma: con wake vendor + registros escritos por SINGLE_WRITE + mismo DMA que deja init (0x00c02d80) el atasco 2-URB persiste; cambiar DMA a 0x00201418/0x00e01418 sobre un chip YA atascado no lo recupera.
+
+**Diff `c416524` (Nov, TX al aire) vs HEAD (hecho en esta sesión):** `open_rt3070` igual por defecto (nuevo flag `RT3070_SKIP_SETCONFIG`). `init_radio` ahora hace MCU_WAKEUP al inicio (default on), soporta `RT3070_INIT_NORESET`, y **re-habilita WPDMA_GLO_CFG** (`|0x1|0x4|0x40`) tras `MAC_SYS_CTRL=0x04` (cont.123, "CRÍTICO") — cambio nuevo vs Nov. `config_channel_rt3070` fuerza `RFCSR1_VIVO=0xf1` (fix RX cont.115). Nuevo `arm_tx_dma`. `rfcsr_write/read`, `mcu_request_wait`, `enable_tx_pa` sin cambio.
+
+**Hallazgo de env var (importante):** `tx.rs` actual gatea el resetdma detrás de `RT3070_TX_REDMA=1` (no `RT3070_RESETDMA`). La nota de cont.135 usó `RT3070_RESETDMA=1`, por lo que **el resetdma NO se ejecutó** en esa reproducción y la conclusión "la receta Nov reproduce el stall" queda invalidada por nombre de env var. Se lanzó **step8b** (`C:\Users\Public\uifipill_rt3070_step8b.log`, script `C:\Users\INdaHouse\AppData\Local\Temp\opencode\uifipill_rt3070_step8b.ps1`) con la receta correcta: `RT3070_TX_REDMA=1 RT3070_MCU_CMDS=1 RT3070_PACKETID=1 RT3070_TX_DELAY_MS=20` (+ control sin MCU_CMDS), mismo flujo prepare→init→tx→restore.
+
+**Siguiente (pendiente al cerrar esta nota):** leer resultado step8b; si sigue stall, A/B limpio de un solo cambio: (a) init sin WPDMA_GLO_CFG extra / sin MCU_WAKEUP (flags) para acercarse a init Nov, con tx REDMA=1; (b) `VS_RF=std` + `VS_BBP=direct` + `VS_WAKE=vendor` pero reiniciando entre casos (script corregido); (c) repetir Nov exacto en un proceso (`init` + `tx` con REDMA/MCU_CMDS/PKID=1) verificando contadores TX_STA_CNT y TXDONE.
+
+### 2026-12-17 (cont. 140) — step8b: receta Nov con env vars CORRECTOS sigue en stall
+
+**step8b** (`C:\Users\Public\uifipill_rt3070_step8b.log`, 10:07-10:08, restore netr28ux OK): prepare+init OK. TX con receta Nov correcta (`RT3070_TX_REDMA=1 RT3070_MCU_CMDS=1 RT3070_PACKETID=1`, 30 frames): **2/100 escritos, luego Timeout x6 y corto**; `WPDMA_GLO_CFG` leido 0x00000000 (esperado, PCI-only readback) pero escrito 0x45; sin lineas TXDONE. Control en la misma sesion (`REDMA=1 MCU_CMDS=0 PKID=1`, 15 frames): **0/100 inmediato** (contaminado por el stall previo). 
+
+**Conclusion:** corregir el nombre de env var (`TX_REDMA` no `RESETDMA`) NO elimina el stall 2-URB. El fallo de cont.135 no era solo el nombre; la receta Nov tampoco reproduce TX al aire en el estado actual. Sospechas que quedan: diferencias reales de `init_radio` vs c416524 (MCU_WAKEUP añadido por defecto; re-enable WPDMA_GLO_CFG añadido cont.123) y/o estado firmware/chip/Windows. **step8c lanzado** (log `C:\Users\Public\uifipill_rt3070_step8c.log`): init con `RT3070_INIT_WAKE=0` + tx REDMA+MCU_CMDS+PKID=1, un solo caso limpio.
+
+### 2026-12-17 (cont. 141) — step8c (INIT_WAKE=0) igual; step8d (SKIP_SETCONFIG) lanzado
+
+**step8c** (`C:\Users\Public\uifipill_rt3070_step8c.log`, restore OK): init con `RT3070_INIT_WAKE=0` (quita MCU_WAKEUP añadido vs Nov) + tx Nov correcto (`RT3070_TX_REDMA=1 MCU_CMDS=1 PACKETID=1`). Resultado idéntico: **2/100 URBs, luego Timeout/corto, sin TXDONE**. MCU_WAKEUP no es la causa.
+
+**Hipotesis siguiente:** `open_rt3070()` hace `set_active_configuration(1)` en CADA proceso; init y tx son procesos separados, así que tx re-emite SET_CONFIGURATION y puede resetear estado USB/DMA del chip tras el init. **step8d lanzado** (`C:\Users\Public\uifipill_rt3070_step8d.log`): `RT3070_SKIP_SETCONFIG=1` + `RT3070_INIT_WAKE=0` en init y `RT3070_SKIP_SETCONFIG=1` + REDMA/MCU_CMDS/PKID=1 en tx (un solo caso limpio).
+
+### 2026-12-17 (cont. 142) — step8d (SKIP_SETCONFIG) igual; sin avance
+
+**step8d** (`C:\Users\Public\uifipill_rt3070_step8d.log`, restore OK): `RT3070_SKIP_SETCONFIG=1` + `RT3070_INIT_WAKE=0` en init, y `RT3070_SKIP_SETCONFIG=1` + `RT3070_TX_REDMA=1 MCU_CMDS=1 PACKETID=1` en tx. Resultado idéntico: **2/100 URBs, Timeout/corto, sin TXDONE**. `set_active_configuration` por proceso no es la causa.
+
+**Descartado hasta aquí (todo mismo stall 2 URBs -> Timeout, TX_STA_CNT*=0, sin TXDONE):** nombre env var REDMA (corregido), MCU_WAKEUP del init, SKIP_SETCONFIG, variación DMA (keep/vendor/sano) sobre chip ya atascado. Control MCU_CMDS=0 también malo (pero contaminado).
+
+**Diferencias restantes vs c416524 (Nov TX al aire):** (1) init_radio re-habilita WPDMA_GLO_CFG (cont.123) — Nov no lo hacía; (2) tx.rs usa TXWI 16B/vendor-formato actual (pero con PKID=1 fuerza formato legacy en w0) vs 20B Nov; (3) init_registers/firmware load no re-auditados línea a línea (extractor previo devolvió 0 líneas, sospechoso); (4) init hace USB_DEVICE_MODE RESET (Nov también, pero ahora hay flag `RT3070_INIT_NORESET=1`); (5) dos procesos (init->tx) re-abren handle. Siguiente A/B: `RT3070_INIT_NORESET=1` (saltar reset USB_MODE_RESET) + receta Nov correcta, caso único limpio.
+
+### 2026-12-17 (cont. 143) — step8e (NORESET) igual; step8f (TXWI 20B Nov-compat) lanzado
+
+**step8e** (`C:\Users\Public\uifipill_rt3070_step8e.log`, restore OK): `RT3070_INIT_NORESET=1` + `INIT_WAKE=0` + `SKIP_SETCONFIG=1` + receta Nov tx correcta. Resultado idéntico: **2/100 URBs, Timeout/corto, sin TXDONE**.
+
+**Nuevo A/B (step8f, lanzado):** bin `rt3070_tx_novcompat` (20B TXWI como c416524, escribe `USB_DMA_CFG_VALUE` como Nov, PACKETID=1 qid/entry, sin resetdma/MCU cmds extra). Objetivo: aproximar el tx de Nov real (20B) en vez del tx actual (16B). Log esperado `C:\Users\Public\uifipill_rt3070_step8f.log`. Nota: el init sigue siendo el actual (con WPDMA_GLO_CFG re-enable y RFCSR1=0xF1 forzado) — sigue siendo híbrido.
+
+### 2026-12-17 (cont. 144) — step8f (TXWI 20B Nov-compat) igual; stall invariante
+
+**step8f** (`C:\Users\Public\uifipill_rt3070_step8f.log`, restore OK): init actual (WAKE=0, SKIP_SETCONFIG=1) + `rt3070_tx_novcompat` (TXWI 20B como c416524, `USB_DMA_CFG=USB_DMA_CFG_VALUE` como Nov, PACKETID=1 qid/entry, sin resetdma/MCU cmds). Resultado: **2/30 URBs, luego Timeout/corto, sin TXDONE**. `DMA value -> 0x40c02d80` (RX_BUSY seteado en readback).
+
+**Estado: stall 2-URB totalmente invariante** en esta sesión ante todos los A/B probados: nombre env var REDMA; MCU_WAKEUP on/off; SKIP_SETCONFIG on/off; NORESET on/off; DMA keep/vendor/sano/value; TXWI 16B/20B; MCU_CMDS on/off; PACKETID 0/1. Siempre 2 URBs aceptados, luego NAK/Timeout, `TX_STA_CNT*=0`, sin TXDONE. El endpoint OUT acepta 2 paquetes y nadie los drena (MCU/PDMA TX no consume).
+
+**No descartado / siguiente paso concreto:**
+1. **Proceso único init+tx** (sin re-open de handle entre init y tx) — p. ej. extender `rt3070_vendorstyle` para hacer init_radio + luego TX con receta Nov en el mismo handle.
+2. **Reproducir binario exacto de c416524** (compilar desde ese commit en worktree temporal) para confirmar si el código Nov real también falla hoy (aisla regresión de código vs estado de hardware/entorno Windows).
+3. **Comparar estado de registros** post-init actual vs lo que el vendor deja antes de TX (USB_DMA_CFG=0x00201418 en vendor; nosotros quedamos en 0x00c02d80 y tx_novcompat lo reescribe a 0x40c02d80 readback) y revisar si WPDMA_GLO_CFG enable realmente aplica (readback 0 es "normal" según nota PCI-only, pero no hay confirmación de efecto).
+4. Ruta B (B1b RE netr28ux send path / B2 monitor nativo / B3 Mediatek) sigue siendo la salida si la ruta A no se destraba.
+
+Artefactos no commit: `driver_re/usb_tx/src/vendorstyle.rs`, `driver_re/usb_tx/src/tx_novcompat.rs`, cambios en `common.rs`/`tx.rs`/`Cargo.toml`, scripts `C:\Users\INdaHouse\AppData\Local\Temp\opencode\uifipill_rt3070_step8*.ps1`, logs `C:\Users\Public\uifipill_rt3070_step8*.log`.
+
+### 2026-12-17 (cont. 145) — step8g (single-process init+tx) igual
+
+**step8g** (`C:\Users\Public\uifipill_rt3070_step8g.log`, restore OK): `rt3070_tx_oneproc` (un solo proceso, mismo handle) hizo init_radio + config_channel + enable_tx_pa + resetdma SANO + WPDMA_GLO_CFG + MAC_SYS_CTRL + RFCSR1_VIVO + TX 20B PKID=1 con MCU_CMDS. Resultado: **2/30 URBs, luego Timeout/corto, sin TXDONE**. `USB_DMA_CFG` termina `0xc1e01418`, `TX_STA_CNT0=0x00000000`. Readback `WPDMA_GLO_CFG=0x00000000` (como siempre).
+
+**Conclusión:** el stall NO depende de re-abrir handle entre init y tx. Con todos los A/B de esta sesión (8a..8g) el síntoma es invariante: 2 URBs aceptados, endpoint OUT se atasca, TX no drena. Queda la reproducción definitiva: compilar y correr el código exacto de `c416524` (Nov TX al aire) desde copia temporal para separar regresión de código vs regresión de estado/entorno.
+
+### 2026-12-17 (cont. 146) — PRUEBA DEFINITIVA: c416524 (Nov TX al aire) también falla ahora
+
+**c416test** (`C:\Users\Public\uifipill_rt3070_c416test.log`, restore OK): binarios compilados desde el código EXACTO de `c416524` (commit "TX al aire restaurado RT3070+WinUSB", 2026-11-29) en copia temporal `C:\Users\INdaHouse\AppData\Local\Temp\opencode\rt3070_c416`. Flujo igual: prepare WinUSB -> `rt3070_init` (c416) -> `rt3070_tx UIFIPILL-VTX-C416 1 30` (c416, 20B TXWI, PACKETID=1, USB_DMA_CFG_VALUE, sin resetdma/mcu cmds). 
+
+**Resultado: 2/30 URBs escritos, luego ERR Timeout; 2/30 frames al chip, sin TXDONE.** Mismo stall.
+
+**Conclusión decisiva:** NO es regresión del código actual (working tree). El código Nov que sí transmitió al aire el 2026-11-29 no transmite ahora en esta sesión/estado. La diferencia es de **estado/entorno/hardware**, no de código. Diferencias de contexto vs Nov: antena actual `...A7:D8` (antes `...F8:B5` en el hito), estado del chip tras múltiples ciclos rebind/init de esta sesión, posible estado firmware/PDMA que el vendor driver dejó distinto en Nov. Los readbacks muestran `WPDMA_GLO_CFG=0` siempre (nota PCI-only) pero el TX no drena igual.
+
+**Siguientes opciones reales (requieren acción física/entorno):**
+- Power-cycle físico USB (15 s) + repetir c416test en frío (la regla del proyecto lo permite como recuperación; es la variable de estado más fuerte).
+- Probar flujo "vendor carga fw -> rebind WinUSB -> tx SIN init_radio (solo config canal+PA+DMA)" para preservar estado del vendor.
+- Probar con la otra unidad/antena si aplica.
+- Si sigue igual: tratar Ruta A como bloqueada por estado de hardware/sesión y pivotar a Ruta B (B1b RE netr28ux send path / B2 / B3) según plan de spec/02.
+
+### 2026-12-17 (cont. 147) — c416 tx sin init también falla
+
+**c416noinit** (`C:\Users\Public\uifipill_rt3070_c416noinit.log`, restore OK): prepare WinUSB -> `rt3070_tx` c416524 DIRECTO (sin init_radio, para preservar estado DMA/firmware del vendor). Resultado: **2/30 URBs, ERR Timeout, sin TXDONE**. Igual.
+
+**Cierre de esta ronda:** Ruta A (RT3070 WinUSB TX) queda bloqueada en este estado de sesión/hardware: código c416524 exacto falla, con y sin init, 1 proceso o 2, todos los knobs. Siguiente acción útil requiere cambio de estado físico (power-cycle USB 15 s, repetir c416test en frío) o cambio de ruta (B1b/B2/B3). No hay evidencia de TX al aire en toda la sesión 8a–8g/c416.
+
+### 2026-12-17 (cont. 148) — post power-cycle: c416524 sigue fallando
+
+Power-cycle USB físico realizado por el usuario. Repetido c416test exacto (`C:\Users\Public\uifipill_rt3070_c416test.log`, 15:03-15:04, restore OK): **2/30 URBs, ERR Timeout, sin TXDONE**. Idéntico.
+
+**Conclusión reforzada:** ni power-cycle frío cambia el resultado. El código Nov c416524 no reproduce TX al aire en este equipo/antena/estado Windows actual. Ruta A queda bloqueada en la práctica; siguiente ruta realista según spec/02: B1b (RE send path NDIS/netr28ux) o B2 (sniff nativo monitor) o B3 (otro chip con stack inyección soportado).
+
+### 2026-12-17 (cont. 149) — B1b RE estático netr28ux (send path) anclas concretas
+
+**B1b (inicio RE estático, `driver_re/netr28ux.sys`):**
+- Imports NDIS (IAT): `NdisMRegisterMiniportDriver` (0x1401bd118, thunk 0x1401afc7e), `NdisMSetMiniportAttributes` (0x1401bd0e8), `NdisMSendNetBufferListsComplete` (0x1401bd0c8), `NdisMOidRequestComplete` (0x1401bd148).
+- `NdisMRegisterMiniportDriver` llamado desde 0x14003ba37 (función tipo DriverEntry, frame rbp=rsp-0x37, sub 0xf0). Características NDIS_MINIPORT_DRIVER_CHARACTERISTICS (base rsp+0x30, Header 0x98018a / rev1 / size 0x98) rellenadas con handlers:
+  - +0x10 SetOptions = 0x1400414e0
+  - +0x18 InitializeHandlerEx = 0x14003ccdc
+  - +0x20 Halt = 0x14003c364
+  - +0x28 Unload = 0x14003bad8
+  - +0x30 Pause = 0x140040310
+  - +0x38 Restart = 0x140040dd8
+  - +0x40 OidRequest = 0x140040460
+  - **+0x48 SendNetBufferLists = 0x140040fe0** (clave)
+  - +0x50 ReturnNetBufferLists = 0x140040e8c
+  - +0x58 CancelSend = 0x14003c218
+  - +0x60 CheckForHangEx = 0x1402107a4
+  - +0x68 ResetEx = 0x140040d04
+  - +0x70 DevicePnPEventNotify = 0x140210964
+  - +0x78 ShutdownEx = 0x14003c0f0
+  - +0x80 CancelOidRequest = 0x140154738
+- **SendNetBufferLists (0x140040fe0):** rechaza si estado adapter `+0x9c != 2` (status 0xC023002A) o si `+0x332388 == 4` (0xC023002F). También gatea por flags `adapter+0x32d468`: requiere bit 0x11 seteado y no (bit31/sign o bit0x40). Si no pasa => completa NBL con 0xC0000001. En camino OK itera NBs y despacha a `0x14011b9c4` o `0x1400126ac` según path; completa via `NdisMSendNetBufferListsComplete` (thunk 0x1401afbb8, llamado p.ej. 0x14004148c).
+- **Bit 0x11 de `adapter+0x32d468`** (semántica "data path/TX running"): seteado en 0x140020e90 y 0x14008b5f8; limpiado en 0x14008bb5f (secuencia teardown que luego llama 0x1400292b8/0x140069da4/0x14002c448/0x14001e344/0x140002358). También referenciado masivamente en el driver.
+- Strings: `MlmeHardTransmit` (RVA 0x1401b1905), `SendNetBufferLists` (0x1401b1fa4), `RTUSBBulkOutDataPacket` (0x1401b8290). Xrefs RIP a `RTUSBBulkOutDataPacket` en 0x140117887/8b7/91e/9b7/f29 dentro de función 0x14011778e (rutina logging/estado bulk-out TX).
+- **Hipótesis B1b (no probada):** en modo monitor el driver limpia bit0x11 y/o estado !=2, bloqueando SendNetBufferLists (coherente con Npcap err 31 / "TX not supported"). Un parche de prueba sería relajar gates en 0x140040fe0 (estado/bit0x11) y/o mantener bit0x11 en el path monitor — requiere build parcheado firmado + swap driver + prueba al aire (riesgo de estabilidad).
+
+Pendiente B1b: seguir desde 0x140040fe0 -> 0x14011b9c4 / 0x1400126ac -> ... -> 0x14011778e/RTUSBBulkOutDataPacket para confirmar si el path bajo también rechaza monitor; y definir parche mínimo reversible.
+
+### 2026-12-17 (cont. 150) — B1b: gates de SendNetBufferLists con offsets parcheables
+
+En `0x140040fe0` (SendNetBufferLists):
+- `0x1400410c8`: `cmpl $0x4,0x332388(%rsi)` + `jne 0x14004111c` (`75 4b`) — si estado especial ==4 salta a rechazo 0xC023002F.
+- `0x14004111c`: `cmpl $0x2,0x9c(%rsi)` + `je 0x140041156` (`74 31`) — exige adapter state == 2; si no, cae a 0xC023002A.
+- `0x140041187`: `bt $0x11,%eax` + `jb 0x14004132b` (`0f 82 9a 01 00 00`) — exige flag bit0x11 en `adapter+0x32d468`; si no, termina en 0xC0000001.
+- `0x14004118f/95` comprueba bit31 y bit0x40 del mismo flag.
+
+**Parche experimental mínimo (NO aplicado):** NOPear el `jb` de bit0x11 y/o forzar el salto de state==2 para probar si el lower path acepta TX en monitor. Requiere: copiar `netr28ux.sys` a variante parcheada, recalcular checksum PE si aplica, firmar con test cert ya presente (`driver_re/labtest.pfx`), swap driver, reboot/recarga, prueba al aire. Alto riesgo de BSOD/inestabilidad; sólo en lab. No ejecutado.
+
+Rutas de submit: `0x1400126ac` (gate extra `cmpb $0x1,0x332328(%rcx)`), `0x14011b9c4`. Bulk-out logging: `0x14011778e` (refs a `RTUSBBulkOutDataPacket`).
+
+### 2026-12-17 (cont. 151) — patch bit11only desplegado y probado (inconcluso por Npcap)
+
+- `netr28ux_patch_txgate_bit11only.sys` firmado y hot-swapped OK (`C:\Users\Public\uifipill_hotswap_txgate.log`, servicio RUNNING). Driver parcheado en sitio.
+- Prueba: monitor mode ON (`WlanHelper Wi-Fi 8 mode monitor` OK) + `aireplay-ng -9 \Device\NPF_{A6DA5904-A937-4F8D-B254-7265BB7A4E57}` => **"Adapter ... not supported"** (`C:\Users\Public\uifipill_injtest_patch2.log`). Restore managed OK.
+- Lectura: resultado **inconcluso** para el gate B1b porque aireplay-ng/Npcap en Windows ya era ruta cerrada para esta tarjeta (Npcap #85 / err 31, capa Npcap), no el mismo camino que el gate NDIS parcheado. El parche no rompe arranque/servicio.
+- Rollback a `netr28ux_patched_clean.sys` lanzado (log `C:\Users\Public\uifipill_hotswap_restore_clean.log`, requiere UAC). Verificar que quedó restaurado.
+
+### 2026-12-17 (cont. 152) — Npcap send real (GUID correcto) + B1b sin efecto; estado WPS nativo
+
+- **Hallazgo de prueba:** los intentos previos con aireplay/pcap usaron GUID NPF equivocado (`A6DA5904...` NetAdapter) en vez del NPF real `\Device\NPF_{1BBCB03F-F9A9-4219-961C-F26AA210CD2B}` (pcap_findalldevs). Eso invalida la prueba aireplay del cont.151 como validación del patch.
+- **Línea base (GUID correcto, monitor ON, driver `netr28ux_patched_clean`):** `pcap_open_live` OK, `pcap_sendpacket` rc=-1 x4, err `PacketSendPacket failed ... medio de red desconectado / AP fuera de alcance (2150891551, 0x8034201F)` — log `C:\Users\Public\uifipill_npcap_sendtest3.log`. No aparece interfaz `NPF_WIFI_`, solo `NPF_`.
+- **B1b bit11only (activo durante prueba, luego rollback a patched_clean):** mismo error 0x8034201F — `C:\Users\Public\uifipill_b1b_bit11_sendtest.log`.
+- **B1b agresivo (bit11 + state==2 forzado + 332388 neutralizado, firmado, rollback):** mismo error 0x8034201F — `C:\Users\Public\uifipill_b1b_aggr_sendtest.log`.
+- **Lectura:** los gates parcheados en `SendNetBufferLists` no cambian el fallo NDIS/Npcap de “media desconectada”. B1a (Npcap patch) ya era negativo (cont.137, err 31 en WIFI_). Reaver.exe por Npcap en RT3070 sigue bloqueado en esta máquina.
+- **WPS nativo (Ruta C/AIC):** código F1/F4 presente en árbol; bloqueador real sigue siendo asociación 802.11 (monitor sin ACK HW; SM_CONNECT aborta pre-auth, cont.123-126). AIC8800D80 detectada OK (`USB\VID_A69C&PID_8D83\20220103`, servicio vendor). No se ejecutó sonda SM_CONNECT (faltó BSSID/SSID propio + OK SONDA).
+- **Estado dejado:** RT3070 en driver `netr28ux_patched_clean` RUNNING/restaurado. Sin commits/push. Archivos parche en `driver_re/` sin desplegar.

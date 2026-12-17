@@ -1,14 +1,13 @@
 // TX de beacons manuales por USB bulk OUT (EP 0x01).
-// Formato del frame USB: | TXINFO (4B) | TXWI (20B) | 802.11 beacon | pad |
-// Port EXACTO de rt2800usb_write_tx_desc + TXWI de rt2800lib (rev. 2026-09-23:
-// el TXWI anterior ponía la longitud en w0 bits16-27 —que son MCS/BW— y el
-// TXINFO activaba NEXT_VALID/SW_USE_LAST_ROUND en lugar de WIV/QSEL).
-// Receta de envío = deauth.rs (medida en el aire 2026-11-29): resetdma
-// (pulso TX_CLEAR|PHY_CLEAR -> USB_DMA_CFG_SANO -> MAC_SYS_CTRL=0x0c ->
-// RFCSR1_VIVO) + cmds MCU 0x111c/0x3e04/0x111c antes de CADA frame +
-// drenaje TX_STA_FIFO por frame. La versión anterior (USB_DMA_CFG_VALUE sin
-// MCU, PKT_LEN con +4, sin end-pad) daba TXDONE pero el beacon era invisible
-// (cont.115/116/119): no era el descriptor, era la receta.
+// Formato del URB = EXACTO al vendor RT3070 medido en USBPcap
+// (rt3070_vendor_scan.pcap, cont.138):
+//   | TXINFO (4B) | TXWI (16B) | 802.11 frame | pad a 4 | end-pad USB (4B) |
+//   TXINFO = PKT_LEN (bits0-15 = TXWI+frame+pad) | WIV(bit24) | QSEL=2(bits25-26)
+//   TXWI   = w0=0 (CCK 1 Mbps), w1=WCID 0xff | MPDU_TOTAL=frame_len | PACKETID=0
+// Despues de rt3070_init el DMA ya esta armado (USB_DMA_CFG + WPDMA_GLO_CFG en
+// el init); el vendor NO hace resetdma ni pulso MCU antes de cada frame.
+// A/B por entorno: RT3070_PACKETID=1 (feedback TX_STA_FIFO), RT3070_TX_REDMA=1
+// (bloque resetdma antiguo), RT3070_MCU_CMDS=1 (escrituras 0x308c/0x308e RT73).
 mod common;
 
 use common::*;
@@ -65,10 +64,19 @@ fn main() {
     if let Err(e) = config_channel_rt3070(&h, chan) { println!("⚠️ canal: {e:?}"); }
     let _ = enable_tx_pa(&h);
 
-    // Frame: TXINFO + TXWI + beacon + pad a 4 bytes (igual que deauth.rs)
+    // Frame: TXINFO + TXWI(16B) + beacon + pad a 4 + end-pad (vendor exacto)
     let beacon = build_beacon(&ssid, chan, mac);
-    // PACKETID=1 → el chip reporta el resultado en TX_STA_FIFO (feedback real)
-    let txwi = txwi_bytes(beacon.len() as u16, false, 1);
+    // Vendor: PACKETID=0 (sin feedback TX_STA_FIFO). RT3070_PACKETID=1 → feedback.
+    let packet_id: u32 = std::env::var("RT3070_PACKETID").ok()
+        .and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    let txwi = txwi_bytes(beacon.len() as u16, false, packet_id);
+    let txwi_hex: Vec<String> = txwi.iter().map(|b| format!("{b:02x}")).collect();
+    println!("  TXWI({}B) = {}", txwi.len(), txwi_hex.join(" "));
+    println!("  TXWI w0=0x{:08x} w1=0x{:08x} w2=0x{:08x} w3=0x{:08x}",
+        u32::from_le_bytes(txwi[0..4].try_into().unwrap()),
+        u32::from_le_bytes(txwi[4..8].try_into().unwrap()),
+        u32::from_le_bytes(txwi[8..12].try_into().unwrap()),
+        u32::from_le_bytes(txwi[12..16].try_into().unwrap()));
     let mut payload = Vec::new();
     payload.extend_from_slice(&txwi);
     payload.extend_from_slice(&beacon);
@@ -83,53 +91,67 @@ fn main() {
     println!("Beacon SSID=\"{ssid}\" chan={chan} len={}", beacon.len());
     println!("Frame TX total = {} bytes → EP 0x01", frame.len());
 
-    // resetdma medido (deauth.rs): pulso TX_CLEAR|PHY_CLEAR con TX_BUSY bajo,
-    // reaplicar el valor sano y encender TX/RX + bloque RF.
-    {
+    // resetdma antiguo: el vendor NO lo hace por TX. Solo con RT3070_TX_REDMA=1.
+    if std::env::var("RT3070_TX_REDMA").map(|v| v != "0").unwrap_or(false) {
         let cur = reg_read(&h, USB_DMA_CFG).unwrap_or(0);
         let _ = reg_write(&h, USB_DMA_CFG, (cur | 0x0008_0000 | 0x0001_0000) & !0x8000_0000);
         std::thread::sleep(std::time::Duration::from_millis(10));
         let _ = reg_write(&h, USB_DMA_CFG, USB_DMA_CFG_SANO);
         std::thread::sleep(std::time::Duration::from_millis(10));
+        // WPDMA_GLO_CFG: sin esto el MAC no drena TX (2 URBs -> timeout, TX_BUSY,
+        // TX_STA_CNT=0). Mismo enable que init_radio() tail (cont.123/cont.133).
+        let wp = reg_read(&h, WPDMA_GLO_CFG).unwrap_or(0);
+        let wp_on = wp | 0x0000_0001 | 0x0000_0004 | 0x0000_0040;
+        let _ = reg_write(&h, WPDMA_GLO_CFG, wp_on);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let wp_read = reg_read(&h, WPDMA_GLO_CFG).unwrap_or(0);
+        println!("  WPDMA_GLO_CFG: antes=0x{wp:08x} escrito=0x{wp_on:08x} leido=0x{wp_read:08x}");
         let _ = reg_write(&h, MAC_SYS_CTRL, 0x0000_000c); // TX_EN | RX_EN
         let _ = rfcsr_write(&h, 1, RFCSR1_VIVO);
     }
 
     const EP_TX: u8 = 0x01;
+    let delay_ms: u64 = std::env::var("RT3070_TX_DELAY_MS").ok()
+        .and_then(|v| v.parse().ok()).unwrap_or(20);
     let mut ok = 0;
+    let mut errs_consec = 0u32;
     let mut last_err: Option<String> = None;
     for i in 0..count {
-        // Comandos MCU medidos en la captura del vendor antes de cada TX.
-        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_ENABLE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
-        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_MODE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
-        let _ = reg_write16(&h, MCU_CMD_REG, MCU_CMD_ENABLE); let _ = reg_write16(&h, MCU_KICK_REG, MCU_KICK);
+        // Receta noviembre (0x308c/0x308e = RT73, NO el RT3070): solo A/B.
+        mcu_cmds_november(&h);
         match h.write_bulk(EP_TX, &frame, std::time::Duration::from_millis(1000)) {
             Ok(n) => {
                 ok += 1;
+                errs_consec = 0;
                 if i < 3 || i % 10 == 0 {
                     println!("  [{i}] escrito {n} bytes ✅");
                 }
             }
             Err(e) => {
                 last_err = Some(format!("{e:?}"));
-                if i < 5 {
-                    println!("  [{i}] ERR {e:?}");
-                }
+                errs_consec += 1;
+                if i < 5 { println!("  [{i}] ERR {e:?}"); }
                 // Un timeout aquí puede ser solo backpressure: reintentar en vez de romper
                 std::thread::sleep(std::time::Duration::from_millis(50));
+                if errs_consec >= 6 {
+                    println!("  [{i}] 6 errores seguidos → corto (TX atascado)");
+                    break;
+                }
             }
         }
-        // Feedback TXDONE: PACKETID=1 hace que cada frame procesado deje una
-        // entrada en TX_STA_FIFO (VALID=1, TX_SUCCESS). Drenar por frame:
-        // si se llena, el siguiente bulk OUT da timeout (medido 2026-11-22).
-        for line in drain_tx_status(&h, 8) {
-            println!("  [status] {line}");
+        // Feedback TXDONE solo si PACKETID≠0 (con 0 el vendor no lee FIFO).
+        if packet_id != 0 {
+            for line in drain_tx_status(&h, 8) {
+                println!("  [status] {line}");
+            }
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
     }
     // Drenado final
-    for line in drain_tx_status(&h, 16) {
-        println!("  [status] {line}");
+    if packet_id != 0 {
+        for line in drain_tx_status(&h, 16) {
+            println!("  [status] {line}");
+        }
     }
     println!("\n{ok}/{count} frames escritos al chip (último error: {:?})", last_err);
     if ok > 0 {

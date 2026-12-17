@@ -547,3 +547,19 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
   **Pixie:** no implementada. Hace falta M1/M2 real sobre un enlace asociado;
   no se simula. Nada de éxito sin PSK real parseada.
 
+   **Plan siguiente (criterio del proyecto, 2026-12-16; documentado, pendiente de ejecutar):**
+   - **Criterio:** priorizar antenas softmac que ya funcionaron en Linux para WPS (RT3070 primaria, RT73 secundaria). AIC8800D80 queda en segundo plano por ser fullmac (MLME en firmware, SM_CONNECT aborta). No se toma Npcap/reaver.exe como camino principal mientras la inyeccion dependa de Npcap #85.
+   - **Objetivo inmediato (F2 real):** demostrar TX 802.11 **radiada al aire** desde RT3070/WinUSB crudo (beacon o auth req visible en un sniffer/AP de control), no solo TXDONE/URB completado. Sin esta prueba no se intenta WPS.
+   - **Ruta A (recomendada):** depurar TX WinUSB crudo RT3070 hasta radiacion. Metodo: capturar USBPcap del driver vendor/Linux-good vs nuestro envio para el mismo frame; comparar TXD/TXWI, colas DMA, estado BBP/RF/MAC en el momento del TX y secuencia de inicializacion (calibracion RF, PA/LNA, potencia, canal). Hipotesis a verificar con evidencia: descriptor/cola mal programada, frame no encolado en la cola correcta, TX apagado por estado RF/BBP pese a RFCSR1=0xF1, o falta de handshake MCU/firmware para TX. Exito = frame visto en aire.
+   - **Ruta B (alternativa):** exponer inyeccion monitor usable por userspace (reaver) modificando driver/capa Windows (netr28ux o backend propio). Requiere definir interfaz de inyeccion y validar con aireplay/reaver. Mayor superficie de RE.
+
+   **Actualizacion 2026-12-16 (cont.130-136, Ruta A ejecutada):** Ruta A probada 6 veces (WinUSB crudo RT3070): RX OK; TX falla siempre (2 URBs aceptados -> timeout, `TX_STA_CNT0` sin exito, `USB_DMA_CFG` termina TX_BUSY). No es RX-URB, no batching async, no WPDMA (reg no aplica en USB), no DMA mode. Formato TXINFO/TXWI coincide con vendor. Pcaps guardados en `C:\Users\Public\rt3070_*`. Conclusion: WinUSB crudo no transmite en esta unidad/stack hoy. **Pivot recomendado: Ruta B.**
+
+   **Actualizacion 2026-12-17 (cont.138, paso 7 Ruta A + vendor pcap):** TXWI de 16 B (WCID=0xff, PACKETID=0) + TX_PWR_CFG vendor aplicados; TX sigue en 2/120 URBs y 6 Timeout, sin TXDONE, witness netsh 0 hits. El pcap vendor ground-truth (
+t3070_vendor_scan.pcap) demuestra que netr28ux escribe TODO con SINGLE_WRITE 16-bit (dos por registro 32-bit), wakeup mailbox 0x01030200+0x31, BBP siempre por MCU (H2M_BBP_AGENT), RFCSR7=0x71, RFCSR24/31=0x0b, TX_RTS_CFG=0x01ffff07 y TX con TXINFO 0x05000060/TXWI 16B. Paso 8 = replicar estilo vendor completo en un solo proceso (A/B SINGLE_WRITE vs MULTI_WRITE, wakeup vendor, BBP via MCU) + drenaje RX; si persiste, Ruta B1b (RE netr28ux send path). USBPcap1 es ciego al trafico del RT3070 tras el hub Realtek (cont.138).
+
+**Ruta B (plan concreto):** B1a parchear Npcap (npcap.sys) para permitir `pcap_sendpacket` en monitor (err 31 #85) sobre netr28ux parcheado; B1b parchear netr28ux send path NDIS si el bloqueo esta abajo. Prueba de exito: `aireplay-ng --test` o reaver obtiene TX aceptada + respuesta en red propia. B2 (backend TX alternativo en reaver) bloqueada hasta tener TX real. B3 (Linux passthrough) viable pero no prioritaria por decision usuario.
+   - **Ruta C (AIC, diferida):** solo si A se agota; requiere que SM_CONNECT asocie o un modo TX monitor con ACK real. No es reaver clasico.
+   - **Puertas de evidencia (orden):** (1) TX radiada visible al aire; (2) Auth/Assoc real (AssocResp status=0) contra AP propio; (3) EAPOL-Start/Identity/M1-M3 observado; (4) M1-M8 completo con PSK real parseada de M8. Cada puerta se registra en memory.md con captura/log.
+   - **No hacer:** no declarar exito por TXDONE/ACK firmware; no simular Pixie; no atacar redes ajenas; no kick FIRMWARE(8) en RT3070/AIC (RT73 solo excepcion ya documentada).
+

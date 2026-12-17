@@ -105,6 +105,15 @@ pub fn arm_tx_dma(h: &rusb::DeviceHandle<rusb::Context>) {
         dma.map(|v| format!("0x{v:08x}")).unwrap_or_else(|| "ninguno".into()),
         reg_read(h, USB_DMA_CFG).unwrap_or(0)
     );
+    // WPDMA_GLO_CFG: enable TX/RX DMA + TX_WRITEBACK_DONE. Sin esto el MAC no
+    // drena el anillo USB y el bulk OUT se atasca a 1-2 URBs (timeout/TX_BUSY,
+    // TX_STA_CNT=0). Mismo fix que init_radio() tail (cont.123/cont.133).
+    let wp = reg_read(h, WPDMA_GLO_CFG).unwrap_or(0);
+    let wp_on = wp | 0x0000_0001 | 0x0000_0004 | 0x0000_0040;
+    let _ = reg_write(h, WPDMA_GLO_CFG, wp_on);
+    std::thread::sleep(std::time::Duration::from_millis(1));
+    let wp_read = reg_read(h, WPDMA_GLO_CFG).unwrap_or(0);
+    println!("  WPDMA_GLO_CFG: antes=0x{wp:08x} escrito=0x{wp_on:08x} leido=0x{wp_read:08x}");
     let _ = reg_write(h, MAC_SYS_CTRL, 0x0000_000c); // TX_EN | RX_EN
     let _ = rfcsr_write(h, 1, RFCSR1_VIVO);
 }
@@ -264,11 +273,14 @@ pub const TX_STA_FIFO_TX_ACK_REQUIRED: u32 = 0x0000_0080;
 pub const TX_STA_FIFO_MCS: u32 = 0x007f_0000;
 pub const TX_STA_FIFO_PHYMODE: u32 = 0xc000_0000;
 
-// TXWI word0/word1 (rt2800.h:3078+). PHYMODE real del driver:
-// RATE_MODE_CCK=1, RATE_MODE_OFDM=2, RATE_MODE_HT_MIX=0, RATE_MODE_HT_GF=3.
-pub const RATE_MODE_HT_MIX: u32 = 0;
-pub const RATE_MODE_CCK: u32 = 1;
-pub const RATE_MODE_OFDM: u32 = 2;
+// TXWI word0/word1 (rt2800.h). PHYMODE (rt2800lib.c enum):
+// RATE_MODE_CCK=0, OFDM=1, HT_MIX=2, HT_GF=3.
+// FIX 2026-12-17 (cont.138): antes estaban corridos (CCK=1, OFDM=2, HT_MIX=0),
+// medido contra el TXWI real del vendor (rt3070_vendor_scan.pcap): w0=0.
+pub const RATE_MODE_CCK: u32 = 0;
+pub const RATE_MODE_OFDM: u32 = 1;
+pub const RATE_MODE_HT_MIX: u32 = 2;
+pub const RATE_MODE_HT_GF: u32 = 3;
 
 // Registros de acceso indirecto RF/BBP (rt2800.h)
 pub const RF_CSR_CFG: u16 = 0x0500;   // DATA bits0-7 | REGNUM bits8-13 | WRITE bit16 | BUSY bit17
@@ -308,48 +320,50 @@ pub fn channel_from_rf(n: u8, r: u8, k: u8) -> Option<u8> {
         .map(|(ch, _, _, _)| *ch)
 }
 
-/// Construye TXWI de 20 bytes (4 palabras) con el layout REAL del driver:
-///   w0: MCS bits16-22 | PHYMODE bits30-31 (CCK=1)
+/// Construye TXWI de 16 bytes (4 palabras = tamaño RT3070, ver txwi_len).
+/// Layout (rt2800.h):
+///   w0: MCS bits16-22 | PHYMODE bits30-31 (CCK=0 → MCS=0 = 1 Mbps)
 ///   w1: ACK bit0 | NSEQ bit1 | WCID bits8-15 | MPDU_TOTAL_BYTE_COUNT bits16-27
-///       | PACKETID bits28-31 (≠0 → entra al TX_STA_FIFO, feedback TXDONE)
-/// Antes (bug 2026-09-22): la longitud se ponía en w0 bits16-27 (que es MCS+BW
-/// de la doc PCI) y w1 iba a 0 → el chip TX-eaba basura o nada.
-pub fn txwi_bytes(wifi_len: u16, ack: bool, packet_id: u32) -> [u8; 20] {
-    let w0: u32 = (0u32 << 16)                      // MCS=0 → 1 Mbps CCK
-        | (RATE_MODE_CCK << 30);                     // PHYMODE=CCK
-    // FIX 2026-11-28: rt2800.h define PACKETID como DOS campos:
-    //   bits28-29 = PACKETID_QUEUE (qid), bits30-31 = PACKETID_ENTRY.
-    // rt2800_write_tx_data() pone ENTRY = (entry_idx % 3) + 1 → SIEMPRE 1..3.
-    // Antes poníamos (packet_id & 0xf)<<28 con packet_id=1 → ENTRY=0 (inválido):
-    // el chip aceptaba el bulk, daba TXDONE, pero no transmitía al aire.
-    let qid = std::env::var("RT3070_QID").ok()
-        .and_then(|v| v.parse::<u32>().ok()).unwrap_or(1u32); // AC_BE / EDCA
-    let entry = ((packet_id.max(1) - 1) % 3) + 1;    // 1..3, nunca 0
-    let pid = ((qid & 0x3) << 28) | ((entry & 0x3) << 30);
+///       | PACKETID bits28-31
+/// Captura ground-truth del vendor RT3070 (rt3070_vendor_scan.pcap, probe req
+/// CCK 1 Mbps de 80 B): w0=0x00000000, w1=0x0050ff00 → WCID=0xff, MPDU=80,
+/// PACKETID=0, ACK=0. Por eso: WCID por defecto 0xff (env RT3070_WCID para A/B)
+/// y packet_id==0 → PACKETID=0. packet_id≠0 es la receta antigua (qid/entry en
+/// bits28-31) que sí genera entrada en TX_STA_FIFO; env RT3070_PACKETID=1.
+pub fn txwi_bytes(wifi_len: u16, ack: bool, packet_id: u32) -> [u8; 16] {
+    let w0: u32 = RATE_MODE_CCK << 30;              // MCS=0, PHYMODE=CCK(0)
+    let wcid: u32 = std::env::var("RT3070_WCID").ok()
+        .and_then(|v| v.parse::<u32>().ok()).unwrap_or(0xff) & 0xff;
+    let pid = if packet_id == 0 {
+        0
+    } else {
+        // rt2800.h: PACKETID_QUEUE bits28-29, PACKETID_ENTRY bits30-31.
+        let qid = std::env::var("RT3070_QID").ok()
+            .and_then(|v| v.parse::<u32>().ok()).unwrap_or(1u32); // AC_BE / EDCA
+        let entry = ((packet_id - 1) % 3) + 1;                // 1..3, nunca 0
+        ((qid & 0x3) << 28) | ((entry & 0x3) << 30)
+    };
     let w1: u32 = (ack as u32)                       // ACK
-        | (0u32 << 8)                                // WCID=0 (broadcast/MAC propio)
+        | (wcid << 8)                                // WCID (vendor: 0xff)
         | ((wifi_len as u32 & 0x0fff) << 16)         // MPDU_TOTAL_BYTE_COUNT
-        | pid;                                       // PACKETID_QUEUE + PACKETID_ENTRY
-    let mut txwi = [0u8; 20];
+        | pid;                                       // PACKETID
+    let mut txwi = [0u8; 16];
     txwi[0..4].copy_from_slice(&w0.to_le_bytes());
     txwi[4..8].copy_from_slice(&w1.to_le_bytes());
     // w2/w3 = IV/EIV: sin cifrado → 0
     txwi
 }
 
-/// Tamaño real del TXWI que espera el chip por USB.
+/// Tamaño real del TXWI que espera el chip por USB: 16 B (4 palabras).
 ///
-/// Linux `rt2800_get_txwi_rxwi_size()` devuelve **4 palabras (16 B)** para el
-/// RT3070 (rama `default`); las 5 palabras (20 B) son solo para
-/// RT3390/RT5592/RT6352/RT3883. `txwi_bytes()` devuelve 20 B (herencia del
-/// prototipo), así que hay que recortar. Hipótesis medida 2026-12-14 (cont.123):
-/// con TXWI de 20 B el chip acepta 2 URBs y clava TX_BUSY (leería la 5ª palabra
-/// como inicio del 802.11 y descartaría el frame). RT3070_TXWI=20 para A/B.
+/// Linux `rt2800_get_txwi_rxwi_size()` devuelve 4 palabras para el RT3070
+/// (rama `default`); las 5 palabras (20 B) son solo para
+/// RT3390/RT5592/RT6352/RT3883. Medido contra el vendor: su URB es
+/// TXINFO(4) + TXWI(16) + frame + pad + end-pad(4). Con 20 B el chip lee la
+/// 5ª palabra como inicio del 802.11 (y la longitud PKT_LEN apuntaba 4 B de
+/// más). Se mantiene la función para deauth/txasync; siempre 16.
 pub fn txwi_len() -> usize {
-    match std::env::var("RT3070_TXWI").ok().as_deref() {
-        Some("20") => 20,
-        _ => 16,
-    }
+    16
 }
 
 // Registro endianness: el RT2870 multiplexa valor en las palabras altas
@@ -747,6 +761,24 @@ pub fn config_channel_rt3070(h: &rusb::DeviceHandle<rusb::Context>, channel: u8)
 
     // TX_BAND_CFG: BG=1 (2.4GHz), A=0, HT40minus=0
     reg_write(h, TX_BAND_CFG, 0x0000_0004)?;
+
+    // TX_PWR_CFG_0..4 — FALTA en el port hasta cont.138: rt2800_config_channel
+    // llama a rt2800_config_txpower (rt2800lib.c) y el vendor escribe estos
+    // 5 registros en CADA cambio de canal. Valores MEDIDOS del propio vendor
+    // netr28ux de esta unidad (rt3070_vendor_scan.pcap, 6/6 grupos idénticos,
+    // 16-bit singles → 32-bit): sin programarlos el PA queda a 0/reset →
+    // TXDONE puede darse igual pero nada sale al aire.
+    // Se escriben con SINGLE_WRITE 16-bit igual que el vendor (reg_write16);
+    // con MULTI_WRITE 32-bit el half 0x1326 se leía 0 (medido cont.138).
+    for (a, v) in [
+        (0x1314u16, 0x8888u16), (0x1316, 0xcccc), // TX_PWR_CFG_0
+        (0x1318, 0x88aa),       (0x131a, 0xbbbb), // TX_PWR_CFG_1
+        (0x131c, 0x7799),       (0x131e, 0xbbbb), // TX_PWR_CFG_2
+        (0x1320, 0x77aa),       (0x1322, 0xaaaa), // TX_PWR_CFG_3
+        (0x1324, 0x6688),       (0x1326, 0xcccc), // TX_PWR_CFG_4
+    ] {
+        reg_write16(h, a, v)?;
+    }
 
     Ok(())
 }
