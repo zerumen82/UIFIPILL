@@ -618,7 +618,8 @@ fn main() {
             let _ = send(&h, &auth_frame, false);
             for w in listen(&h, 700) {
                 let (ft,sub,_,_) = fc_of(&w);
-                if ft==0 && sub==11 && w[10..16]==bssid && w.len()>=30 { auth_status = Some(u16::from_le_bytes([w[28],w[29]])); }
+                if ft==0 && sub==11 && w[10..16]==bssid && w.len()>=30 { // Auth Resp body: AuthAlg(2)@24 + Seq(2)@26 + Status(2)@28.
+                auth_status = Some(u16::from_le_bytes([w[28], w[29]])); }
             }
         }
         // Assoc
@@ -632,7 +633,8 @@ fn main() {
             let _ = send(&h, &assoc_frame, false);
             for w in listen(&h, 1500) {
                 let (ft,sub,_,_) = fc_of(&w);
-                if ft==0 && (sub==1||sub==3) && w[10..16]==bssid && w.len()>=28 { assoc_status = Some(u16::from_le_bytes([w[26],w[27]])); println!("Assoc Response status={:?}", assoc_status); }
+                if ft==0 && (sub==1||sub==3) && w[10..16]==bssid && w.len()>=28 { // Assoc/Reassoc Resp body: Capability(2)@24 + Status(2)@26 + AID(2)@28.
+                assoc_status = Some(u16::from_le_bytes([w[26], w[27]])); println!("Assoc Response sub={sub} status={:?}", assoc_status); }
             }
         }
         let associated = assoc_status == Some(0);
@@ -771,7 +773,7 @@ fn main() {
         let _ = send(&h, &auth_frame, false);
         for w in listen(&h, 700) {
             let (ft, sub, _, _) = fc_of(&w);
-            if ft == 0 && sub == 11 && w[10..16] == bssid && w.len() >= 30 {
+            if ft == 0 && sub == 11 && w[10..16] == bssid && w.len() >= 30 { // Auth Resp body: AuthAlg(2)@24 + Seq(2)@26 + Status(2)@28.
                 let status = u16::from_le_bytes([w[28], w[29]]);
                 auth_resp_count += 1;
                 auth_status = Some(status);
@@ -803,7 +805,7 @@ fn main() {
         frames_total += rx.len();
         for w in &rx {
             let (ft, sub, _, _) = fc_of(w);
-            if ft == 0 && (sub == 1 || sub == 3) && w[10..16] == bssid && w.len() >= 28 {
+            if ft == 0 && (sub == 1 || sub == 3) && w[10..16] == bssid && w.len() >= 28 { // Assoc/Reassoc Resp body: Capability(2)@24 + Status(2)@26 + AID(2)@28.
                 let status = u16::from_le_bytes([w[26], w[27]]);
                 assoc_status = Some(status);
                 println!("Assoc Response sub={sub} status={status}");
