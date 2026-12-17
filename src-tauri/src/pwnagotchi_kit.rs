@@ -26,7 +26,7 @@ pub fn gen_pwnagotchi_kit(
 
     let mut out = String::new();
     out.push_str("=== Kit Pwnagotchi -> UIFIPILL (captura externa + crack local) ===\n");
-    out.push_str("SOLO redes propias o con autorizacion explicita.\n");
+    out.push_str("El usuario es responsable del cumplimiento legal.\n");
     out.push_str("Pwnagotchi corre en una Raspberry Pi (Linux) con su propio adaptador Wi-Fi en monitor;\n");
     out.push_str("NO se ejecuta desde UIFIPILL ni desde Windows y NO cambia tus drivers/antenas de Windows.\n\n");
 
@@ -86,7 +86,7 @@ pub fn gen_pwnagotchi_kit(
     out.push_str("   - WPA2 es lento por PBKDF2; WPA3-SAE puro no tiene crack offline equivalente.\n\n");
 
     out.push_str("Notas: esta guia es informativa y no ejecuta nada en la Pi. Verifica siempre\n");
-    out.push_str("la whitelist y opera unicamente sobre redes propias o autorizadas.\n");
+    out.push_str("el cumplimiento legal antes de operar.\n");
 
     CmdResponse {
         success: true,

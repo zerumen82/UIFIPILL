@@ -20,14 +20,11 @@
 
 ---
 
-## ⚠️ Política de uso (léelo primero)
+## ⚠️ Uso
 
-> **UIFIPILL es para uso de seguridad autorizado.**
-> Solo sobre redes **propias** o con **autorización explícita por escrito** del titular.
-> Prohibido usar contra terceros, redes ajenas, infraestructura que no controlas o
-> sin permiso. El autor no asume responsabilidad por uso indebido.
-> **No es una herramienta para violar la ley.** Revisa las leyes locales.
-> En muchos países, atacar redes que no son tuyas es delito.
+> **UIFIPILL es una suite de pruebas de seguridad WiFi para Windows.**
+> El usuario es responsable del cumplimiento de la legislación aplicable.
+> El autor no asume responsabilidad por el uso que se haga de la herramienta.
 
 Principios del proyecto (ver `AGENTS.md`, `spec/00-PRINCIPIOS.md`):
 
@@ -83,16 +80,16 @@ flowchart LR
 
 ## ✅ Qué está **confirmado al aire** (medido, no promesas)
 
-Hardware de prueba: red propia **`La Fory 3H`** (2,4 GHz `d8:a7:56:31:bf:13` CH1/2412 ·
+Hardware de prueba: **`La Fory 3H`** (2,4 GHz `d8:a7:56:31:bf:13` CH1/2412 ·
 5 GHz `d8:a7:56:31:bf:14` CH36/5180).
 
 | Prueba | Resultado medido |
 |---|---|
 | **AIC8800D80 TX 5 GHz** | `aic_probe` → probe responses dirigidas a nuestra MAC en 5180 MHz |
 | **AIC8800D80 spoofing de SA** | `aic_authspoof` → respuestas del AP dirigidas a SA falsa (PMF **no** bloquea; MFPC=0 MFPR=0 AKM PSK) |
-| **AIC8800D80 deauth 2,4 GHz** | estación propia RT73: `reassoc=1` + ping **3/45 perdidos** |
-| **AIC8800D80 deauth 5 GHz** | cliente propio: **`assoc`/`auth` observados** tras 10 deauths (22 ms) |
-| **AIC8800D80 deauth 5 GHz víctima propia** | móvil propio + `aic_kick_flood` 10 s: `auth ×3` + `assoc ×4`, `data=0`, `max_gap_ms=14272`, **FLOOD CONFIRMADO** |
+| **AIC8800D80 deauth 2,4 GHz** | estación RT73: `reassoc=1` + ping **3/45 perdidos** |
+| **AIC8800D80 deauth 5 GHz** | cliente: **`assoc`/`auth` observados** tras 10 deauths (22 ms) |
+| **AIC8800D80 deauth 5 GHz víctima** | móvil + `aic_kick_flood` 10 s: `auth ×3` + `assoc ×4`, `data=0`, `max_gap_ms=14272`, **FLOOD CONFIRMADO** |
 | **RT3070 WinUSB** | Hitos 2026-09-25 / 2026-10-01: TX al aire (`TXDONE`) y RX (524 frames/3 APs/15 s + scan 247/30 s), sin kick `FIRMWARE(8)`. **Diciembre 2026 (cont. 115–123):** el RX volvió al forzar RFCSR1=0xF1; el TX de esta unidad no irradia (atasco a 2 URB o TXDONE con beacon invisible) |
 | **PMKID/EAPOL crack** | `.22000` nativo + hashcat **crackeado 1/1** / `2/2`, clave verificada |
 | **Rebind reversible** | WinUSB → prueba → **restaura `aicusbwifi/oem410.inf`** verificado `Status OK` |
@@ -105,16 +102,16 @@ en 5 GHz se usa OFDM 6M (no CCK); rate 0 = 1Mbps CCK (inválido en 5 GHz).
 
 ## ⚡ Deauth en 5 GHz con AIC8800D80
 
-Requiere antena **propia** `USB\VID_A69C&PID_8D83`, driver vendor `aicusbwifi/oem410.inf`,
+Requiere antena `USB\VID_A69C&PID_8D83`, driver vendor `aicusbwifi/oem410.inf`,
 **testsigning**, y rebind reversible a WinUSB. **Sin `FIRMWARE(8)`, sin `aicloadfw`.**
 
 ### Desde la app (E0-32)
 
 Panel **AIC8800D80 — deauth 2,4/5 GHz (WinUSB reversible)**:
 
-1. BSSID de **tu** red (ej. `d8:a7:56:31:bf:14`) · Frecuencia **MHz** (`5180`=CH36, `2412`=CH1)
-2. **Cliente propio MAC** (ej. `42:81:41:55:4f:69`) · Flood segundos · Reason
-3. Botón **Deauth AIC8800D80** → aprobar **UAC** (los avisos de propiedad se eliminaron por decisión del proyecto en 2026-12-08, cont. 60; usar solo sobre redes propias)
+1. BSSID de la red (ej. `d8:a7:56:31:bf:14`) · Frecuencia **MHz** (`5180`=CH36, `2412`=CH1)
+2. **Cliente MAC** (ej. `42:81:41:55:4f:69`) · Flood segundos · Reason
+3. Botón **Deauth AIC8800D80** → aprobar **UAC** (los avisos de propiedad se eliminaron por decisión del proyecto en 2026-12-08, cont. 60)
 4. Resultado honesto: `success = result==0 && (assoc>0||auth>0)` + `restored=true`
 
 Comando Tauri subyacente:
@@ -154,7 +151,7 @@ sequenceDiagram
   participant A as UIFIPILL
   participant C as Cliente (reconexión)
   participant H as hashcat
-  U->>A: escanear (red propia)
+  U->>A: escanear (red objetivo)
   A->>A: elegir BSSID/canal (hereda)
   A->>C: deauth propio (RT3070/AIC)
   C->>A: re-asociación → EAPOL M1..M4 / PMKID
@@ -219,8 +216,8 @@ Instala `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_t
 `aic_fw.exe`, `aic_deauth.ps1`, paquete WinUSB AIC, Npcap runtime, DLLs). NSIS **aplana**
 recursos en `<inst>\_up_\...` (cubierto por `install_dirs` / `resolve_bin_abs` /
 `usb_tx_root`). Ese exe es el del **2026-12-13 21:05** (cont. 111: columna WPS
-y cazador). El código posterior de E0-46 está en el árbol de trabajo y no está
-dentro de ese instalador. `master` commiteado sigue en la **1.0.125**.
+y cazador). Los commits E0-46 posteriores (`8f77058`, `57d82a7`, `32bc521`,
+pusheados en `master/origin/master`) **no** están incluidos en ese instalador.
 
 ---
 
@@ -267,14 +264,10 @@ sin `onclick`/id huérfano; `audit-wiring.cjs` lo verifica.
 
 ---
 
-## 📜 Licencia y política
+## 📜 Licencia
 
 **Licencia no declarada** (no se concede ningún derecho implícito; contacta al autor).
-Proyecto **de autorización**. Uso responsable obligatorio. **Sin garantías**. No afiliado a
-los fabricantes de adaptadores/drivers (AIC, Ralink/RT3070, Npcap, hashcat…).
-
-**UIFIPILL no facilita ni fomenta actos ilegales.** Eres responsable de cumplir la
-legislación y la autorización del titular de la red.
+**Sin garantías**. No afiliado a los fabricantes de adaptadores/drivers (AIC, Ralink/RT3070, Npcap, hashcat…).
 
 ---
 

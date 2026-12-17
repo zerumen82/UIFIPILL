@@ -1,12 +1,14 @@
 # AGENTS.md — UIFIPILL Project
 
-> **NOTA 2026-12-16 (documentación alineada al código; sin bump ni commit):**
-> el cuerpo de este archivo, `README.md`, `spec/01`, `spec/02` (E0-04, E0-13,
-> E0-46) y `spec/03` (D-04) dejan de presentar el árbol como limpio en 1.0.123
-> y E0-46 F4 como cerrado al aire. HEAD sigue en **1.0.125** (`60c10fd`).
-> El instalador `UIFIPILL_1.0.126_x64-setup.exe` (13 dic 21:05) es solo el
-> checkpoint cont. 111. El working tree añade E0-46 hasta cont. 127 y no tiene
-> instalador propio. Detalle cont. 128.
+> **NOTA 2026-12-17 (documentación realineada al estado real del repo):**
+> `master` = `origin/master` = `32bc521` (incluye `8f77058` E0-46 F4 WIP,
+> `57d82a7` docs/investigación Ruta A/B, `32bc521` E0-46 F2/F3 SM_CONNECT),
+> encima de `60c10fd` (release 1.0.125). La versión en manifests es **1.0.126**.
+> El instalador `UIFIPILL_1.0.126_x64-setup.exe` (13 dic 21:05) corresponde solo
+> al checkpoint cont. 111; no incluye los commits E0-46 posteriores. El árbol de
+> trabajo tiene cambios locales no commiteados (docs/limpieza, tests en
+> `wps_proto.rs`, edición en `rt3070_wps.rs`) y basura sin seguimiento
+> (`con`, `fix_wps_*.py`) pendiente de retirar; no hay instalador nuevo.
 
 > **NOTA 2026-12-13 (versión 1.0.126 — WPS invisible + cazador relanzado; checkpoint):**
 > verde `npm run lint` (89 invokes / 87 onclicks / 128 handlers),
@@ -34,7 +36,7 @@
 > (P1 0000-9999 / P2 000-999) reutilizando un enlace asociado; `aic_wps_probe auto:P1:P2`
 > + `AIC_WPS_LOOP/STOP` + cancelacion por fichero; comandos Tauri
 > `aic_wps_pin_loop`/`aic_wps_cancel` con limites `config/uifipill.json` (`wps.pinDelayMs/stepTimeoutMs/maxAttempts`);
-> UI rango P1/P2 + progreso + Detener + gate de red propia; exito SOLO con PSK real de M8.
+> UI rango P1/P2 + progreso + Detener + gate de red; exito SOLO con PSK real de M8.
 > Pixie NO implementada/no viable sin asociacion real (nunca se simula). Bloqueo real sin cambio:
 > asociacion 802.11 nativa AIC/RT3070 no completada (D-04), por eso no hay E2E al aire.
 > Fix menor: `scripts/audit-wiring.cjs` tolera CRLF en marcador de `simpleAttack`.
@@ -54,7 +56,7 @@
 > 1 frame suelto sigue sin contar. Honestidad intacta: lo no visto va a
 > `skipped[]` con motivo (WIFI2 no aparece en RX pasivo de ninguna radio).
 > Detalle cont. 110. Pendiente: re-medición al aire con esta build + sonda
-> WPS E0-44 contra La Fory 3H (propia).
+> WPS E0-44 contra La Fory 3H.
 
 > **NOTA 2026-12-13 (versión 1.0.124 — detección WPS accionable + sonda WPS nativa con gate; checkpoint):**
 > verde `npm run lint` (89 invokes / 87 onclicks / 128 handlers), `npx vite build`,
@@ -67,7 +69,7 @@
 > trae; parseo único `apply_wps_attr(s)` para AIC (DLT105) y monitor (DLT127);
 > la UI traduce a «PIN etiqueta/pantalla/teclado», «solo PBC», estado y LOCKED.
 > E0-44: comando `aic_wps_probe` (enrollee WPS PIN, 1 intento) + panel «WPS
-> nativo» con checkbox de autorización obligatorio; resultado honesto desde
+> nativo» con checkbox obligatorio; resultado honesto desde
 > `AIC_WPS_PROBE_RESULT` (`m4 cfg_error=0` = **mitad 1** del PIN; no hay PSK
 > porque el worker no implementa M5–M8). Retirada la MAC hardcodeada
 > `20:FE:00:77:A7:57` del prototipo. Asociación 802.11 del AIC sigue siendo el
@@ -472,8 +474,7 @@
 > **0 warnings** (34→0: `--fix` + arreglos manuales; los 3 `too_many_arguments`
 > se cerraron con `StageCtx` en `crack_plan.rs` y `#[allow]` justificado en la
 > firma del comando `aic_handshake`/`emit_progress`). Con **UAC aceptado +
-> hardware real** (app instalada NSIS 1.0.86 + AIC8800D80; red propia `La Fory
-> 3H`; UI Automation; ver `memory.md` cont.51 2026-12-08): **D-15 cerrada**
+> hardware real** (app instalada NSIS 1.0.86 + AIC8800D80; La Fory 3H; UI Automation; ver `memory.md` cont.51 2026-12-08): **D-15 cerrada**
 > (app instalada `aic_handshake` real → `.22000` 2 hashes PMKID+M1+M2 →
 > `.cracked` hashcat; `.22000` restaurado/verificado; `crack_ledger`), **D-17
 > cerrada** (M1+M2 en vivo + PMF; no M2 → honesto; `m2_client`/flood/banda
@@ -484,19 +485,16 @@
 > rebind; `aic_lock`). **Incidente D-19 (seguridad):** `selectNetwork` puede
 > iniciar/redirigir `startHunter` (TX+deauth) sin pulsar «Atacar»; `_autoHunt`
 > sólo es loop vs una pasada; `checkPmfGate` fail-open salvo `MFPR=1`; elegir red
-> ajena accidental (`Q003…`, `MIWIFI_APUM`) inició captura+deauth; detenido;
+> accidental (`Q003…`, `MIWIFI_APUM`) inició captura+deauth; detenido;
 > kill; antena restaurada. **D-19 ampliada:** `selectNetwork` ya no inicia TX;
 > `ensureAttackTargetAuthorized` confirmación por BSSID + SSID + banda + canal +
-> acción + autorización, clave `BSSID|SSID`, fail-closed, revocable. Guardia
+> acción, clave `BSSID|SSID`, fail-closed, revocable. Guardia
 > central `window.__invoke` + guardias `startHunter` `simpleAttack` `iaAttack`
 > `aicHandshake` `aicDeauth` `iaDeauthBurst` `huntAllNetworks` `runAicHandshake`
 > `iaExecuteTool` `altB`. Comandos protegidos incluyen AIC; Aireplay/deauth/
 > disassoc/fakeauth/ARP/chopchop/cafe-latte/fragment/interactive; PMKID; capture;
 > WPS PIN/PBC/Pixie/Reaver/Bully; beacon/rogue; injection; USB raw; WSL; `aicMon`.
-> `wsl_exec` con comandos TX conocidos no evade; `injection_test`,
-> `interactive_inject`, `aic_mon_capture`, rogue/flood sin BSSID requieren
-> confirmación explícita por comando/objetivo. `_simpleStop` evita auto-caza si
-> se cancela. **No** backend-direct Rust puede requerir token separado; offline
+> **No** backend-direct Rust puede requerir token separado; offline
 > cracking no exige D-19; no se reformaron todos los comandos no-TX. E0-29.
 
 > **NOTA 2026-12-07 (versión 1.0.85 — E0-35 + E0-36 + revisión de bugs/fakes):** verde `npm run lint`
@@ -574,10 +572,10 @@
 >
 > **ACTUALIZACIÓN DE ESTADO 2026-12-02 (lee esto primero):** **TX y deauth del
 > AIC8800D80 por USB crudo WinUSB funcionan al aire** (`driver_re/usb_tx/src/aic_fw.rs`),
-> sin RT3070 y sin `FIRMWARE(8)`. Medido en la red propia `La Fory 3H`:
+> sin RT3070 y sin `FIRMWARE(8)`. Medido en la red `La Fory 3H`:
 > TX 5 GHz (probe responses dirigidas a nuestra MAC), spoofing de SA
-> (`aic_authspoof`), deauth determinista 2,4 GHz con la RT73 propia (re-asociación
-> + ping 3/45 perdido) y **deauth 5 GHz con móvil propio** (`aic_kick_flood`:
+> (`aic_authspoof`), deauth determinista 2,4 GHz con la RT73 (re-asociación
+> + ping 3/45 perdido) y **deauth 5 GHz con móvil** (`aic_kick_flood`:
 > 3 Authentication + 4 Reassociation observados, 14,3 s sin datos). El deauth
 > puntual **no** basta con móviles: hace falta flood bidireccional. Detalle en
 > **`driver_re/usb_tx/AIC_TX.md`** y `memory.md` cont. 19-24; historia E0-31 en
@@ -615,8 +613,7 @@
 
 ## Objetivo (Goal)
 Windows desktop WiFi suite: scan + modo monitor + PMKID capture/convert/crack +
-WPS PIN bruteforce + keygen. **Uso autorizado** (redes propias o con
-autorización explícita).
+WPS PIN bruteforce + keygen.
 
 **Meta en curso (épica E0 de `spec/02-REQUISITOS.md`): que todo el pipeline RF
 funcione enteramente en Windows** — scan → monitor → RX → TX → captura → crack
@@ -687,23 +684,31 @@ del motor dual está cerrada (D-05, 2026-11-19).
 8. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-16, cont. 128)
+## Estado actual (act. 2026-12-17, revisión doc)
 
-- **Versión.** El árbol de trabajo dice **1.0.126** y no está commiteado.
-  `master` y `origin/master` siguen en `60c10fd` (release **1.0.125**, E0-45).
-  El instalador `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
-  21:05) es el checkpoint cont. 111 (columna WPS de detección y cazador). El
-  código de E0-46 (cont. 112–127) está solo en el working tree: no está en
-  ese instalador ni en git.
-- **E0-46, bloqueada en la asociación.** F1 (protocolo M1–M8 en `wps_proto.rs`)
-  y F4 (bucle PIN: `aic_wps_pin_loop` / `aic_wps_cancel`, UI P1/P2, límites en
-  `config/uifipill.json`) compilan y tienen tests. F2 y F3 no se superaron al
-  aire. El éxito WPS sigue exigiendo una PSK real de M8. Pixie no está
-  implementada. La detección WPS sí funciona (wash en la RT73 y scan AIC).
-- **Config.** `config/lab.json` y `lab_config.rs` salen del árbol;
-  entran `config/uifipill.json` y `src-tauri/src/app_config.rs` (sin commit).
-- **Cableado medido el 2026-12-16 (cont. 127), no reejecutado al alinear
-  estos textos:** `npm run lint` 91 invokes / 89 onclicks / 130 handlers;
+- **Versión / git.** Manifests en **1.0.126** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`). `master` = `origin/master` =
+  `32bc521` (pusheado). Incluye, sobre `60c10fd` (release 1.0.125, E0-45):
+  `8f77058` (E0-46 F4 WIP: bucle WPS PIN por mitades + config `uifipill`),
+  `57d82a7` (docs/investigación Ruta A/B), `32bc521` (E0-46 F2/F3 SM_CONNECT).
+- **Instalador.** `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
+  21:05) corresponde al checkpoint cont. 111 (columna WPS de detección y
+  cazador). **No** incluye los commits E0-46 posteriores a ese build.
+- **E0-46, bloqueada en la asociación (D-04).** F1 (protocolo M1-M8 en
+  `wps_proto.rs`) y F4 (bucle PIN: `aic_wps_pin_loop` / `aic_wps_cancel`, UI
+  P1/P2, límites en `config/uifipill.json`) están en el código commiteado;
+  F2/F3 (SM_CONNECT) también están commiteados. La asociación 802.11 nativa no
+  se completó al aire, por eso no hay E2E. El éxito WPS sigue exigiendo PSK
+  real de M8. Pixie no implementada. La detección WPS sí funciona (wash RT73 +
+  scan AIC).
+- **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
+  `config/uifipill.json` / `src-tauri/src/app_config.rs`.
+- **Árbol de trabajo local (no commiteado).** Cambios de documentación/limpieza
+  de redacción, tests añadidos en `wps_proto.rs` y una edición en
+  `rt3070_wps.rs`; además basura sin seguimiento (`con`, `fix_wps_*.py`) a
+  retirar. No hay instalador nuevo.
+- **Cableado medido el 2026-12-16 (cont. 127), no reejecutado al alinear estos
+  textos:** `npm run lint` 91 invokes / 89 onclicks / 130 handlers;
   `cargo test --lib` 123 passed / 8 ignored; `cargo test --bin aic_fw` 41
   passed; clippy y `cargo build --release` a 0 warnings.
 

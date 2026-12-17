@@ -146,7 +146,7 @@ pub struct ProbeResult {
 }
 
 /// Intenta asociarse con una clave falsa para provocar el 4-way handshake de un
-/// AP SIN clientes, capturando EAPOL en la propia interfaz managed (DLT 1).
+/// AP SIN clientes, capturando EAPOL en la interfaz managed (DLT 1).
 /// El perfil es temporal (nombre único) y se borra siempre al terminar.
 #[allow(dead_code)]
 pub async fn wifi_probe_trigger(

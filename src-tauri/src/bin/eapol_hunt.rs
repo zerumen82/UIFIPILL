@@ -1,6 +1,6 @@
 //! eapol_hunt: captura 802.11 nativa (Npcap, RT73 monitor) + conversión a
-//! `.22000`. Opcionalmente provoca reconexiones de un cliente Windows propio
-//! (`netsh wlan connect`) para generar EAPOL M1/M2 reales. Solo redes propias/autorizadas.
+//! `.22000`. Opcionalmente provoca reconexiones de un cliente Windows
+//! (`netsh wlan connect`) para generar EAPOL M1/M2 reales.
 //!
 //! uso: eapol_hunt <guid_monitor> <segs> <out.pcap> <out.22000> [iface_cliente] [nombre_red]
 use uifipill_lib::capture::native_capture;

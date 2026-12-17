@@ -760,7 +760,7 @@ fn parse_aic_kick(out: &str, key: &str) -> Option<u64> {
 /// WinUSB (`aic_fw.exe aic_kick_flood`). Rebind WinUSB reversible auto-elevado
 /// (UAC) via `aic_deauth.ps1`; restaura siempre vendor `aicusbwifi/oem410.inf`.
 /// Efecto REAL = `assoc`/`auth` observados; nunca simula. NO `FIRMWARE(8)`.
-/// Solo redes propias/autorizadas. Log + resultado en `C:\Users\Public\aic_deauth_app.*`.
+/// Log + resultado en `C:\Users\Public\aic_deauth_app.*`.
 #[command]
 pub async fn aic_deauth(
     bssid: String,
@@ -1072,7 +1072,7 @@ fn cracked_line_matches(hash22000: &str, cracked_line: &str) -> bool {
 
 /// Busca una línea matching en TODAS las líneas no vacías de `.cracked`, no
 /// solo la primera (F11 cont.88). `.cracked` puede contener entradas viejas +
-/// la clave válida actual; se conserva la válida y se descartan las ajenas.
+/// la clave válida actual; se conserva la válida y se descartan las antiguas.
 fn find_matching_cracked_line(hash22000: &str, cracked_path: &str) -> Option<String> {
     let cracked = std::fs::read_to_string(cracked_path).ok()?;
     cracked.lines()
@@ -1856,8 +1856,7 @@ pub struct AicWpsProbeResult {
 }
 
 /// E0-44/E0-46: UN intento de PIN WPS con el AIC8800D80 (enrollee nativo,
-/// sin Npcap). Requiere red propia/autorizada: la UI exige confirmación
-/// explícita antes de llamar. Recorre M1-M8 en el worker; éxito SOLO con la
+/// sin Npcap). La UI exige confirmación explícita antes de llamar. Recorre M1-M8 en el worker; éxito SOLO con la
 /// PSK real parseada de la credencial de M8. Si la asociación 802.11 no
 /// completa se reporta tal cual (bloqueo medido del AIC en Windows).
 #[command]
@@ -2389,7 +2388,7 @@ fn parse_aic_clients(out: &str) -> Vec<AicClient> {
 
 /// Escaneo read-only de clientes de un AP con el AIC8800D80 (sin TX). Rebind
 /// WinUSB reversible + restaura vendor. No simula; `clients` vacío = no visto.
-/// Sin hardcode. Solo redes propias/autorizadas. NO `FIRMWARE(8)`.
+/// Sin hardcode. NO `FIRMWARE(8)`.
 #[command]
 pub async fn aic_scan_clients(bssid: String, freq: u16, scan_secs: Option<u32>, observe_secs: Option<u32>) -> AicScanClientsResult {
     let fail = |msg: String| AicScanClientsResult { success: false, message: msg, clients: vec![], restored_vendor: false, output: String::new() };

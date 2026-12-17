@@ -69,7 +69,7 @@ fn dnsmasq_conf(gateway: &str) -> String {
 
 fn portal_html(ssid: &str) -> String {
     format!(
-        r#"<!-- UIFIPILL Evil Twin — portal. SOLO redes propias. -->
+        r#"<!-- UIFIPILL Evil Twin — portal. -->
 <!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Actualización de red</title>

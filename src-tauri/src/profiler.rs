@@ -44,7 +44,7 @@ pub fn verdict_for(auth_raw: &str, cipher_raw: &str) -> (&'static str, &'static 
     // Abierta
     if a.contains("abierta") || a.contains("open") || a.contains("ninguna") || a == "open" {
         return ("open", "Red abierta — sin cifrado",
-            "Tráfico sin cifrar. No hace falta crackear nada; el riesgo es de escucha directa. (Solo redes propias.)",
+            "Tráfico sin cifrar. No hace falta crackear nada; el riesgo es de escucha directa.",
             vec!["windows-ok", "exito-alto"]);
     }
     // Enterprise / 802.1X

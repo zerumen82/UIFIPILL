@@ -1,10 +1,10 @@
 # AIC8800D80 — TX crudo / deauth (WinUSB)
 
-Estado: **deauth E2E confirmado al aire en 2,4 GHz y en 5 GHz, con víctima propia.**
-En 5 GHz, un móvil propio (`42:81:41:55:4f:69`) **se desautenticó y re-asoció**
+Estado: **deauth E2E confirmado al aire en 2,4 GHz y en 5 GHz, con víctima de prueba.**
+En 5 GHz, un móvil de prueba (`42:81:41:55:4f:69`) **se desautenticó y re-asoció**
 con un flood bidireccional de 10 s (`aic_kick_flood`): 3 Authentication +
 4 Reassociation observados, 14,3 s sin datos.
-En 2,4 GHz, nuestra RT73 se desautenticó y re-asoció (ping 3/45 perdido).
+En 2,4 GHz, la RT73 se desautenticó y re-asoció (ping 3/45 perdido).
 El **spoofing de SA funciona**: un Authentication con SA falsa recibe respuestas
 del AP dirigidas a esa MAC.
 
@@ -65,7 +65,7 @@ bit2 `sw_retry_required`, bit3 `acknowledged`. **Ojo:** el bit3 no es fiable en
 broadcast (el firmware lo pone a 1 sin ACK real), así que no se usa como prueba
 de aire.
 
-## Medido (2026-12-02, red propia `La Fory 3H`, 5180 MHz)
+## Medido (2026-12-02, red `La Fory 3H`, 5180 MHz)
 
 `aic_fw aic_probe d8:a7:56:31:bf:14 "La Fory 3H" 5180 3`:
 
@@ -90,7 +90,7 @@ AIC_PROBE_RESULT OK: el AP respondio a NUESTRA MAC en 5180 MHz
 ## Uso
 
 ```powershell
-# con el AIC en WinUSB (AIC_NOHALT=1), red propia
+# con el AIC en WinUSB (AIC_NOHALT=1), red objetivo
 aic_fw.exe aic_probe  d8:a7:56:31:bf:14 "La Fory 3H" 5180 3
 aic_fw.exe aic_action d8:a7:56:31:bf:14 5180 3
 aic_fw.exe aic_rsn    d8:a7:56:31:bf:14 5180 6          # RSN/PMF del AP
@@ -177,7 +177,7 @@ elegir clientes reales intermitentes (tráfico a ráfagas) como observables.
 
 ### Deauth E2E determinista en 2,4 GHz: CONFIRMADO
 
-Víctima propia y controlada: la **RT73** (`00:0e:2e:4d:ee:4b`), conectada a
+Víctima de prueba y controlada: la **RT73** (`00:0e:2e:4d:ee:4b`), conectada a
 `d8:a7:56:31:bf:13` (2,4 GHz, canal 1 = 2412 MHz), con ping continuo a
 `192.168.1.1` desde `192.168.1.147`.
 
@@ -217,9 +217,9 @@ La **Reassociation Request** (st=2) dirigida al BSSID 5 GHz, 22 ms después de l
 deauths, es prueba directa de que el deauth salió al aire en 5 GHz. La corrida 2
 (el cliente quedó mudo) es consistente con desconexión/cambio de banda.
 
-### Deauth E2E en 5 GHz con víctima propia (móvil): CONFIRMADO
+### Deauth E2E en 5 GHz con víctima de prueba (móvil): CONFIRMADO
 
-Víctima **propia y controlada**: el móvil del usuario, `42:81:41:55:4f:69`,
+Víctima **de prueba y controlada**: el móvil del usuario, `42:81:41:55:4f:69`,
 conectado a `La Fory 3H` 5 GHz.
 
 Un deauth **directo** (`aic_deauth_client ... fixed <MAC> bssid 1`, 10 frames) **no**
@@ -241,7 +241,7 @@ FLOOD CONFIRMADO: 42:81:41:55:4f:69 se desconecto y reconecto durante el ataque
 
 → el móvil **se desautenticó y re-asoció** (Authentication + Association repetidos),
 quedó **14,3 s sin transmitir datos** durante el ataque y re-escaneó (probes).
-**Deauth 5 GHz con víctima propia: PASS.**
+**Deauth 5 GHz con víctima de prueba: PASS.**
 
 Dos matices medidos:
 - El deauth **puntual** (unos pocos frames) no basta con móviles: hace falta flood

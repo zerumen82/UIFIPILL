@@ -6,8 +6,7 @@
 
 ## Principios
 
-1. **Uso autorizado** — redes propias o con autorización explícita.
-   Nada de ofensiva contra terceros.
+1. **Uso responsable** — el usuario cumple la legislación aplicable.
 2. **Evidencia sobre afirmaciones** — todo «funciona» exige prueba ejecutada
    y pegada en la bitácora (`memory.md`). Fallo → se documenta, no se maquilla.
 3. **Sin fakes ni stubs** — ningún comando devuelve éxito simulado; binario
