@@ -669,19 +669,14 @@ del motor dual está cerrada (D-05, 2026-11-19).
      `driver_re/usb_tx/restore_netr28ux.ps1`.
    - Instalador NSIS aplana `tools/` en `<exe>\_up_\tools\` → `install_dirs`/
      `resolve_bin_abs` lo cubren + DLLs (libpcap/libwinpthread…) en `resources`.
-5. **UAC / entorno no-admin**: el shell NO es admin. Scripts auto-elevados →
-   logging **directo a fichero con ruta absoluta hardcodeada** (Start-Transcript
-   no fiable: el transcript del lanzador sobreescribe al elevado;
-   `Get-AuthenticodeSignature` roto en el PS 5.1 de este equipo).
-   USBPcap 1.5.4.0 instalado (`C:\Program Files\USBPcap\USBPcapCmd.exe`).
-6. **Cableado UI↔backend**: Tauri v2 convierte args a camelCase (el frontend
+5. **Cableado UI↔backend**: Tauri v2 convierte args a camelCase (el frontend
    habla camelCase: `durationSeconds`, `ifaceGuid`, `targetBssid`…); respuestas
    Tauri en snake_case donde aplica. Ningún `invoke` sin handler; ningún
    `onclick`/id huérfano (auditar tras tocar index.html/app.js).
-7. **Rendimiento**: backend emite `attack-progress` chunked (4-8 KB, techo de
+6. **Rendimiento**: backend emite `attack-progress` chunked (4-8 KB, techo de
    eventos, coalescencia); frontend pinta por frame y **cero DOM con el tab
    oculto**. Nunca un evento de stdout por línea.
-8. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
+7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
 ## Estado actual (act. 2026-12-17, revisión doc)
