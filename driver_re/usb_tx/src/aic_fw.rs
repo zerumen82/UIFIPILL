@@ -2818,8 +2818,10 @@ fn main() {
                 let mut sp = vec![0u8; 376];
                 sp[0..2].copy_from_slice(&freq.to_le_bytes());
                 sp[2] = band; sp[4] = 20;
-                sp[252] = 0; // ssid wildcard
-                sp[351..357].copy_from_slice(&[0x00u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]); // bssid vendor
+                let lssid = ssid_bytes.len().min(32);
+                sp[252] = lssid as u8; // dirigido al SSID (mejor que wildcard para poblar caché)
+                sp[253..253 + lssid].copy_from_slice(&ssid_bytes[..lssid]);
+                sp[351..357].copy_from_slice(&[0xFFu8; 6]); // bssid wildcard
                 sp[366] = sta_vif;
                 sp[367] = 1; sp[368] = 1;
                 sp[372..376].copy_from_slice(&2_000_000u32.to_le_bytes());
@@ -2830,6 +2832,8 @@ fn main() {
                         None => println!("AIC_WPS_PROBE scan SIN CFM_ADD"),
                     }
                     let mut scan_results = 0u32;
+                    let mut scan_done = false;
+                    let mut target_seen = false;
                     let sdl = Instant::now() + Duration::from_secs(6);
                     while Instant::now() < sdl {
                         let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
@@ -2839,23 +2843,39 @@ fn main() {
                         while let Some((pkt, adv)) = urb_packet_at(&db[..n], off) {
                             if pkt.len() >= 16 {
                                 let id = u16::from_le_bytes([pkt[4], pkt[5]]);
-                                if id == first_msg(TASK_SCANU) + 4 { scan_results += 1; }
+                                let plen = u16::from_le_bytes([pkt[10], pkt[11]]) as usize;
+                                if id == first_msg(TASK_SCANU) + 1 { scan_done = true; }
+                                if id == first_msg(TASK_SCANU) + 4 && pkt.len() >= 16 + plen && plen >= 48 {
+                                    scan_results += 1;
+                                    let prm = &pkt[16..16 + plen];
+                                    let mut b = [0u8; 6]; b.copy_from_slice(&prm[22..28]);
+                                    if b == bssid {
+                                        target_seen = true;
+                                        if rsn_ie.is_none() && prm.len() > 48 {
+                                            let ies = &prm[48..];
+                                            let mut j = 0usize;
+                                            while j + 2 <= ies.len() {
+                                                let eid = ies[j]; let el = ies[j + 1] as usize;
+                                                let end = (j + 2 + el).min(ies.len());
+                                                if eid == 48 { rsn_ie = Some(ies[j + 2..end].to_vec()); break; }
+                                                j = end;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             off += adv;
                         }
-                        if scan_results > 0 { break; }
+                        if target_seen || scan_done { break; }
                     }
-                    if scan_results > 0 { break; }
-                    println!("AIC_WPS_PROBE scan reintento (results={})", scan_results);
+                    println!("AIC_WPS_PROBE scan pass results={} target_seen={} done={}", scan_results, target_seen, scan_done);
+                    if target_seen { break; }
                 }
             }
 
-            // ie_buf: RSN IE + WPS IE (como wpa_supplicant en AssocReq WPS)
+            // ie_buf para WPS enrollee: probamos OPEN+WPS (sin RSN/WPA flags) primero,
+            // porque WPS PIN se asocia como enrollee antes del 4-way handshake WPA2.
             let mut ie_buf: Vec<u8> = Vec::new();
-            let generic_rsn: [u8; 20] = [0x01,0x00, 0x00,0x0f,0xac,0x04, 0x01,0x00, 0x00,0x0f,0xac,0x04,
-                                         0x01,0x00, 0x00,0x0f,0xac,0x02, 0x00,0x00];
-            let rsn_data = rsn_ie.as_deref().unwrap_or(&generic_rsn);
-            ie_buf.push(48); ie_buf.push(rsn_data.len().min(255) as u8); ie_buf.extend_from_slice(rsn_data);
             // WPS IE (0xDD, vendor Microsoft 0x0050F204) - atributos mínimos para WPS enrollee
             let wps_ie: Vec<u8> = {
                 let mut v = Vec::new();
@@ -2878,6 +2898,17 @@ fn main() {
             ie_buf.truncate(256);
             ie_buf.resize(256, 0);
 
+            // Fijar canal explícito antes del connect (el scan puede dejar la radio en otro canal).
+            let mut chp = vec![band, 0u8];
+            chp.extend_from_slice(&freq.to_le_bytes());
+            chp.extend_from_slice(&freq.to_le_bytes());
+            chp.extend_from_slice(&0u16.to_le_bytes());
+            chp.extend_from_slice(&[20u8, 0, 1, 0, 0]);
+            match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &chp, MM_SET_CHANNEL_REQ + 1, 2000) {
+                Some(cp) => println!("AIC_WPS_PROBE preconnect set_channel status={} hex={}", cp.first().copied().unwrap_or(255), hex_str(&cp[..cp.len().min(16)])),
+                None => println!("AIC_WPS_PROBE preconnect set_channel SIN CFM"),
+            }
+
             // struct sm_connect_req (alineación C natural, sin packed)
             let mut p: Vec<u8> = Vec::with_capacity(320);
             p.push(ssid_bytes.len().min(32) as u8);
@@ -2889,7 +2920,7 @@ fn main() {
             p.extend_from_slice(&freq.to_le_bytes());
             p.push(band); p.push(0); p.push(0);
             p.extend_from_slice(&[0u8; 3]);
-            p.extend_from_slice(&0x0000_0008u32.to_le_bytes());
+            p.extend_from_slice(&0x0000_0000u32.to_le_bytes()); // flags=0 (open, WPS enrollee)
             p.extend_from_slice(&[0x88u8, 0x8E]);
             p.extend_from_slice(&ie_len.to_le_bytes());
             p.extend_from_slice(&3u16.to_le_bytes());
@@ -2897,7 +2928,7 @@ fn main() {
             p.push(sta_vif);
             p.extend_from_slice(&[0u8; 2]);
             p.extend_from_slice(&ie_buf);
-            println!("AIC_WPS_PROBE SM_CONNECT_REQ len={} ie_len={} (RSN+WPS)", p.len(), ie_len);
+            println!("AIC_WPS_PROBE SM_CONNECT_REQ len={} ie_len={} (WPS-only, open)", p.len(), ie_len);
 
             // SM_CONNECT_REQ
             match send_c(&h, &mut buf, "SM_CONNECT", SM_CONNECT_REQ, TASK_SM, &p, SM_CONNECT_CFM, 3000) {

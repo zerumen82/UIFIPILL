@@ -714,7 +714,7 @@ del motor dual está cerrada (D-05, 2026-11-19).
 
 ## Estado actual (act. 2026-12-18, revisión doc)
 
-- **Versión / git.** Manifests en **1.0.128** (`src-tauri/tauri.conf.json`,
+- **Versión / git.** Manifests en **1.0.129** (`src-tauri/tauri.conf.json`,
   `src-tauri/Cargo.toml`, `package.json`). Trabajo local sobre `master`/`origin/master`
   `3548be6` (pendiente de commit/push en esta sesión). Encima de `32bc521`: `dc5142bf`
   (docs/spec alineadas + tests `wps_proto`), `41e74a6b` (fix offsets
