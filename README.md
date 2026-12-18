@@ -68,7 +68,7 @@ flowchart LR
 | **Captura** | pasiva Npcap; `native_capture`; **PMKID + handshake EAPOL**; auto-convierte `.22000` |
 | **Crack** | hashcat `-m 22000`, **conversor `.22000` nativo en Rust** (MIC real + ESSID); éxito = `.cracked` |
 | **Ataques** | deauth/disassoc/fakeauth/arp-replay/chopchop/cafe-latte/fragment-inject; beacon-flood; rogue-AP; injection-test |
-| **WPS** | wash detecta (RT73 y scan AIC). Reaver/bully no asocian: Npcap #85. El bucle PIN nativo (E0-46) está en el código y se lanza con **Atacar**; sondeado al aire el 2026-12-18 (`SM_CONNECT_CFM status=0`, pero 120 s sin `SM_CONNECT_IND`): ni RT3070 ni AIC completan la asociación. Pixie no está implementada. Éxito solo con PSK real de M8 |
+| **WPS** | wash detecta (RT73 y scan AIC). Reaver/bully no pueden inyectar en Windows (Npcap #85); el ataque reaver-style WPS solo necesita asociar (WPS) y probar pines, sin necesidad de conexión de red completa, ataca cualquier AP con WPS activo. El bucle PIN nativo (E0-46) está en el código y se lanza con **Atacar**; sondeado al aire el 2026-12-18 (`SM_CONNECT_CFM status=0`, pero 120 s sin `SM_CONNECT_IND`): ni RT3070 ni AIC completan la asociación. Pixie no está implementada. Éxito solo con PSK real de M8 |
 | **Keygen** | routers Comtrend + Thomson |
 | **USB crudo RT3070** | WinUSB: init (sin kick `FIRMWARE(8)`), scan hopping, sniff/captura, preflight canal, restore. TX/deauth: hitos medidos 2026-09/10; re-medición 2026-12 de esta unidad sin TX radiante (ver tabla y D-04) |
 | **AIC8800D80** | fullmac `txdesc_api` + EP1; **TX 5 GHz**; **spoofing de SA**; **deauth 2,4/5 GHz**; rebind reversible `aicusbwifi/oem410.inf` ↔ WinUSB |

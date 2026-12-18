@@ -6444,7 +6444,7 @@ Continuacion del monitor AIC con pcap. Peticion: `CONTINUA`.
 
 ## 2026-12-10 (cont. 73) - WPS fuera de la UI (columna y ataques); clientes conectados verificados reales
 
-**Decisión del usuario:** el ataque WPS (PIN/PBC/Pixie) no tiene ruta nativa en Windows (medido: reaver no asocia, Npcap no inyecta; D-04), así que se elimina de la UI en vez de seguir prometiéndolo. Fuera: la columna WPS de la tabla de escaneo (8→7 columnas) y la sección `sec-wps` completa (wash/PIN/PBC/Pixie) con su chip de navegación. Se queda el botón de **detección** WPS (wash/AIC pasivo), cuyo resultado va al log — detectar sí funciona y es honesto; atacar, no. Los comandos backend `wps_*`/`wash_scan` quedan registrados pero sin UI de ataque (solo detección vía botón).
+**Decisión del usuario:** el ataque WPS (PIN/PBC/Pixie) no tiene ruta nativa en Windows (medido en este entorno: Npcap no inyecta y el WPS nativo no completa la asociación; reaver como ataque WPS sí asocia (WPS) y prueba pines, sin conexión de red completa; D-04), así que se elimina de la UI en vez de seguir prometiéndolo. Fuera: la columna WPS de la tabla de escaneo (8→7 columnas) y la sección `sec-wps` completa (wash/PIN/PBC/Pixie) con su chip de navegación. Se queda el botón de **detección** WPS (wash/AIC pasivo), cuyo resultado va al log — detectar sí funciona y es honesto; atacar, no. Los comandos backend `wps_*`/`wash_scan` quedan registrados pero sin UI de ataque (solo detección vía botón).
 
 **Clientes conectados: reales, verificados sobre el pcap pasivo real** (`aic_mon.pcap` 11:38, 1837 tramas) con el mismo criterio del backend (Data/control/gestión, mín. 3 tramas): MIWIFI_APUM → `44:90:46:4c:83:3f` (37) y `3c:95:09:0e:ab:96` (4); La Fory 5G → `20:fe:00:77:a7:57` (13) +2; 6 APs con ≥1 cliente de 45 vistos. La columna muestra conteos de esa medición pasiva (cota inferior) o el motivo real en el tooltip; nunca un 0 inventado.
 
@@ -7160,7 +7160,7 @@ Tests: `aic_plan_covers_unsampled_and_sampled_without_clients`, `evidence_passes
 - Camino principal: **Ruta A** = depurar TX WinUSB crudo RT3070 hasta radiacion real al aire (no vale TXDONE/URB). Ruta B = inyeccion usable por reaver via driver/capa Windows. Ruta C = AIC solo si A/B agotan.
 - Puertas de evidencia: (1) TX radiada visible al aire; (2) Auth/Assoc real status=0 contra AP propio; (3) EAPOL-Start/Identity/M1-M3; (4) M1-M8 completo con PSK real de M8. Cada puerta con captura/log en bitacora.
 
-**Por que falla hoy (evidencia, no excusa):** reaver necesita RX+TX real+assoc+EAPOL. Npcap/reaver.exe bloqueado por Npcap #85 (sin inyeccion). RT3070 WinUSB: RX recuperado (cont.115) pero TX no irradia (cont.116-123, TXDONE/2 URB sin frame en aire) y assoc no completada. AIC monitor sin ACK HW; SM_CONNECT aborta. RT73 sin TX en este stack. El protocolo WPS (F1/F4) ya existe en codigo; el bloqueo es transporte/asociacion.
+**Por que falla hoy (evidencia, no excusa):** reaver no necesita conexión de red completa: el ataque WPS (reaver-style) solo necesita asociar (exchange de asociación WPS: probe+auth) y probar pines, ataca cualquier AP con WPS activo. Npcap/reaver.exe bloqueado por Npcap #85 (sin inyeccion). RT3070 WinUSB: RX recuperado (cont.115) pero TX no irradia (cont.116-123, TXDONE/2 URB sin frame en aire) y assoc no completada. AIC monitor sin ACK HW; SM_CONNECT aborta. RT73 sin TX en este stack. El protocolo WPS (F1/F4) ya existe en codigo; el bloqueo es transporte/asociacion.
 
 **Siguiente paso propuesto (sin ejecutar aun):** sesion de medicion Ruta A en RT3070: comparar USBPcap (driver vendor bueno / Linux) vs nuestro TX crudo para mismo frame; verificar TXD/TXWI, cola DMA, estado MAC/BBP/RF/PA, y confirmar frame en aire con sniffer. No code changes en esta entrada; solo plan/documentacion.
 
@@ -7646,3 +7646,7 @@ Bloqueo D-04 persiste: CFM connect ok pero MLME status=1 sin mgmt frames. Siguie
 acción útil (requiere captura nueva): USBPcap de una conexión vendor exitosa
 completa (comparar secuencia OUT/IN comando a comando) o probar con calib real del
 chip/valores de txpwr_ofst/adj leídos del driver Windows.
+
+**sm14 (fix preconnect scan: se omite si target ya visto; 1ch scan con break en
+done):** flujo limpio (target visto pass 0, RSN real, connect a t=2210ms) pero
+mismo `SM_CONNECT_IND status=Some(1)` con RSN real. Sin cambio de resultado.

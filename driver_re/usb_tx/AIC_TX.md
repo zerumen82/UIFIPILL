@@ -258,14 +258,18 @@ observada.
 
 ## Pendiente
 
-- **Sonda SM_CONNECT al aire (2026-12-18, cont. 153):**
-  `aic_deauth.ps1 -Mode smprobe` contra `La Fory 3H` 2412 MHz
-  (`C:\Users\Public\wps_live_sm.log`): WinUSB bind OK, firmware RAM, RSN real,
-  `SM_CONNECT_CFM status=0` a 164 ms, pero 120 s sin `SM_CONNECT_IND` ni
-  EAPOL (`assoc_status=None`, `eapol_ap=0`, `identity=false`);
-  `SET_FILTER` CFM status=255 y `SCANU_START` CFM status=1 con RESULT_IND de
-  WIFI2. Vendor restaurado, `result=0`. La asociación nativa AIC sigue sin
-  completarse; pendiente diagnóstico de por qué el MLME no notifica.
+- **SM_CONNECT (cont.153-154, 2026-12-18, sm4-sm14):** `aic_deauth.ps1 -Mode smprobe`
+  contra `La Fory 3H`. sm4-5: CFM ok pero sin IND. cont.154 (commit `3548be6`) añade
+  en `bring_up_k`: `ME_CONFIG_REQ`/`ME_CHAN_CONFIG_REQ` + `MM_START` uapsd/lp_clk +
+  `MM_SET_RF_CALIB` + `MM_SET_TXPWR_IDX_LVL v3` (CFM OK); smprobe single-session,
+  RSN real de `SCANU_RESULT_IND`, MAC efuse consultada (= `00:1d:43:10:0e:69`).
+  Resultado sm6-sm14: `SM_CONNECT_CFM status=0` pero `SM_CONNECT_IND status=1`
+  (~700 ms, sin assoc req/rsp IEs, `ap_idx=0 aid=0 eapol_ap=0 identity=false`).
+  `SM_CONNECT_REQ` verificado **byte-idéntico** al vendor pcap exitoso
+  (`C:\Users\Public\aic_boot.pcap`). Descartado: REQ/RSN/PMF/banda/canal/BSS
+  cache/doble reset/MAC/calib+txpwr defaults. **Sigue abierto**: MLME aborta
+  auth/assoc sin mgmt frames; siguiente = USBPcap de conexión vendor exitosa
+  completa o calib RF real del chip.
 - Integración en la app: **hecha** (E0-32) - comando Tauri `aic_deauth`
   (`usb_raw.rs`) + panel UI, con rebind reversible `aic_deauth.ps1` y
   restauración del vendor `aicusbwifi/oem410.inf` en `finally`.

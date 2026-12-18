@@ -559,31 +559,25 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
 t3070_vendor_scan.pcap) demuestra que netr28ux escribe TODO con SINGLE_WRITE 16-bit (dos por registro 32-bit), wakeup mailbox 0x01030200+0x31, BBP siempre por MCU (H2M_BBP_AGENT), RFCSR7=0x71, RFCSR24/31=0x0b, TX_RTS_CFG=0x01ffff07 y TX con TXINFO 0x05000060/TXWI 16B. Paso 8 = replicar estilo vendor completo en un solo proceso (A/B SINGLE_WRITE vs MULTI_WRITE, wakeup vendor, BBP via MCU) + drenaje RX; si persiste, Ruta B1b (RE netr28ux send path). USBPcap1 es ciego al trafico del RT3070 tras el hub Realtek (cont.138).
 
 **Ruta B (plan concreto):** B1a parchear Npcap (npcap.sys) para permitir `pcap_sendpacket` en monitor (err 31 #85) sobre netr28ux parcheado; B1b parchear netr28ux send path NDIS si el bloqueo esta abajo. Prueba de exito: `aireplay-ng --test` o reaver obtiene TX aceptada + respuesta en red. B2 (backend TX alternativo en reaver) bloqueada hasta tener TX real. B3 (Linux passthrough) viable pero no prioritaria por decision usuario.
-   **Actualizacion 2026-12-18 (cont. 153, release 1.0.127 + sonda SM_CONNECT al aire):**
-  - Commits en `master`/`origin/master`: en `72c48c5` (1.0.127) sobre `32bc521`;
-    `900414eb` integra en `simpleAttack` el disparo del bucle WPS PIN nativo
-    (`aic_wps_pin_loop`, P1=0/P2=0, freq del canal) solo al pulsar **Atacar**
-    y si el objetivo tiene WPS activo; `f736b55b`, `6e570b33`, `41e74a6b`,
-    `dc5142bf` completan la documentación/tests. Verificación en HEAD limpio:
-    lint 91/89/130, vite OK, `cargo test --lib` 123 passed / 8 ignored, clippy
-    y build release 0 warnings. Árbol limpio. No hay instalador de la 1.0.127.
-  - Prueba al aire con UAC (`La Fory 3H` `d8:a7:56:31:bf:13` 2412 MHz, SSID
-    hex `4c6120466f7279203348`, `aic_deauth.ps1 -Mode smprobe`, log
-    `C:\Users\Public\wps_live_sm.log`): WinUSB bind OK, firmware en RAM, RSN
-    real del AP, vif STA 0 (`sta=00:1d:43:10:0e:69`). `MM_SET_FILTER` CFM
-    status=255; `MM_SET_CHANNEL` status=0; `SCANU_START` CFM status=1
-    `result_cnt=255` con un `RESULT_IND` de WIFI2 (`58:b6:33:31:98:78`);
-    `connect_req len=320 ie_len=26`; `SM_CONNECT_CFM status=0` a 164 ms.
-    En 120 s **no llega `SM_CONNECT_IND`** ni hay tramas management/EAPOL:
-    `AIC_SM_PROBE_RESULT assoc_status=None aid=0 ap_idx=0 eapol_ap=0
-    identity=false`. Vendor restaurado, `result=0`.
-  - **F3 sigue no superada.** El firmware acepta `SM_CONNECT_REQ` pero no
-    inicia/notifica la asociación; F4 no se puede medir al aire sin enlace
-    asociado. Siguiente diagnóstico: params/layout del connect contra
-    `lmac_msg.h`/driver Linux, status raros de SET_FILTER/SCANU_START y
-    caché de scan del BSS objetivo. Ruta A/B siguen bloqueadas por las
-    mediciones del 2026-12-17 (cont. 149–152: Npcap send 0x8034201F, B1b
-    sin efecto, RT3070 TX crudo sin radiación). Detalle cont. 153.
+   **Actualizacion 2026-12-18 (cont. 153-154, 1.0.127 + sondas SM_CONNECT al aire):**
+  - Commits: `72c48c5` (1.0.127) integra WPS PIN nativo en `simpleAttack`
+    (`900414eb`) + docs/tests. `3548be6` (cont.154): init AIC alineado al driver
+    Linux (`ME_CONFIG_REQ`/`ME_CHAN_CONFIG_REQ` + `MM_START` uapsd/lp_clk +
+    `MM_SET_RF_CALIB` + `MM_SET_TXPWR_IDX_LVL v3`, CFM OK) y smprobe single-session
+    (sin reset monitor->STA), RSN real desde `SCANU_RESULT_IND`, MAC efuse
+    consultada (`00:1d:43:10:0e:69`, igual a STA_M).
+  - Sondas al aire (UAC, `La Fory 3H` 2.4/5 GHz, sm4-sm14, logs `C:\Users\Public\wps_live_sm*.log`):
+    sm4-5 (antes del fix) CFM connect=0 pero 40 s sin IND. sm6 (con ME_CONFIG/
+    CHAN_CONFIG) -> ya llega `SM_CONNECT_IND status=1` (~700 ms, sin assoc IEs).
+    sm7 RSN real AP / sm8 5 GHz / sm9 `MM_SET_CHANNEL` / sm10-11 RF_CALIB+TXPWR
+    +BSS fresca / sm12 MAC efuse / sm13 single-session / sm14 flujo limpio ->
+    mismo `status=1`, `ap_idx=0 aid=0 eapol_ap=0 identity=false`. Vendor restaurado.
+  - **F3 sigue no superada.** `SM_CONNECT_REQ` verificado **byte-identico** al
+    del vendor pcap exitoso (`aic_boot.pcap`). Descartado: REQ/RSN/PMF/banda/
+    canal/BSS cache/doble reset/MAC/calib+txpwr defaults. Persiste: MLME aborta
+    auth/assoc (status=1) sin mgmt frames. Siguiente: USBPcap de conexión vendor
+    exitosa completa (secuencia OUT/IN) o calib RF real del chip. Ruta A/B siguen
+    bloqueadas (Npcap 0x8034201F; RT3070 TX crudo sin radiación). Detalle cont. 153-154.
   - **Ruta C (AIC, diferida):** solo si A se agota; requiere que SM_CONNECT asocie o un modo TX monitor con ACK real. No es reaver clasico.
    - **Puertas de evidencia (orden):** (1) TX radiada visible al aire; (2) Auth/Assoc real (AssocResp status=0) contra AP; (3) EAPOL-Start/Identity/M1-M3 observado; (4) M1-M8 completo con PSK real parseada de M8. Cada puerta se registra en memory.md con captura/log.
    - **No hacer:** no declarar exito por TXDONE/ACK firmware; no simular Pixie; no kick FIRMWARE(8) en RT3070/AIC (RT73 solo excepcion ya documentada).

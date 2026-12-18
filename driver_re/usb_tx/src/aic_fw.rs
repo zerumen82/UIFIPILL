@@ -3353,10 +3353,9 @@ fn main() {
             p.extend_from_slice(&ie);                  // @64..320
             (p, ie_len)
         };
-        // Re-scan dirigido 1 canal justo antes del connect. El bring_up_k(STA)
-        // hace MM_RESET y borra la cache BSS que llenó el scan del monitor;
-        // sin BSS conocida el firmware puede devolver SM_CONNECT_IND status=1.
-        {
+        // Re-scan dirigido 1 canal solo si el scan principal no vio el objetivo.
+        // (Si ya se vio, un scan extra solo gasta tiempo y puede perder la BSS cache.)
+        if rsn_ie_real.is_none() {
             let mut sp = vec![0u8; 376];
             let o = 0usize;
             sp[o..o + 2].copy_from_slice(&freq.to_le_bytes());
@@ -3378,6 +3377,7 @@ fn main() {
             }
             let sdl = Instant::now() + Duration::from_secs(8);
             let mut seen = false;
+            let mut done = false;
             while Instant::now() < sdl {
                 let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) { Ok(n) => n, Err(_) => continue };
                 let mut off = 0usize;
@@ -3388,15 +3388,30 @@ fn main() {
                         if id == first_msg(TASK_SCANU) + 4 && pkt.len() >= 16 + plen && plen >= 48 {
                             let prm = &pkt[16..16 + plen];
                             let mut b = [0u8; 6]; b.copy_from_slice(&prm[22..28]);
-                            if b == bssid { seen = true; println!("AIC_SM_PROBE preconnect scan vio OBJETIVO"); }
+                            if b == bssid {
+                                seen = true;
+                                if rsn_ie_real.is_none() && prm.len() > 48 {
+                                    let ies = &prm[48..];
+                                    let mut j = 0usize;
+                                    while j + 2 <= ies.len() {
+                                        let eid = ies[j]; let el = ies[j + 1] as usize;
+                                        let end = (j + 2 + el).min(ies.len());
+                                        if eid == 48 { rsn_ie_real = Some(ies[j + 2..end].to_vec()); break; }
+                                        j = end;
+                                    }
+                                }
+                                println!("AIC_SM_PROBE preconnect scan vio OBJETIVO");
+                            }
                         }
-                        if id == first_msg(TASK_SCANU) + 1 { /* done */ }
+                        if id == first_msg(TASK_SCANU) + 1 { done = true; }
                     }
                     off += adv;
                 }
-                if seen { break; }
+                if seen || done { break; }
             }
-            println!("AIC_SM_PROBE preconnect scan seen={} (t={}ms)", seen, t_start.elapsed().as_millis());
+            println!("AIC_SM_PROBE preconnect scan seen={} done={} (t={}ms)", seen, done, t_start.elapsed().as_millis());
+        } else {
+            println!("AIC_SM_PROBE preconnect scan omitido (target ya visto en scan principal)");
         }
         let (p, ie_len) = build_connect(&generic_rsn);
         let p_real = rsn_ie_real.as_deref().map(|r| build_connect(r));
