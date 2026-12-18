@@ -101,9 +101,15 @@ const MM_ADD_IF_REQ: u16 = first_msg(TASK_MM) + 6;
 const MM_SET_FILTER_REQ: u16 = first_msg(TASK_MM) + 14;
 const MM_SET_CHANNEL_REQ: u16 = first_msg(TASK_MM) + 16;
 const MM_SET_PS_MODE_REQ: u16 = first_msg(TASK_MM) + 49;
+const MM_SET_RF_CALIB_REQ: u16 = first_msg(TASK_MM) + 105;
+const MM_SET_RF_CALIB_CFM: u16 = first_msg(TASK_MM) + 106;
+const MM_GET_MAC_ADDR_REQ: u16 = first_msg(TASK_MM) + 115;
+const MM_SET_TXPWR_IDX_LVL_REQ: u16 = first_msg(TASK_MM) + 119;
+const MM_SET_TXPWR_OFST_REQ: u16 = first_msg(TASK_MM) + 121;
 const MM_SET_STACK_START_REQ: u16 = first_msg(TASK_MM) + 123;
 const MM_GET_FW_VERSION_REQ: u16 = first_msg(TASK_MM) + 128;
 const MM_GET_WIFI_DISABLE_REQ: u16 = first_msg(TASK_MM) + 132;
+const MM_SET_TXPWR_LVL_ADJ_REQ: u16 = first_msg(TASK_MM) + 137;
 const MM_BCN_CHANGE_REQ: u16 = first_msg(TASK_MM) + 63;
 const MM_BCN_CHANGE_CFM: u16 = first_msg(TASK_MM) + 64;
 
@@ -126,6 +132,10 @@ const REG_CHIP_ID: u32 = 0x4050_0000;
 const REG_WDG_STOP: u32 = 0x7000_1408;
 
 const ME_CONFIG_MONITOR_REQ: u16 = first_msg(TASK_ME) + 17;
+const ME_CONFIG_REQ: u16 = first_msg(TASK_ME);
+const ME_CONFIG_CFM: u16 = first_msg(TASK_ME) + 1;
+const ME_CHAN_CONFIG_REQ: u16 = first_msg(TASK_ME) + 2;
+const ME_CHAN_CONFIG_CFM: u16 = first_msg(TASK_ME) + 3;
 const TASK_SM: u16 = 6;
 const MM_CHAN_CTXT_ADD_REQ: u16 = first_msg(TASK_MM) + 51;
 const MM_CHAN_CTXT_ADD_CFM: u16 = first_msg(TASK_MM) + 52;
@@ -625,20 +635,158 @@ fn build_bcn_req(bcn_ptr: u32, bcn_len: u16, tim_oft: u16, tim_len: u8, inst_nbr
     sp
 }
 
+// struct me_config_req (lmac_msg.h:1934, sin __packed; bool_l = 1 B en
+// ARM/linux con CONFIG_RWNX_TL4 off). Layout C natural, 112 B:
+//   ht_cap@0 (32) | vht_cap@32 (12) | he_cap@44 (56) | tx_lft@100 |
+//   phy_bw_max@102 | ht_supp@103 vht_supp@104 he_supp@105 he_ul_on@106
+//   ps_on@107 ant_div_on@108 dpsm@109 | pad 110..112.
+// Valores replicados de rwnx_send_me_config_req (aic_rwnx_msg_tx.c:3004) con
+// rwnx_mod_params por defecto (aic_rwnx_mod_params.c) y chipid D81 (nss=1):
+//   HT: cap 0x0963 (LDPC|20/40|SGI20|SGI40|RXSTBC1|AMSDU), ampdu 0x1f,
+//       mcs rx_mask ff,0,0,0,01 (MCS32), rx_highest 150, tx_params 1.
+//   VHT: cap 0x03997131 (MaxAMPDU7|MU_BFMR|MU_BFMEE|BFMEE sts3|SG80|RXSTBC1|
+//       LDPC|AMSDU), mcs_map 0xfffe, rx/tx_highest 390.
+//   HE: mac_cap2 0x02 (ALL_ACK), phy 06 e0 2b 58 0d c0 cf 00 02 30 00,
+//       mcs 80=0xfffe, 160/80+80=0xffff, ppe 38 1c c7 01, he_supp=true.
+//   tx_lft=1000 (RWNX_TX_LIFETIME_MS), phy_bw_max=2 (80 MHz), he_ul_on=0,
+//   ps_on=1, ant_div_on=1, dpsm=0.
+fn build_me_config_params() -> Vec<u8> {
+    let mut p = vec![0u8; 112];
+    // ht_cap @0
+    p[0..2].copy_from_slice(&0x0963u16.to_le_bytes());
+    p[2] = 0x1f;
+    p[3..19].copy_from_slice(&[
+        0xff, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x96, 0x00, 0x01, 0x00, 0x00, 0x00,
+    ]);
+    // vht_cap @32
+    p[32..36].copy_from_slice(&0x0399_7131u32.to_le_bytes());
+    p[36..38].copy_from_slice(&0xfffeu16.to_le_bytes()); // rx_mcs_map
+    p[38..40].copy_from_slice(&390u16.to_le_bytes());    // rx_highest
+    p[40..42].copy_from_slice(&0xfffeu16.to_le_bytes()); // tx_mcs_map
+    p[42..44].copy_from_slice(&390u16.to_le_bytes());    // tx_highest
+    // he_cap @44
+    p[46] = 0x02; // mac_cap_info[2] ALL_ACK
+    p[50..61].copy_from_slice(&[0x06, 0xe0, 0x2b, 0x58, 0x0d, 0xc0, 0xcf, 0x00, 0x02, 0x30, 0x00]);
+    // mcs_supp @62
+    for (i, v) in [0xfffeu16, 0xfffe, 0xffff, 0xffff, 0xffff, 0xffff].iter().enumerate() {
+        p[62 + i * 2..64 + i * 2].copy_from_slice(&v.to_le_bytes());
+    }
+    // ppe_thres @74 (25 B)
+    p[74..78].copy_from_slice(&[0x38, 0x1c, 0xc7, 0x01]);
+    // flags @100..110
+    p[100..102].copy_from_slice(&1000u16.to_le_bytes()); // tx_lft
+    p[102] = 2; // phy_bw_max = PHY_CHNL_BW_80
+    p[103] = 1; // ht_supp
+    p[104] = 1; // vht_supp
+    p[105] = 1; // he_supp
+    p[106] = 0; // he_ul_on
+    p[107] = 1; // ps_on
+    p[108] = 1; // ant_div_on
+    p[109] = 0; // dpsm
+    p
+}
+
+// struct me_chan_config_req (lmac_msg.h:1963): mac_chan_def[14] @0 (stride 6:
+// freq u16, band, flags, tx_power s8, pad), mac_chan_def[28] @84 (168 B),
+// chan2G4_cnt@252, chan5G_cnt@253 -> 254 B. Lista = rwnx_2ghz_channels[..14]
+// y rwnx_5ghz_channels[..25] (aic_rwnx_main.c:221/254, n_channels excluye los
+// canales extra de medida). Sin la lista el MLME no tiene canales para
+// autenticar/asociar tras MM_RESET (SM_CONNECT_CFM ok y 0 IND, cont.153).
+fn build_me_chan_config_params() -> Vec<u8> {
+    const CH2G: [u16; 14] = [
+        2412, 2417, 2422, 2427, 2432, 2437, 2442, 2447, 2452, 2457, 2462, 2467, 2472, 2484,
+    ];
+    const CH5G: [u16; 25] = [
+        5180, 5200, 5220, 5240, 5260, 5280, 5300, 5320,
+        5500, 5520, 5540, 5560, 5580, 5600, 5620, 5640,
+        5660, 5680, 5700, 5720, 5745, 5765, 5785, 5805, 5825,
+    ];
+    let mut p = vec![0u8; 254];
+    for (i, f) in CH2G.iter().enumerate() {
+        let o = i * 6;
+        p[o..o + 2].copy_from_slice(&f.to_le_bytes());
+        p[o + 2] = 0;  // band 2.4G
+        p[o + 3] = 0;  // flags
+        p[o + 4] = 20; // tx_power dBm
+    }
+    for (i, f) in CH5G.iter().enumerate() {
+        let o = 84 + i * 6;
+        p[o..o + 2].copy_from_slice(&f.to_le_bytes());
+        p[o + 2] = 1;  // band 5G
+        p[o + 3] = 0;
+        p[o + 4] = 20;
+    }
+    p[252] = CH2G.len() as u8;
+    p[253] = CH5G.len() as u8;
+    p
+}
+
+// mm_set_rf_calib_req v1 (D80/D81 class, aic_rwnx_msg_tx.c:1426-1466).
+// Sin esto el firmware acepta SM_CONNECT pero no TX auth (hipótesis cont.154).
+fn build_rf_calib_params() -> Vec<u8> {
+    let mut p = vec![0u8; 22];
+    p[0..4].copy_from_slice(&0x0f8fu32.to_le_bytes());      // cal_cfg_24g
+    p[4..8].copy_from_slice(&0x0f0fu32.to_le_bytes());      // cal_cfg_5g
+    p[8..12].copy_from_slice(&0x0c34_c008u32.to_le_bytes()); // param_alpha
+    p[12..16].copy_from_slice(&0u32.to_le_bytes());          // bt_calib_en
+    p[16..20].copy_from_slice(&0x0026_4203u32.to_le_bytes()); // bt_calib_param
+    p[20] = 0; // xtal_cap
+    p[21] = 0; // xtal_cap_fine
+    p
+}
+
+// txpwr_lvl_conf_v3_t defaults (aic_rwnx_platform.c userconfig_info.txpwr_lvl_v3).
+// mm_set_txpwr_lvl_req = union {v1,v2,v3,v4}; enviamos la variante v3 (69 B).
+fn build_txpwr_lvl_v3_params() -> Vec<u8> {
+    fn s8(v: i8) -> u8 { v as u8 }
+    let mut p = Vec::with_capacity(69);
+    p.push(1); // enable
+    // pwrlvl_11b_11ag_2g4[12]: 1M,2M,5M5,11M,6M,9M,12M,18M,24M,36M,48M,54M
+    p.extend_from_slice(&[20,20,20,20,20,20,20,20,18,18,16,16].map(s8));
+    // pwrlvl_11n_11ac_2g4[10]: MCS0..MCS9
+    p.extend_from_slice(&[20,20,20,20,18,18,16,16,16,16].map(s8));
+    // pwrlvl_11ax_2g4[12]: MCS0..MCS11
+    p.extend_from_slice(&[20,20,20,20,18,18,16,16,16,16,15,15].map(s8));
+    // pwrlvl_11a_5g[12]: NA,NA,NA,NA,6M,9M,12M,18M,24M,36M,48M,54M
+    p.extend_from_slice(&[s8(-128),s8(-128),s8(-128),s8(-128),20,20,20,20,18,18,16,16]);
+    // pwrlvl_11n_11ac_5g[10]
+    p.extend_from_slice(&[20,20,20,20,18,18,16,16,16,15].map(s8));
+    // pwrlvl_11ax_5g[12]
+    p.extend_from_slice(&[20,20,20,20,18,18,16,16,16,15,14,14].map(s8));
+    p
+}
+
 fn bring_up_k(h: &DeviceHandle<Context>, buf: &mut [u8], vif_type: u8,
        mac: [u8; 6], label: &str) -> Option<u8> {
     send_c(h, buf, "MM_RESET", MM_RESET_REQ, TASK_MM, &[], MM_RESET_REQ + 1, 800);
     send_c(h, buf, "MM_SET_STACK_START", MM_SET_STACK_START_REQ, TASK_MM, &[1, 0, 0x20, 0],
        MM_SET_STACK_START_REQ + 1, 1200);
+    // Config ME + lista de canales antes de MM_START (orden del driver Linux:
+    // rwnx_cfg80211_init → reset → me_config → me_chan_config → rwnx_open →
+    // start → add_if). Sin esto el MLME queda sin caps/canales tras el reset.
+    let me_cfg = build_me_config_params();
+    send_c(h, buf, "ME_CONFIG", ME_CONFIG_REQ, TASK_ME, &me_cfg, ME_CONFIG_CFM, 1200);
+    let me_chan = build_me_chan_config_params();
+    send_c(h, buf, "ME_CHAN_CONFIG", ME_CHAN_CONFIG_REQ, TASK_ME, &me_chan, ME_CHAN_CONFIG_CFM, 1200);
     let mut sp = vec![0u8; 64 + 4 + 2];
     // phy_cfg Karst por defecto (rwnx_cfgfile.c): IQ comp 0x01000000 x8 +
-    // path_used=2. Con ceros el scan/monitor funcionan pero el SM_CONNECT
-    // aborta (hipótesis cont.125 tras captura vendor).
+    // path_used=2. uapsd_timeout=300 y lp_clk_accuracy=20 ppm (mod_params).
     for i in 0..8 {
         sp[i * 4..i * 4 + 4].copy_from_slice(&0x0100_0000u32.to_le_bytes());
     }
     sp[32] = 2; // karst.path_used
+    sp[64..68].copy_from_slice(&300u32.to_le_bytes());
+    sp[68..70].copy_from_slice(&20u16.to_le_bytes());
     send_c(h, buf, "MM_START", MM_START_REQ, TASK_MM, &sp, MM_START_REQ + 1, 1500);
+    // RF calib (D80/D81 v1 defaults). El vendor lo hace en init; sin esto el
+    // firmware puede no TX auth y SM_CONNECT cae en status=1 (cont.154).
+    let rf = build_rf_calib_params();
+    send_c(h, buf, "MM_SET_RF_CALIB", MM_SET_RF_CALIB_REQ, TASK_MM, &rf, MM_SET_RF_CALIB_CFM, 2000);
+    // TX power v3 defaults (enable=1). Sin potencia configurada el firmware
+    // puede no radiar auth aunque acepte SM_CONNECT.
+    let txpwr = build_txpwr_lvl_v3_params();
+    send_c(h, buf, "MM_SET_TXPWR_IDX_LVL", MM_SET_TXPWR_IDX_LVL_REQ, TASK_MM, &txpwr, MM_SET_TXPWR_IDX_LVL_REQ + 1, 1200);
     send_c(h, buf, "MM_SET_PS_MODE", MM_SET_PS_MODE_REQ, TASK_MM, &[0], MM_SET_PS_MODE_REQ + 1, 600);
 
     let mut ifp = vec![vif_type];
@@ -2977,31 +3125,40 @@ fn main() {
         // mínima ADD_IF(STA) → SCANU → SM_CONNECT como el driver Linux.
         let rsn_ie: Option<Vec<u8>> = None;
         let mut db = vec![0u8; RX_URB_BUF];
-        // RSN real del beacon vía monitor (el SM puede validar ie_buf contra
-        // la BSS cacheada del scan; el RSN genérico difiere — cont.125).
+        // Una sola sesión STA (sin reset intermedio monitor->STA, que borraba
+        // la cache BSS; cont.154). RSN real se captura del RESULT_IND del scan.
         let mut rsn_ie_real: Option<Vec<u8>> = None;
-        if start_monitor_vif_mac(&h, &mut buf, MON_M).is_some() && set_monitor_channel(&h, &mut buf, freq) {
-            let dl = Instant::now() + Duration::from_secs(6);
-            while Instant::now() < dl {
-                if rsn_ie_real.is_some() { break; }
-                let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
-                    Ok(n) => n, Err(_) => continue,
-                };
-                for (rf, f) in rx_frames(&db, n) {
-                    let ft = (rf.fc >> 2) & 3; let st = (rf.fc >> 4) & 0xf;
-                    if ft == 0 && (st == 8 || st == 5) && rf.a3 == bssid && rsn_ie_real.is_none() {
-                        if let Some(ie) = parse_rsn_ie(f) { rsn_ie_real = Some(ie); }
-                    }
+        let mut sta = STA_M;
+        let Some(mut vif) = bring_up_k(&h, &mut buf, VIF_STA, sta, "sta") else {
+            println!("ERROR: sin vif STA");
+            std::process::exit(3);
+        };
+        // Leer MAC real del chip (efuse). Si difiere, rehacer bring_up con ella.
+        let real_mac: Option<[u8; 6]> = send_c(&h, &mut buf, "MM_GET_MAC_ADDR", MM_GET_MAC_ADDR_REQ, TASK_MM, &[], MM_GET_MAC_ADDR_REQ + 1, 1500)
+            .and_then(|p| {
+                if p.len() >= 6 {
+                    let mut m = [0u8; 6];
+                    if p.len() >= 7 && p[0] == 0 { m.copy_from_slice(&p[1..7]); }
+                    else { m.copy_from_slice(&p[0..6]); }
+                    if m != [0u8; 6] && m != [0xffu8; 6] { Some(m) } else { None }
+                } else { None }
+            });
+        println!("AIC_SM_PROBE sta_mac_candidate={} real={}", real_mac.map(|m| mac_str(&m)).unwrap_or_else(|| "none".into()), real_mac.is_some());
+        if let Some(rm) = real_mac {
+            if rm != sta {
+                println!("AIC_SM_PROBE usando MAC real del chip {}", mac_str(&rm));
+                sta = rm;
+                if let Some(v2) = bring_up_k(&h, &mut buf, VIF_STA, sta, "sta(real_mac)") {
+                    vif = v2;
+                } else {
+                    println!("WARN: bring_up con MAC real falló, sigo con MAC por defecto");
+                    sta = STA_M;
+                    if let Some(v2) = bring_up_k(&h, &mut buf, VIF_STA, sta, "sta(fallback)") { vif = v2; }
                 }
             }
         }
         println!("AIC_SM_PROBE rsn={} (t={}ms)", if rsn_ie_real.is_some() { "del AP" } else { "generica" }, t_start.elapsed().as_millis());
         let _ = rsn_ie;
-        let sta = STA_M;
-        let Some(vif) = bring_up(&h, &mut buf) else {
-            println!("ERROR: sin vif STA");
-            std::process::exit(3);
-        };
         println!("AIC_SM_PROBE vif={vif} sta={} bssid={} freq={freq}", mac_str(&sta), mac_str(&bssid));
         // Versión de firmware (diagnóstico de alineación de headers) y
         // filtro RX promiscuo en la vif STA antes de scan/connect.
@@ -3009,126 +3166,262 @@ fn main() {
             Some(p) => println!("AIC_SM_PROBE fw_version={:?} hex={}", String::from_utf8_lossy(&p), hex_str(&p[..p.len().min(48)])),
             None => println!("AIC_SM_PROBE fw_version SIN CFM"),
         }
-        match send_c(&h, &mut buf, "MM_SET_FILTER", MM_SET_FILTER_REQ, TASK_MM, &0xFFFF_FFFFu32.to_le_bytes(), MM_SET_FILTER_REQ + 1, 2000) {
-            Some(p) => println!("AIC_SM_PROBE set_filter CFM status={}", p.first().copied().unwrap_or(255)),
-            None => println!("AIC_SM_PROBE set_filter SIN CFM"),
-        }
+        // Sin MM_SET_FILTER: el vendor no lo manda (su CFM venía vacío, no
+        // lleva status; poner 0xFFFFFFFF podía alterar el filtro de RX).
+        let _ = MM_SET_FILTER_REQ;
         let band: u8 = if freq > 3000 { 1 } else { 0 };
         // (RSN ya capturada vía monitor arriba; db/rsn_ie reutilizados.)
-        // MM_SET_CHANNEL correcto: mac_chan_op(10) + index u8=0 (11 B).
-        // Antes mandábamos 13 B tipo monitor con index=1 (RF secundaria).
+        // Sin MM_SET_CHANNEL antes del scan: el vendor no lo manda y fijar
+        // un canal aquí pelea con el barrido de canales del SCANU_START
+        // (captura aic_boot.pcap, 2026-12-18).
+        // SCANU_START fiel al vendor (captura aic_boot.pcap, 2026-12-18):
+        // 39 canales 2.4+5 GHz en chan[] (stride 6: freq u16, band, flags,
+        // tx_power, pad), bssid wildcard @352, ssid[0].length=0 @252,
+        // vif@366, chan_cnt@367, ssid_cnt@368, no_cck@369, duration@372=0.
+        // Fin del scan = SCANU_START_CFM (0x1001, status@0 result_cnt@2);
+        // los RESULT_IND (0x1004) llevan freq@4 band@6 bssid@22 e IEs del
+        // beacon/probe-resp @48. Antes se pedía 1 canal y se salía con el
+        // primer RESULT_IND (3 ms): la BSS objetivo nunca entraba en la
+        // caché del scanu y el MLME no asociaba (cont. 153).
         {
-            let mut chp: Vec<u8> = vec![band, 0];
-            chp.extend_from_slice(&freq.to_le_bytes());
-            chp.extend_from_slice(&freq.to_le_bytes());
-            chp.extend_from_slice(&0u16.to_le_bytes());
-            chp.push(20); // tx_power
-            chp.push(0);  // flags
-            chp.push(0);  // index=0 (RF primaria)
-            match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &chp, MM_SET_CHANNEL_REQ + 1, 2000) {
-                Some(p) => println!("AIC_SM_PROBE set_channel CFM status={} power={}", p.first().copied().unwrap_or(255), p.get(1).copied().unwrap_or(255)),
-                None => println!("AIC_SM_PROBE set_channel SIN CFM"),
+            const SCAN_CHANS: [u16; 39] = [
+                2412, 2417, 2422, 2427, 2432, 2437, 2442, 2447, 2452, 2457, 2462, 2467, 2472, 2484,
+                5180, 5200, 5220, 5240, 5260, 5280, 5300, 5320, 5500, 5520, 5540, 5560, 5580, 5600,
+                5620, 5640, 5660, 5680, 5700, 5720, 5740, 5760, 5785, 5805, 5825,
+            ];
+            let mut target_seen = false;
+            let mut target_freq = 0u16;
+            let mut total_results = 0u32;
+            // Pasadas hasta que la BSS objetivo entre en la caché del scanu:
+            //  0..=2  wildcard 39 canales, duration=0 (como el vendor; la
+            //         caché acumula entre pasadas: 1 pasada dio 16 redes y
+            //         faltó "La Fory 3H", 2026-12-18 09:20)
+            //  3      dirigido al SSID objetivo (ssid[0] @252, bytes @253)
+            //  4      1 canal (freq) wildcard con duration=2_000_000 (dwell
+            //         largo; acotado a 25 s si la unidad no es µs)
+            for pass in 0..5u8 {
+                if target_seen { break; }
+                let mut sp = vec![0u8; 376];
+                let mut chan_cnt = SCAN_CHANS.len() as u8;
+                let mut duration = 0u32;
+                let mut chan_list: &[u16] = &SCAN_CHANS;
+                let mut tag = "wildcard39";
+                match pass {
+                    0..=2 => {}
+                    3 => {
+                        let l = ssid_bytes.len().min(32);
+                        sp[252] = l as u8;
+                        sp[253..253 + l].copy_from_slice(&ssid_bytes[..l]);
+                        tag = "dirigido";
+                    }
+                    _ => {
+                        chan_list = std::slice::from_ref(&freq);
+                        chan_cnt = 1;
+                        duration = 2_000_000;
+                        tag = "1ch-long";
+                    }
+                }
+                for (i, f) in chan_list.iter().enumerate() {
+                    let o = i * 6;
+                    sp[o..o + 2].copy_from_slice(&f.to_le_bytes()); // chan.freq
+                    sp[o + 2] = if *f > 3000 { 1 } else { 0 };      // chan.band
+                    sp[o + 4] = 20;                                 // chan.tx_power
+                }
+                sp[352..358].copy_from_slice(&[0xffu8; 6]); // bssid wildcard (vendor)
+                sp[366] = vif;
+                sp[367] = chan_cnt;
+                sp[368] = 1; // ssid_cnt
+                sp[369] = 0; // no_cck
+                sp[372..376].copy_from_slice(&duration.to_le_bytes());
+                println!("AIC_SM_PROBE scan pass={} tag={} chans={} dur={} (t={}ms)",
+                    pass, tag, chan_cnt, duration, t_start.elapsed().as_millis());
+                match send_c(&h, &mut buf, "SCANU_START", SCANU_START_REQ, TASK_SCANU, &sp, SCANU_START_CFM_ADDTIONAL, 4000) {
+                    Some(p) => println!("AIC_SM_PROBE scan start CFM_ADD vif={} status={} (t={}ms)",
+                        p.first().copied().unwrap_or(255), p.get(1).copied().unwrap_or(255), t_start.elapsed().as_millis()),
+                    None => println!("AIC_SM_PROBE scan start SIN CFM_ADD (t={}ms)", t_start.elapsed().as_millis()),
+                }
+                let mut scan_results = 0u32;
+                let mut scan_done = false;
+                let mut result_cnt = 255u8;
+                let pass_secs = if pass == 4 { 25 } else { 15 };
+                let sdl = Instant::now() + Duration::from_secs(pass_secs);
+                while Instant::now() < sdl {
+                    let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
+                        Ok(n) => n, Err(_) => continue,
+                    };
+                    let mut off = 0usize;
+                    while let Some((pkt, adv)) = urb_packet_at(&db[..n], off) {
+                        if pkt.len() >= 16 {
+                            let id = u16::from_le_bytes([pkt[4], pkt[5]]);
+                            let plen = u16::from_le_bytes([pkt[10], pkt[11]]) as usize;
+                            if id == first_msg(TASK_SCANU) + 1 && pkt.len() >= 16 + plen && plen >= 3 {
+                                scan_done = true;
+                                result_cnt = pkt[18];
+                                println!("AIC_SM_PROBE scan done status={} result_cnt={} (t={}ms)",
+                                    pkt[16], result_cnt, t_start.elapsed().as_millis());
+                            }
+                            if id == first_msg(TASK_SCANU) + 4 && pkt.len() >= 16 + plen && plen >= 48 {
+                                scan_results += 1;
+                                let prm = &pkt[16..16 + plen];
+                                let f = u16::from_le_bytes([prm[4], prm[5]]);
+                                let bd = prm[6];
+                                let mut b = [0u8; 6];
+                                b.copy_from_slice(&prm[22..28]);
+                                let mut ssid = String::new();
+                                let mut i = 48usize;
+                                while i + 2 <= prm.len() {
+                                    let elen = prm[i + 1] as usize;
+                                    if i + 2 + elen > prm.len() { break; }
+                                    if prm[i] == 0 {
+                                        ssid = String::from_utf8_lossy(&prm[i + 2..i + 2 + elen.min(32)]).to_string();
+                                        break;
+                                    }
+                                    i += 2 + elen;
+                                }
+                                if b == bssid { target_seen = true; target_freq = f; }
+                                if scan_results <= 3 {
+                                    println!("AIC_SM_PROBE scan raw #{} {}", scan_results, hex_str(&prm[..prm.len().min(96)]));
+                                }
+                                if b == bssid && rsn_ie_real.is_none() && prm.len() > 48 {
+                                    // extraer RSN IE (id 48) de los IEs del RESULT_IND
+                                    let ies = &prm[48..];
+                                    let mut j = 0usize;
+                                    while j + 2 <= ies.len() {
+                                        let id = ies[j]; let el = ies[j + 1] as usize;
+                                        let end = (j + 2 + el).min(ies.len());
+                                        if id == 48 { rsn_ie_real = Some(ies[j + 2..end].to_vec()); break; }
+                                        j = end;
+                                    }
+                                }
+                                if scan_results <= 40 {
+                                    println!("AIC_SM_PROBE scan #{} freq={} band={} bssid={} ssid={:?}{}",
+                                        scan_results, f, bd, mac_str(&b), ssid,
+                                        if b == bssid { "  <== OBJETIVO" } else { "" });
+                                }
+                            }
+                        }
+                        off += adv;
+                    }
+                    if scan_done && (target_seen || scan_results >= result_cnt as u32) { break; }
+                }
+                total_results += scan_results;
+                println!("AIC_SM_PROBE scan pass={} results={} done={} result_cnt={} target_seen={} (t={}ms)",
+                    pass, scan_results, scan_done, result_cnt, target_seen, t_start.elapsed().as_millis());
             }
+            println!("AIC_SM_PROBE scan summary total={} target_seen={} target_freq={} (t={}ms)",
+                total_results, target_seen, target_freq, t_start.elapsed().as_millis());
         }
-        // Escaneo previo (TASK_SCANU) con layout ALINEADO C (376 B):
-        // chan[42] stride6=252, ssid[3]@252, bssid@351, pad@357,
-        // add_ies@360 u32, add_ie_len@364 u16, vif@366, chan_cnt@367=1,
-        // ssid_cnt@368=1, no_cck@369, pad@370, duration@372 u32.
-        // (Offsets mal calculados antes → el firmware leía vif=1: CO_FAIL.)
+        // ie_buf: RSN (IE completa) + WPS IE, como hace wpa_supplicant.
+        // MEDIDO (aic_boot.pcap): el vendor asocia con el RSN genérico de
+        // 20 B (PSK+AES / PSK+TKIP) → ie_len=22. Primero eso, fiel al
+        // vendor; si no hay IND en 20 s se reintenta con el RSN real del
+        // beacon (el que lleva los bits de PMF del AP).
+        let generic_rsn: [u8; 20] = [0x01,0x00, 0x00,0x0f,0xac,0x04, 0x01,0x00, 0x00,0x0f,0xac,0x04,
+                                     0x01,0x00, 0x00,0x0f,0xac,0x02, 0x00,0x00];
+        // struct sm_connect_req (lmac_msg.h:2411) con alineación C natural
+        // (sin packed). Verificado byte a byte contra el vendor
+        // (aic_boot.pcap 2026-12-18): ssid@0, bssid@34, chan.freq@40,
+        // band@42, flags@48=8, ethertype@52, ie_len@54, listen@56=3,
+        // vif@61, ie_buf@64.
+        let build_connect = |rsn: &[u8]| -> (Vec<u8>, u16) {
+            let mut ie = vec![48u8, rsn.len().min(255) as u8];
+            ie.extend_from_slice(&rsn[..rsn.len().min(255)]);
+            let ie_len = ie.len().min(256) as u16;
+            ie.resize(256, 0);
+            let mut p: Vec<u8> = Vec::with_capacity(320);
+            p.push(ssid_bytes.len().min(32) as u8);
+            let mut ssid_arr = vec![0u8; 32];
+            ssid_arr[..ssid_bytes.len().min(32)].copy_from_slice(&ssid_bytes[..ssid_bytes.len().min(32)]);
+            p.extend_from_slice(&ssid_arr);            // @0..33
+            p.push(0);                                 // pad @33 (MEDIDO vendor: bssid@34)
+            p.extend_from_slice(&bssid);               // @34..40
+            p.extend_from_slice(&freq.to_le_bytes());  // chan.freq @40
+            p.push(band);                              // chan.band @42
+            p.push(0);                                 // chan.flags @43
+            p.push(0);                                 // chan.tx_power @44 (vendor=0)
+            p.extend_from_slice(&[0u8; 3]);            // pad @45..48 (u32 align)
+            // flags: WPA_WPA2_IN_USE(8) como el vendor en connect normal.
+            p.extend_from_slice(&0x0000_0008u32.to_le_bytes()); // @48
+            p.extend_from_slice(&[0x88u8, 0x8E]);      // ctrl_port_ethertype @52 (bytes vendor)
+            p.extend_from_slice(&ie_len.to_le_bytes()); // @54
+            p.extend_from_slice(&3u16.to_le_bytes());  // listen @56 (vendor=3)
+            p.push(0);                                 // dont_wait_bcmc @58
+            p.push(0);                                 // auth_type OPEN @59
+            p.push(0);                                 // uapsd_queues @60
+            p.push(vif);                               // vif_idx @61
+            p.extend_from_slice(&[0u8; 2]);            // pad @62..64 (u32 align)
+            p.extend_from_slice(&ie);                  // @64..320
+            (p, ie_len)
+        };
+        // Re-scan dirigido 1 canal justo antes del connect. El bring_up_k(STA)
+        // hace MM_RESET y borra la cache BSS que llenó el scan del monitor;
+        // sin BSS conocida el firmware puede devolver SM_CONNECT_IND status=1.
         {
             let mut sp = vec![0u8; 376];
-            sp[0..2].copy_from_slice(&freq.to_le_bytes()); // chan[0].freq
-            sp[2] = band;                                  // chan[0].band
-            sp[4] = 20;                                    // chan[0].tx_power
-            sp[252] = 0; // ssid[0].length=0 wildcard (como el vendor)
-            sp[351..357].copy_from_slice(&[0x00u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]); // bssid vendor
+            let o = 0usize;
+            sp[o..o + 2].copy_from_slice(&freq.to_le_bytes());
+            sp[o + 2] = if freq > 3000 { 1 } else { 0 };
+            sp[o + 4] = 20;
+            sp[352..358].copy_from_slice(&[0xffu8; 6]);
+            let l = ssid_bytes.len().min(32);
+            sp[252] = l as u8;
+            sp[253..253 + l].copy_from_slice(&ssid_bytes[..l]);
             sp[366] = vif;
-            sp[367] = 1;                                   // chan_cnt
-            sp[368] = 1;                                   // ssid_cnt
-            sp[372..376].copy_from_slice(&2_000_000u32.to_le_bytes()); // duration 2s dwell
-            for _scan_try in 0..5 {
+            sp[367] = 1;
+            sp[368] = 1;
+            sp[369] = 0;
+            sp[372..376].copy_from_slice(&2_000_000u32.to_le_bytes());
+            println!("AIC_SM_PROBE preconnect scan 1ch freq={} (t={}ms)", freq, t_start.elapsed().as_millis());
             match send_c(&h, &mut buf, "SCANU_START", SCANU_START_REQ, TASK_SCANU, &sp, SCANU_START_CFM_ADDTIONAL, 4000) {
-                Some(p) => println!("AIC_SM_PROBE scan CFM_ADD vif={} status={} result_cnt={} (t={}ms)",
-                    p.first().copied().unwrap_or(255), p.get(1).copied().unwrap_or(255), p.get(2).copied().unwrap_or(255), t_start.elapsed().as_millis()),
-                None => println!("AIC_SM_PROBE scan SIN CFM_ADD (t={}ms)", t_start.elapsed().as_millis()),
+                Some(p) => println!("AIC_SM_PROBE preconnect scan CFM status={} (t={}ms)", p.get(1).copied().unwrap_or(255), t_start.elapsed().as_millis()),
+                None => println!("AIC_SM_PROBE preconnect scan SIN CFM"),
             }
-            // Esperar resultados del scan (RESULT_IND 0x1004) antes del
-            // connect: el MLME necesita la BSS en su caché de scan.
-            let mut scan_results = 0u32;
-            let mut scan_pkt_summary: std::collections::HashMap<(u8, u16), u32> = std::collections::HashMap::new();
-            let mut scan_rx_frames = 0u32;
-            let sdl = Instant::now() + Duration::from_secs(6);
+            let sdl = Instant::now() + Duration::from_secs(8);
+            let mut seen = false;
             while Instant::now() < sdl {
-                let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
-                    Ok(n) => n, Err(_) => continue,
-                };
-                scan_rx_frames += rx_frames(&db, n).count() as u32;
+                let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) { Ok(n) => n, Err(_) => continue };
                 let mut off = 0usize;
                 while let Some((pkt, adv)) = urb_packet_at(&db[..n], off) {
                     if pkt.len() >= 16 {
-                        let ty = pkt[2] & 0x7f;
                         let id = u16::from_le_bytes([pkt[4], pkt[5]]);
-                        *scan_pkt_summary.entry((ty, id)).or_insert(0) += 1;
-                        if id == first_msg(TASK_SCANU) + 4 {
-                            scan_results += 1;
-                            if scan_results <= 3 {
-                                let plen = u16::from_le_bytes([pkt[10], pkt[11]]) as usize;
-                                println!("AIC_SM_PROBE scan result_ind #{} plen={} head={}",
-                                    scan_results, plen, hex_str(&pkt[16..(16 + plen).min(pkt.len()).min(16 + 40)]));
-                            }
+                        let plen = u16::from_le_bytes([pkt[10], pkt[11]]) as usize;
+                        if id == first_msg(TASK_SCANU) + 4 && pkt.len() >= 16 + plen && plen >= 48 {
+                            let prm = &pkt[16..16 + plen];
+                            let mut b = [0u8; 6]; b.copy_from_slice(&prm[22..28]);
+                            if b == bssid { seen = true; println!("AIC_SM_PROBE preconnect scan vio OBJETIVO"); }
                         }
+                        if id == first_msg(TASK_SCANU) + 1 { /* done */ }
                     }
                     off += adv;
                 }
-                if scan_results > 0 { break; }
+                if seen { break; }
             }
-            if scan_results > 0 { break; }
-            println!("AIC_SM_PROBE scan results={} rx_frames={} pkts={:?} (t={}ms)", scan_results, scan_rx_frames, scan_pkt_summary, t_start.elapsed().as_millis());
-            if scan_results > 0 { break; }
-            }
+            println!("AIC_SM_PROBE preconnect scan seen={} (t={}ms)", seen, t_start.elapsed().as_millis());
         }
-        // ie_buf: RSN (IE completa) + WPS IE, como hace wpa_supplicant.
-        let mut ie_buf: Vec<u8> = Vec::new();
-        let generic_rsn: [u8; 20] = [0x01,0x00, 0x00,0x0f,0xac,0x04, 0x01,0x00, 0x00,0x0f,0xac,0x04,
-                                     0x01,0x00, 0x00,0x0f,0xac,0x02, 0x00,0x00];
-        let rsn_data = rsn_ie_real.as_deref().unwrap_or(&generic_rsn);
-        ie_buf.push(48); ie_buf.push(rsn_data.len().min(255) as u8); ie_buf.extend_from_slice(rsn_data);
-        // (Sin IE WPS por ahora: igual que el vendor en connect normal.)
-        let ie_len = ie_buf.len().min(256) as u16;
-        ie_buf.truncate(256);
-        ie_buf.resize(256, 0);
-        // struct sm_connect_req (lmac_msg.h:2411) con alineación C natural
-        // (sin packed): ssid(33)+bssid(6)+pad1+chan_def(6)+pad3 → flags@48...
-        // El layout empaquetado desplazaba chan.freq (cont.125: IND status=1).
-        let mut p: Vec<u8> = Vec::with_capacity(320);
-        p.push(ssid_bytes.len().min(32) as u8);
-        let mut ssid_arr = vec![0u8; 32];
-        ssid_arr[..ssid_bytes.len().min(32)].copy_from_slice(&ssid_bytes[..ssid_bytes.len().min(32)]);
-        p.extend_from_slice(&ssid_arr);            // @0..33
-        p.push(0);                                 // pad @33 (MEDIDO vendor: bssid@34)
-        p.extend_from_slice(&bssid);               // @34..40
-        p.extend_from_slice(&freq.to_le_bytes()); // chan.freq @40
-        p.push(band);                              // chan.band @42
-        p.push(0);                                 // chan.flags @43
-        p.push(0);                                 // chan.tx_power @44 (vendor=0)
-        p.extend_from_slice(&[0u8; 3]);            // pad @45..48 (u32 align)
-        // flags: WPA_WPA2_IN_USE(8) como el vendor en connect normal.
-        p.extend_from_slice(&0x0000_0008u32.to_le_bytes()); // @48
-        p.extend_from_slice(&[0x88u8, 0x8E]);      // ctrl_port_ethertype @52 (bytes vendor)
-        p.extend_from_slice(&ie_len.to_le_bytes()); // @54
-        p.extend_from_slice(&3u16.to_le_bytes()); // listen @56 (vendor=3)
-        p.push(0);                                 // dont_wait_bcmc @58
-        p.push(0);                                 // auth_type OPEN @59
-        p.push(0);                                 // uapsd_queues @60
-        p.push(vif);                               // vif_idx @61
-        p.extend_from_slice(&[0u8; 2]);            // pad @62..64 (u32 align)
-        p.extend_from_slice(&ie_buf);              // @64..320
+        let (p, ie_len) = build_connect(&generic_rsn);
+        let p_real = rsn_ie_real.as_deref().map(|r| build_connect(r));
+        if let Some(rsn) = &rsn_ie_real {
+            println!("AIC_SM_PROBE rsn_real_ie_len={} hex={}", rsn.len(), hex_str(&rsn[..rsn.len().min(64)]));
+        }
+        // Fijar canal explícito antes del connect (el scan salta por 39 ch y
+        // puede dejar la radio en un canal distinto al del AP; SM_CONNECT
+        // incluye chan pero probamos también el set explícito como el driver).
+        let mut chp = vec![band, 0u8];
+        chp.extend_from_slice(&freq.to_le_bytes());
+        chp.extend_from_slice(&freq.to_le_bytes());
+        chp.extend_from_slice(&0u16.to_le_bytes());
+        chp.extend_from_slice(&[20u8, 0, 1, 0, 0]);
+        match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &chp, MM_SET_CHANNEL_REQ + 1, 2000) {
+            Some(cp) => println!("AIC_SM_PROBE preconnect set_channel status={} hex={}", cp.first().copied().unwrap_or(255), hex_str(&cp[..cp.len().min(16)])),
+            None => println!("AIC_SM_PROBE preconnect set_channel SIN CFM"),
+        }
         // (Sin key_add previo: el vendor instala keys tras el SM_CONNECT.)
-        println!("AIC_SM_PROBE connect_req len={} ie_len={}", p.len(), ie_len);
+        println!("AIC_SM_PROBE connect_req len={} ie_len={} rsn=generico param_head={}", p.len(), ie_len, hex_str(&p[..p.len().min(72)]));
         match send_c(&h, &mut buf, "SM_CONNECT", SM_CONNECT_REQ, TASK_SM, &p, SM_CONNECT_CFM, 3000) {
             Some(c) => println!("AIC_SM_PROBE SM_CONNECT_CFM status={} (t={}ms)", c.first().copied().unwrap_or(255), t_start.elapsed().as_millis()),
             None => println!("AIC_SM_PROBE SM_CONNECT SIN CFM"),
         }
+        let t_connect = Instant::now();
         // Espera SM_CONNECT_IND (0x1802) + observación EAPOL/gestión.
         let mut ind_status: Option<u16> = None;
         let mut sm_attempts = 0u32;
@@ -3136,8 +3429,11 @@ fn main() {
         let mut aid: u16 = 0;
         let mut eapol_ap = 0u32;
         let mut identity_seen = false;
+        let mut real_tried = false;
         let mut last_estart = Instant::now() - Duration::from_secs(3);
-        let deadline = Instant::now() + Duration::from_secs(120);
+        // El vendor asocia en <1 s tras el CFM; 40 s bastan para ver el
+        // IND o para descartar (antes 120 s).
+        let deadline = Instant::now() + Duration::from_secs(40);
         while Instant::now() < deadline {
             let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
                 Ok(n) => n, Err(_) => continue,
@@ -3184,6 +3480,20 @@ fn main() {
                     if code == 1 && etype == 1 { identity_seen = true; }
                 }
             }
+            // Segundo intento con el RSN real del beacon si el genérico no
+            // asocia en 20 s (el AP puede exigir PMF/MFP y el RSN genérico
+            // no lo declara). Solo una vez.
+            if ind_status.is_none() && !real_tried && t_connect.elapsed() >= Duration::from_secs(20) {
+                if let Some((pr, pr_len)) = &p_real {
+                    real_tried = true;
+                    println!("AIC_SM_PROBE retry connect RSN real ie_len={} (t={}ms)", pr_len, t_start.elapsed().as_millis());
+                    match send_c(&h, &mut buf, "SM_CONNECT", SM_CONNECT_REQ, TASK_SM, pr, SM_CONNECT_CFM, 3000) {
+                        Some(c) => println!("AIC_SM_PROBE SM_CONNECT_CFM rsn_real status={}", c.first().copied().unwrap_or(255)),
+                        None => println!("AIC_SM_PROBE SM_CONNECT rsn_real SIN CFM"),
+                    }
+                    last_estart = Instant::now() - Duration::from_secs(3);
+                }
+            }
             // EAPOL-Start periódico desde el CFM (control-port del host):
             // wpa_supplicant/hostap lo manda tras el connect; el firmware
             // puede estar esperando M1 tras asociar y expirar si no llega.
@@ -3198,13 +3508,25 @@ fn main() {
                     Err(e) => println!("AIC_SM_PROBE estart ERR {e}"),
                 }
             }
-            // Reintento del connect si el MLME abortó (posible timeout de
-            // auth bajo carga del AP): hasta 5 intentos en la ventana.
-            if ind_status == Some(1) && sm_attempts < 5 {
+            // Reintento del connect si el MLME abortó. Si hay RSN real del
+            // beacon y aún no se probó, usarlo en el primer reintento (status 1
+            // con RSN genérico suele ser mismatch PMF/RSN). Sin RSN real o ya
+            // probado: máximo 2 reintentos más con el mismo payload.
+            if ind_status == Some(1) && sm_attempts < 3 {
                 sm_attempts += 1;
+                let (retry_p, retry_tag): (&[u8], &str) = if !real_tried {
+                    if let Some((pr, _)) = &p_real {
+                        real_tried = true;
+                        (pr.as_slice(), "rsn_real")
+                    } else {
+                        (p.as_slice(), "generico")
+                    }
+                } else {
+                    (p.as_slice(), "generico")
+                };
                 ind_status = None;
-                println!("AIC_SM_PROBE retry connect #{} (t={}ms)", sm_attempts, t_start.elapsed().as_millis());
-                match send_c(&h, &mut buf, "SM_CONNECT", SM_CONNECT_REQ, TASK_SM, &p, SM_CONNECT_CFM, 3000) {
+                println!("AIC_SM_PROBE retry connect #{} rsn={} (t={}ms)", sm_attempts, retry_tag, t_start.elapsed().as_millis());
+                match send_c(&h, &mut buf, "SM_CONNECT", SM_CONNECT_REQ, TASK_SM, retry_p, SM_CONNECT_CFM, 3000) {
                     Some(c) => println!("AIC_SM_PROBE SM_CONNECT_CFM retry status={}", c.first().copied().unwrap_or(255)),
                     None => println!("AIC_SM_PROBE SM_CONNECT retry SIN CFM"),
                 }
@@ -4028,8 +4350,10 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_msg, build_monitor_params, needs_zero_packet, parse_cfg_cfm, preferred_bulk_out, DRV_TASK_ID,
-        ME_CONFIG_MONITOR_REQ, SCANU_START_REQ, AIC_TXDESC_LEN, build_aic_txdesc, build_aic_data_packet,
+        build_msg, build_monitor_params, build_me_config_params, build_me_chan_config_params,
+        needs_zero_packet, parse_cfg_cfm, preferred_bulk_out, DRV_TASK_ID,
+        ME_CONFIG_MONITOR_REQ, ME_CONFIG_REQ, ME_CONFIG_CFM, ME_CHAN_CONFIG_REQ,
+        ME_CHAN_CONFIG_CFM, SCANU_START_REQ, AIC_TXDESC_LEN, build_aic_txdesc, build_aic_data_packet,
         build_aic_deauth_frame, build_aic_probe_req, build_aic_action_frame, parse_mac,
         TXU_CNTRL_MGMT, TXU_CNTRL_MGMT_ROBUST, AIC_HWQ_VO, AIC_TXSTATUS_FIXED_RATE,
         AIC_TXSTATUS_NEED_CFM, AIC_RATE_6M_20MHZ, parse_aic_tx_cfm, MON_M,
@@ -4229,10 +4553,63 @@ mod tests {
     fn task_message_ids_include_the_task_base() {
         assert_eq!(ME_CONFIG_MONITOR_REQ, 0x1411);
         assert_eq!(ME_CONFIG_MONITOR_REQ + 1, 0x1412);
+        assert_eq!(ME_CONFIG_REQ, 0x1400);
+        assert_eq!(ME_CONFIG_CFM, 0x1401);
+        assert_eq!(ME_CHAN_CONFIG_REQ, 0x1402);
+        assert_eq!(ME_CHAN_CONFIG_CFM, 0x1403);
         assert_eq!(SCANU_START_REQ, 0x1000);
 
         let msg = build_msg(ME_CONFIG_MONITOR_REQ, 5, DRV_TASK_ID, &[]);
         assert_eq!(&msg[8..10], &[0x11, 0x14]);
+    }
+
+    #[test]
+    fn me_config_layout_matches_lmac_structs() {
+        let p = build_me_config_params();
+        assert_eq!(p.len(), 112);
+        // ht_cap@0
+        assert_eq!(&p[0..2], &[0x63, 0x09]);
+        assert_eq!(p[2], 0x1f);
+        assert_eq!(&p[3..19], &[
+            0xff, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x96, 0x00, 0x01, 0x00, 0x00, 0x00,
+        ]);
+        // vht_cap@32
+        assert_eq!(&p[32..36], &0x0399_7131u32.to_le_bytes());
+        assert_eq!(&p[36..38], &0xfffeu16.to_le_bytes());
+        assert_eq!(&p[38..40], &390u16.to_le_bytes());
+        assert_eq!(&p[40..42], &0xfffeu16.to_le_bytes());
+        assert_eq!(&p[42..44], &390u16.to_le_bytes());
+        // he_cap@44: mac_cap_info@44..50, phy_cap_info@50..61, pad@61,
+        // mcs_supp@62..74, ppe_thres@74..99, pad@99.
+        assert_eq!(p[46], 0x02);
+        assert_eq!(&p[50..61], &[0x06, 0xe0, 0x2b, 0x58, 0x0d, 0xc0, 0xcf, 0x00, 0x02, 0x30, 0x00]);
+        assert_eq!(&p[62..64], &0xfffeu16.to_le_bytes());
+        assert_eq!(&p[64..66], &0xfffeu16.to_le_bytes());
+        assert_eq!(&p[66..74], &[0xff; 8]);
+        assert_eq!(&p[74..78], &[0x38, 0x1c, 0xc7, 0x01]);
+        assert_eq!(&p[99..112], &[0, 0xe8, 0x03, 2, 1, 1, 1, 0, 1, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn me_chan_config_lists_linux_channels() {
+        let p = build_me_chan_config_params();
+        assert_eq!(p.len(), 254);
+        assert_eq!(p[252], 14);
+        assert_eq!(p[253], 25);
+        // 2.4G: primer y último canal; stride 6 con band 0 y tx_power 20.
+        assert_eq!(&p[0..2], &2412u16.to_le_bytes());
+        assert_eq!(p[2], 0);
+        assert_eq!(p[4], 20);
+        let last24 = 13 * 6;
+        assert_eq!(&p[last24..last24 + 2], &2484u16.to_le_bytes());
+        // 5G arranca en 84: 5180 y termina en 5825 (25º en 84+24*6).
+        assert_eq!(&p[84..86], &5180u16.to_le_bytes());
+        assert_eq!(p[86], 1);
+        let last5 = 84 + 24 * 6;
+        assert_eq!(&p[last5..last5 + 2], &5825u16.to_le_bytes());
+        // Entrada 26+ (resto del array de 28) queda a cero.
+        assert!(p[last5 + 6..252].iter().all(|&b| b == 0));
     }
 
     #[test]

@@ -21,7 +21,7 @@
 | E0-10 | Instalador abre la app | NSIS instala `uifipill.exe` (15,7 MB) y la app queda viva (título UIFIPILL) | ✅ 2026-10-01 |
 | E0-11 | Sniff sostenido largo (USB crudo) | ≥5 min de sniff continuo con watchdog/cancel, frames contados >0 y pcap creciendo; radio restaurada al cierre | ⬜ infraestructura ✅ (300 s, PROGRESS, restore, schtasks). Bloqueo medido 2026-10-06: RT3070 RX sordo en AMBAS antenas (0 frames con aire confirmado por RT73: 7 redes, ch3 100%). Sospecha: puerto USB 3.0 xHCI / paquete WinUSB oem180 → probar puerto USB 2.0 |
 | E0-12 | PMKID/handshake por RX cruda | Sniff crudo produce pcap con EAPOL/PMKID → `pcap_to_22000` → hashcat `.cracked`, todo en Windows | ⬜ abierto (RX ya dada; falta pipeline) |
-| E0-13 | WPS sin Npcap | documentada en la app O TX cruda; veredicto honesto si Windows no puede asociar | ⬜ abierta. Npcap #85 sigue sin TX (repro 2026-12-13, cont. 112). La ruta nativa es E0-46: código escrito, asociación al aire no conseguida (D-04). |
+| E0-13 | WPS sin Npcap | documentada en la app O TX cruda; veredicto honesto si Windows no puede asociar | ⬜ abierta. Npcap #85 sigue sin TX (repro 2026-12-13, cont. 112). La ruta nativa es E0-46: código escrito (1.0.127, integrado en `simpleAttack`), asociación al aire no conseguida (D-04; sonda SM_CONNECT real 2026-12-18 sin `SM_CONNECT_IND`, cont. 153). |
 | E0-14 | efuse/EEPROM (tx power/LNA por canal) | lectura/escritura con verificación de valor; comparación RFCSR23=0x09 vs 0x00 | ⬜ opcional (idea de sesión 10-01) |
 | E0-15 | Veredicto dual (Fase 7) | Tabla final Windows crudo vs Npcap con evidencia por flujo; marcada en memory §2 Fase 7 | ⬜ |
 | E0-16 | Pipeline de candidatas dirigido (offline) | `crack_plan_preview` devuelve etapas ordenadas (keygen→máscaras→rockyou→reglas→externo; actual keygen→wordlists/reglas→híbridos→máscaras→PCFG por M-10/E0-34) con keyspace/motivo; `crack_plan_run_bg` ejecuta en orden, detiene en `.cracked` real (hashcat), salta etapas no disponibles con hint, cancelable; UI ultra-simple en pestaña Ataque | ✅ infra implementada + verde (`crack_plan`, E0-17, E0-33, E0-34; `cargo test --lib`); verificación E2E parcial, restos D-07 |
@@ -559,7 +559,32 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
 t3070_vendor_scan.pcap) demuestra que netr28ux escribe TODO con SINGLE_WRITE 16-bit (dos por registro 32-bit), wakeup mailbox 0x01030200+0x31, BBP siempre por MCU (H2M_BBP_AGENT), RFCSR7=0x71, RFCSR24/31=0x0b, TX_RTS_CFG=0x01ffff07 y TX con TXINFO 0x05000060/TXWI 16B. Paso 8 = replicar estilo vendor completo en un solo proceso (A/B SINGLE_WRITE vs MULTI_WRITE, wakeup vendor, BBP via MCU) + drenaje RX; si persiste, Ruta B1b (RE netr28ux send path). USBPcap1 es ciego al trafico del RT3070 tras el hub Realtek (cont.138).
 
 **Ruta B (plan concreto):** B1a parchear Npcap (npcap.sys) para permitir `pcap_sendpacket` en monitor (err 31 #85) sobre netr28ux parcheado; B1b parchear netr28ux send path NDIS si el bloqueo esta abajo. Prueba de exito: `aireplay-ng --test` o reaver obtiene TX aceptada + respuesta en red. B2 (backend TX alternativo en reaver) bloqueada hasta tener TX real. B3 (Linux passthrough) viable pero no prioritaria por decision usuario.
-   - **Ruta C (AIC, diferida):** solo si A se agota; requiere que SM_CONNECT asocie o un modo TX monitor con ACK real. No es reaver clasico.
+   **Actualizacion 2026-12-18 (cont. 153, release 1.0.127 + sonda SM_CONNECT al aire):**
+  - Commits en `master`/`origin/master`: en `72c48c5` (1.0.127) sobre `32bc521`;
+    `900414eb` integra en `simpleAttack` el disparo del bucle WPS PIN nativo
+    (`aic_wps_pin_loop`, P1=0/P2=0, freq del canal) solo al pulsar **Atacar**
+    y si el objetivo tiene WPS activo; `f736b55b`, `6e570b33`, `41e74a6b`,
+    `dc5142bf` completan la documentación/tests. Verificación en HEAD limpio:
+    lint 91/89/130, vite OK, `cargo test --lib` 123 passed / 8 ignored, clippy
+    y build release 0 warnings. Árbol limpio. No hay instalador de la 1.0.127.
+  - Prueba al aire con UAC (`La Fory 3H` `d8:a7:56:31:bf:13` 2412 MHz, SSID
+    hex `4c6120466f7279203348`, `aic_deauth.ps1 -Mode smprobe`, log
+    `C:\Users\Public\wps_live_sm.log`): WinUSB bind OK, firmware en RAM, RSN
+    real del AP, vif STA 0 (`sta=00:1d:43:10:0e:69`). `MM_SET_FILTER` CFM
+    status=255; `MM_SET_CHANNEL` status=0; `SCANU_START` CFM status=1
+    `result_cnt=255` con un `RESULT_IND` de WIFI2 (`58:b6:33:31:98:78`);
+    `connect_req len=320 ie_len=26`; `SM_CONNECT_CFM status=0` a 164 ms.
+    En 120 s **no llega `SM_CONNECT_IND`** ni hay tramas management/EAPOL:
+    `AIC_SM_PROBE_RESULT assoc_status=None aid=0 ap_idx=0 eapol_ap=0
+    identity=false`. Vendor restaurado, `result=0`.
+  - **F3 sigue no superada.** El firmware acepta `SM_CONNECT_REQ` pero no
+    inicia/notifica la asociación; F4 no se puede medir al aire sin enlace
+    asociado. Siguiente diagnóstico: params/layout del connect contra
+    `lmac_msg.h`/driver Linux, status raros de SET_FILTER/SCANU_START y
+    caché de scan del BSS objetivo. Ruta A/B siguen bloqueadas por las
+    mediciones del 2026-12-17 (cont. 149–152: Npcap send 0x8034201F, B1b
+    sin efecto, RT3070 TX crudo sin radiación). Detalle cont. 153.
+  - **Ruta C (AIC, diferida):** solo si A se agota; requiere que SM_CONNECT asocie o un modo TX monitor con ACK real. No es reaver clasico.
    - **Puertas de evidencia (orden):** (1) TX radiada visible al aire; (2) Auth/Assoc real (AssocResp status=0) contra AP; (3) EAPOL-Start/Identity/M1-M3 observado; (4) M1-M8 completo con PSK real parseada de M8. Cada puerta se registra en memory.md con captura/log.
    - **No hacer:** no declarar exito por TXDONE/ACK firmware; no simular Pixie; no kick FIRMWARE(8) en RT3070/AIC (RT73 solo excepcion ya documentada).
 

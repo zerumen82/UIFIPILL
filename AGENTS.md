@@ -1,6 +1,36 @@
 # AGENTS.md — UIFIPILL Project
 
-> **NOTA 2026-12-17 (documentación realineada al estado real del repo):**
+> **NOTA 2026-12-18 (estado real: 1.0.127 + sonda SM_CONNECT al aire; sustituye el estado de árbol de la nota 2026-12-17):**
+> `master` = `origin/master` = `72c48c5` (pusheado), árbol de trabajo **limpio**.
+> Versión en manifests **1.0.127** (`72c48c5`). Encima de `32bc521`:
+> `dc5142bf` (docs/spec alineadas + tests `wps_proto`), `41e74a6b` (fix
+> offsets Auth/Assoc en `rt3070_wps.rs`), `6e570b33` (fix tests WPS),
+> `f736b55b` (quita regla UAC/no-admin de AGENTS), `900414eb` (E0-46:
+> `simpleAttack` lanza el bucle WPS PIN nativo al pulsar Atacar si el objetivo
+> tiene WPS activo), `72c48c57` (bump 1.0.127). Verificación en HEAD limpio:
+> `npm run lint` OK (91 invokes / 89 onclicks / 130 handlers), `npx vite build`
+> OK, `cargo test --lib` 123 passed / 8 ignored, `cargo clippy --release --lib`
+> y `cargo build --release` 0 warnings. No hay instalador nuevo: el NSIS
+> `UIFIPILL_1.0.126_x64-setup.exe` (13 dic 21:05, cont. 111) no incluye E0-46.
+> **Prueba al aire 2026-12-18 (UAC, `La Fory 3H` 2412 MHz, `aic_deauth.ps1 -Mode
+> smprobe`):** cont.153 (`wps_live_sm.log`): `SM_CONNECT_CFM status=0` a 164 ms
+> pero **120 s sin `SM_CONNECT_IND`** (`assoc_status=None`, `ap_idx=0
+> eapol_ap=0`); `set_filter` CFM 255 / scan CFM 1. Cont.154 (`wps_live_sm6.log`,
+> `aic_fw.rs` con `ME_CONFIG_REQ`+`ME_CHAN_CONFIG_REQ`+`MM_START`
+> uapsd/lp_clk en `bring_up_k`, 48 tests aic_fw OK, bin recompilado): init
+> ME_CONFIG/ME_CHAN_CONFIG/START **[OK]**, scan ve el objetivo (`target_seen=true
+> target_freq=2412`) y llega **`SM_CONNECT_IND status=Some(1)`** ~700 ms tras
+> connect (fallo temprano, bssid/ies vacíos, sin assoc req/rsp); reintentos con
+> RSN genérico = mismo status=1 (`assoc_status=Some(1) eapol_ap=0`). Vendor
+> sm7-9: RSN real/5GHz/MM_SET_CHANNEL -> mismo status=1; REQ **byte-identico**
+> al vendor pcap exitoso. sm10-11: con `MM_SET_RF_CALIB`+`TXPWR_IDX_LVL` (CFM ok)
+> y preconnect-scan (BSS fresca) -> mismo status=1. sm12-13: MAC efuse
+> (`00:1d:43:10:0e:69`, igual a la hardcodeada) y sesión única sin doble reset
+> -> mismo status=1. Bloqueo D-04: MLME aborta auth/assoc (sin IEs) pese a
+> init/REQ/canal/RSN/MAC/BSS correctos; falta calib real o secuencia vendor
+> completa (requiere USBPcap de conexión exitosa). Detalle cont. 153-154.
+
+> **NOTA 2026-12-17 (histórica; documentación realineada al estado real del repo):**
 > `master` = `origin/master` = `32bc521` (incluye `8f77058` E0-46 F4 WIP,
 > `57d82a7` docs/investigación Ruta A/B, `32bc521` E0-46 F2/F3 SM_CONNECT),
 > encima de `60c10fd` (release 1.0.125). La versión en manifests es **1.0.126**.
@@ -621,9 +651,12 @@ sin salir de la máquina. Ganado y medido en su día: TX cruda al aire (09-25),
 RX cruda (10-01), canal con driver parcheado (09-21), wash E2E (10-01), UI de
 flujo (10-05), RT73 monitor+canal+captura sin parche (10-06), handshake y crack
 por AIC (12-08, D-15/D-17). **En curso: E0-46 (WPS PIN nativo).** El protocolo
-M1–M8 y el bucle por mitades están en el código (cont. 113 y 127); la asociación
+M1–M8, el bucle por mitades y el disparo desde `simpleAttack` están en el
+código (1.0.127, commits `8f77058`/`900414eb`/`72c48c5`); la asociación
 802.11 nativa no se ha completado (RT3070 TX crudo sin radiación desde el
-2026-12-14; AIC por monitor y por `SM_CONNECT` tampoco asocian, cont. 123–126).
+2026-12-14; AIC por monitor sin ACK y por `SM_CONNECT` —sonda real 2026-12-18:
+`CFM status=0` pero 120 s sin `SM_CONNECT_IND`— tampoco asocian, cont.
+123–126 y 153).
 E0-11 quedó en infraestructura cuando el RX crudo estuvo sordo (2026-10-06);
 el 2026-12-13 ese RX volvió al forzar RFCSR1=0xF1 (cont. 115) y el bloqueo
 pasó al TX. E0-12 (PMKID/handshake por RX cruda RT3070) sigue abierto. Fase 7
@@ -679,33 +712,35 @@ del motor dual está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-17, revisión doc)
+## Estado actual (act. 2026-12-18, revisión doc)
 
-- **Versión / git.** Manifests en **1.0.126** (`src-tauri/tauri.conf.json`,
+- **Versión / git.** Manifests en **1.0.127** (`src-tauri/tauri.conf.json`,
   `src-tauri/Cargo.toml`, `package.json`). `master` = `origin/master` =
-  `32bc521` (pusheado). Incluye, sobre `60c10fd` (release 1.0.125, E0-45):
-  `8f77058` (E0-46 F4 WIP: bucle WPS PIN por mitades + config `uifipill`),
-  `57d82a7` (docs/investigación Ruta A/B), `32bc521` (E0-46 F2/F3 SM_CONNECT).
+  `72c48c5` (pusheado), árbol limpio. Encima de `32bc521`: `dc5142bf`
+  (docs/spec alineadas + tests `wps_proto`), `41e74a6b` (fix offsets
+  Auth/Assoc en `rt3070_wps.rs`), `6e570b33` (fix tests WPS),
+  `f736b55b` (quita regla UAC/no-admin), `900414eb` (E0-46: `simpleAttack`
+  lanza el bucle WPS PIN nativo si el objetivo tiene WPS activo), `72c48c57`
+  (bump 1.0.127).
 - **Instalador.** `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
   21:05) corresponde al checkpoint cont. 111 (columna WPS de detección y
-  cazador). **No** incluye los commits E0-46 posteriores a ese build.
-- **E0-46, bloqueada en la asociación (D-04).** F1 (protocolo M1-M8 en
-  `wps_proto.rs`) y F4 (bucle PIN: `aic_wps_pin_loop` / `aic_wps_cancel`, UI
-  P1/P2, límites en `config/uifipill.json`) están en el código commiteado;
-  F2/F3 (SM_CONNECT) también están commiteados. La asociación 802.11 nativa no
-  se completó al aire, por eso no hay E2E. El éxito WPS sigue exigiendo PSK
-  real de M8. Pixie no implementada. La detección WPS sí funciona (wash RT73 +
-  scan AIC).
+  cazador). **No** incluye los commits E0-46 posteriores a ese build (ni la
+  1.0.127). No hay instalador nuevo.
+- **E0-46, bloqueada en la asociación (D-04).** F1 (protocolo M1–M8 en
+  `wps_proto.rs`), F4 (bucle PIN: `aic_wps_pin_loop` / `aic_wps_cancel`, UI
+  P1/P2, límites en `config/uifipill.json`) y la integración en `simpleAttack`
+  están commiteados. F2/F3 (SM_CONNECT) están commiteados y **probados al aire
+  el 2026-12-18** (cont. 153): `SM_CONNECT_CFM status=0` a 164 ms pero 120 s
+  sin `SM_CONNECT_IND` (`assoc_status=None`, `eapol_ap=0`), así que no hay
+  asociación 802.11 ni E2E. El éxito WPS sigue exigiendo PSK real de M8.
+  Pixie no implementada. La detección WPS sí funciona (wash RT73 + scan AIC).
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo local (no commiteado).** Cambios de documentación/limpieza
-  de redacción, tests añadidos en `wps_proto.rs` y una edición en
-  `rt3070_wps.rs`; además basura sin seguimiento (`con`, `fix_wps_*.py`) a
-  retirar. No hay instalador nuevo.
-- **Cableado medido el 2026-12-16 (cont. 127), no reejecutado al alinear estos
-  textos:** `npm run lint` 91 invokes / 89 onclicks / 130 handlers;
-  `cargo test --lib` 123 passed / 8 ignored; `cargo test --bin aic_fw` 41
-  passed; clippy y `cargo build --release` a 0 warnings.
+- **Árbol de trabajo:** limpio en `72c48c5`; sin cambios locales pendientes.
+- **Verificación en HEAD limpio (2026-12-18):** `npm run lint` OK (91 invokes /
+  89 onclicks / 130 handlers); `npx vite build` OK; `cargo test --lib` 123
+  passed / 8 ignored; `cargo clippy --release --lib` y `cargo build --release`
+  a 0 warnings.
 
 ### Histórico conservado (act. 2026-10-06, cont. 5)
 

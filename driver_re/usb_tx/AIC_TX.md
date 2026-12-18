@@ -258,7 +258,15 @@ observada.
 
 ## Pendiente
 
-- Integración en la app: **hecha** (E0-32) — comando Tauri `aic_deauth`
+- **Sonda SM_CONNECT al aire (2026-12-18, cont. 153):**
+  `aic_deauth.ps1 -Mode smprobe` contra `La Fory 3H` 2412 MHz
+  (`C:\Users\Public\wps_live_sm.log`): WinUSB bind OK, firmware RAM, RSN real,
+  `SM_CONNECT_CFM status=0` a 164 ms, pero 120 s sin `SM_CONNECT_IND` ni
+  EAPOL (`assoc_status=None`, `eapol_ap=0`, `identity=false`);
+  `SET_FILTER` CFM status=255 y `SCANU_START` CFM status=1 con RESULT_IND de
+  WIFI2. Vendor restaurado, `result=0`. La asociación nativa AIC sigue sin
+  completarse; pendiente diagnóstico de por qué el MLME no notifica.
+- Integración en la app: **hecha** (E0-32) - comando Tauri `aic_deauth`
   (`usb_raw.rs`) + panel UI, con rebind reversible `aic_deauth.ps1` y
   restauración del vendor `aicusbwifi/oem410.inf` en `finally`.
 - `MM_STA_ADD_REQ` / `MM_SET_VIF_STATE_REQ` no usados; el firmware acepta el TX

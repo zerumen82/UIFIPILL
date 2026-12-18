@@ -7418,3 +7418,231 @@ Rutas de submit: `0x1400126ac` (gate extra `cmpb $0x1,0x332328(%rcx)`), `0x14011
 - **Lectura:** los gates parcheados en `SendNetBufferLists` no cambian el fallo NDIS/Npcap de “media desconectada”. B1a (Npcap patch) ya era negativo (cont.137, err 31 en WIFI_). Reaver.exe por Npcap en RT3070 sigue bloqueado en esta máquina.
 - **WPS nativo (Ruta C/AIC):** código F1/F4 presente en árbol; bloqueador real sigue siendo asociación 802.11 (monitor sin ACK HW; SM_CONNECT aborta pre-auth, cont.123-126). AIC8800D80 detectada OK (`USB\VID_A69C&PID_8D83\20220103`, servicio vendor). No se ejecutó sonda SM_CONNECT (faltó BSSID/SSID propio + OK SONDA).
 - **Estado dejado:** RT3070 en driver `netr28ux_patched_clean` RUNNING/restaurado. Sin commits/push. Archivos parche en `driver_re/` sin desplegar.
+
+### 2026-12-18 (cont. 153) — release 1.0.127 + primera sonda SM_CONNECT real al aire (sin asociar)
+
+**Commits y estado del repo (hasta HEAD `72c48c5`, pusheado; árbol limpio):**
+- `dc5142bf` Docs/spec alineadas a `32bc521` + limpieza de redacción + tests
+  añadidos en `wps_proto.rs` (sin bump).
+- `41e74a6b` Fix offsets status Auth/Assoc en `rt3070_wps.rs` (Auth Resp
+  Status@28; Assoc/Reassoc Resp Status@26).
+- `6e570b33` Fix tests WPS (`checksum`/offsets scheduler) — `rt3070_wps`
+  21 passed, `aic_fw` 46 passed.
+- `f736b55b` Docs: quitada la regla UAC/no-admin de `AGENTS.md`.
+- `900414eb` E0-46: `simpleAttack` lanza el bucle WPS PIN nativo
+  (`aic_wps_pin_loop`, P1=0/P2=0, `freq` en MHz del canal) si el objetivo tiene
+  WPS activo (`wps_config_methods != null || wps_state != null` y
+  `!wps_locked`); el ataque se dispara solo al pulsar **Atacar**.
+- `72c48c57` Bump de versión a **1.0.127** (`package.json`,
+  `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`).
+- Verificación en HEAD limpio: `npm run lint` OK (91 invokes / 89 onclicks /
+  130 handlers), `npx vite build` OK, `cargo test --lib` 123 passed / 8
+  ignored, `cargo clippy --release --lib` 0 warnings, `cargo build --release`
+  0 warnings. Sin instalador nuevo: el NSIS 1.0.126 sigue siendo el de
+  2026-12-13 21:05 (cont. 111) y no incluye E0-46.
+
+**Prueba al aire SM_CONNECT (UAC aceptado; `La Fory 3H` 2,4 GHz
+`d8:a7:56:31:bf:13`, 2412 MHz, SSID hex `4c6120466f7279203348`):**
+- Comando: `driver_re/usb_tx/aic_deauth.ps1 -Bssid d8:a7:56:31:bf:13 -Freq
+  2412 -SsidHex 4c6120466f7279203348 -Mode smprobe -LogPath
+  C:\Users\Public\wps_live_sm.log -ResultPath C:\Users\Public\wps_live_sm.result`.
+  Ejecuta `aic_fw.exe aic_sm_probe ...` (binario `target/release`, build
+  2026-12-17 21:14). Resultado del script: `result=0`; vendor restaurado.
+- `WinUSB bound: WinUSB` (oem412.inf) → `aic_fw` abre AIC8800 (`PID=0x8d83`,
+  firmware en RAM, EP_OUT=0x02 / EP_IN=0x81); MM_RESET / SET_STACK_START /
+  START / SET_PS_MODE / ADD_IF / ME_MONITOR iniciales OK.
+- RSN capturada del AP real (`rsn=del AP`, `t=113ms`); vif STA `0`,
+  `sta=00:1d:43:10:0e:69`, `bssid=d8:a7:56:31:bf:13`, `freq=2412`.
+- `MM_VERSION` OK (hex `00010906fbfd02...`); `MM_SET_FILTER` CFM
+  **status=255**; `MM_SET_CHANNEL` CFM status=0 power=0; `SCANU_START` CFM
+  **status=1 result_cnt=255** (t=116 ms), llega `SCANU RESULT_IND #1 plen=210`
+  con head `c6008000008000ff00a9000080000000ffffffffffff58b633319878...`
+  (BSSID `58:b6:33:31:98:78` = WIFI2; no se imprime el objetivo).
+- `connect_req len=320 ie_len=26` (layout alineado, flags 0x8, RSN real);
+  `SM_CONNECT: [OK] id=6145 len=1 00`; **`SM_CONNECT_CFM status=0`** a
+  `t=164 ms`.
+- Ventana de espera de 120 s: **cero `SM_CONNECT_IND`**, cero tramas
+  `AIC_SM_PROBE_MGMT`, cero EAPOL (`eapol_ap=0`), nunca se llega a enviar
+  EAPOL-Start (`estart` solo se envía con `ind_status == Some(0)`).
+- `AIC_SM_PROBE_RESULT assoc_status=None aid=0 ap_idx=0 eapol_ap=0
+  identity=false`. Script: `Vendor restored: aicusbwifi / oem410.inf`,
+  `END result=0`. Nota: los timestamps de las líneas de `aic_fw` en el log
+  salen agrupados al final porque el script captura `$out` y lo vuelca al
+  terminar; el proceso sí esperó los 120 s (08:18:41→08:20:41).
+- **Lectura:** el firmware acepta `SM_CONNECT_REQ` (CFM status=0) pero no
+  emite `SM_CONNECT_IND` (ni éxito ni fallo) en 120 s; la asociación no
+  empieza (no hay auth/assoc al aire atribuible al AIC). `set_filter`
+  status=255 y scan CFM status=1 son pistas de posible desalineación o
+  rechazo de esas peticiones, y el único `RESULT_IND` capturado es de otra
+  BSS. F3 sigue no superada; F4 (bucle PIN) no se pudo probar al aire porque
+  el worker exige enlace asociado. `AIC_WPS_PROBE_RESULT` mira ahora
+  `assoc_status=None` (no `Some(0)` stale).
+- **Estado dejado:** AIC restaurado a vendor `aicusbwifi/oem410.inf`; RT3070
+  en `netr28ux_patched_clean`; árbol limpio en `72c48c5`.
+- **Siguiente paso concreto:** diagnosticar por qué el MLME no emite
+  `SM_CONNECT_IND` (verificar layout/params contra `lmac_msg.h` y driver
+  Linux del AIC; por qué `SET_FILTER`/`SCANU_START` devuelven status raro;
+  confirmar que el BSS objetivo entra en la caché de scan antes del connect;
+  posible `SM_CONNECT_IND` que llega en otro id/cola; opción de comparar con
+  el driver vendor en modo managed).
+
+## 2026-12-18 (cont. 154) — ME_CONFIG/ME_CHAN_CONFIG en bring_up_k; SM_CONNECT_IND ya llega (status=1)
+
+**Objetivo:** continuar D-04/E0-46 tras cont.153 (CFM ok pero 0 IND en 120 s).
+
+**Hallazgo (driver Linux AIC8800 `ronnyf/AIC8800-Linux-Driver`):** el init real
+(`rwnx_cfg80211_init` → `rwnx_open`) manda, en orden: `MM_RESET` →
+`MM_SET_STACK_START(1,0,CO_BIT(5)=0x20,0)` → (rf calib/txpwr/get_macaddr en
+init) → `MM_RESET` → `MM_VERSION_REQ` → `ME_CONFIG_REQ` (0x1400, `TASK_ME`) →
+`ME_CHAN_CONFIG_REQ` (0x1401, lista 14×2.4G + 25×5G, `mac_chan_def` stride 6 B)
+→ `MM_START` (phy_cfg 64 B + `uapsd_timeout` u32 + `lp_clk_accuracy` u16) →
+`MM_ADD_IF`. `bring_up_k` nuestro NO mandaba `ME_CONFIG`/`ME_CHAN_CONFIG` y
+dejaba `MM_START` sin `uapsd_timeout`/`lp_clk_accuracy`; hipótesis: el MLME no
+tenía caps/canales tras reset y por eso no asociaba (CFM ok, 0 IND).
+
+**Código (`driver_re/usb_tx/src/aic_fw.rs`, sin commit):**
+- IDs: `ME_CONFIG_REQ=0x1400/CFM=0x1401`, `ME_CHAN_CONFIG_REQ=0x1402/CFM=0x1403`.
+- `build_me_config_params()` (112 B, layout C natural `me_config_req`): HT cap
+  0x0963 / ampdu 0x1f / mcs ff 00 00 00 01 … rx_highest 150 tx_params 1;
+  VHT cap 0x03997131 mcs 0xfffe/390; HE (nss=1, D81) mac_cap2=0x02, phy
+  `06 e0 2b 58 0d c0 cf 00 02 30 00`, mcs_80 0xfffe, 160/80+80 0xffff, ppe
+  `38 1c c7 01`; flags `tx_lft=1000 phy_bw_max=2(80MHz) ht/vht/he/ps/ant_div=1
+  he_ul/dpsm=0`.
+- `build_me_chan_config_params()` (254 B): 14 ch 2.4G (2412..2484) + 25 ch 5G
+  (5180..5825, mismos que `rwnx_2ghz/5ghz_channels` sin extras de medida),
+  `band` 0/1, `flags=0`, `tx_power=20`.
+- `bring_up_k`: inserta `ME_CONFIG` + `ME_CHAN_CONFIG` antes de `MM_START`;
+  `MM_START` ahora con `phy_cfg` Karst (IQ 0x01000000×8, path_used=2) +
+  `uapsd_timeout=300` + `lp_clk_accuracy=20` (mod_params por defecto).
+- Reintento de `SM_CONNECT` en status=1: usa RSN real del beacon en el primer
+  reintento (antes reintentaba 5× el RSN genérico; el real solo se probaba si
+  no llegaba IND en 20 s). Loguea `rsn_real_ie_len/hex`.
+- Tests añadidos: IDs ME_CONFIG/CHAN_CONFIG y layouts (254/112 B, canales,
+  campos clave). `cargo test --bin aic_fw` **48 passed, 0 failed**. `cargo
+  build --release --bin aic_fw` OK (`target/release/aic_fw.exe`).
+
+**Prueba al aire sm6 (UAC aceptado; La Fory 3H 2.4 GHz `d8:a7:56:31:bf:13` CH1
+2412, SSID `La Fory 3H`; log `C:\Users\Public\wps_live_sm6.log`,
+`result=0`, vendor restaurado `aicusbwifi/oem410.inf`):**
+- Init: `MM_RESET/SET_STACK_START/ME_CONFIG/ME_CHAN_CONFIG/MM_START/SET_PS_MODE/
+  ADD_IF(monitor)` todos `[OK]` (ME_CONFIG id=5121, ME_CHAN_CONFIG id=5123);
+  segundo bring_up (STA) igual OK. `MM_VERSION` OK.
+- Scan: ahora reporta frecuencias reales (2412/2427/…/5560, no 32768) y
+  encuentra el objetivo en pass 4 (1ch-long, dur=2_000_000): `freq=2412 band=0
+  bssid=d8:a7:56:31:bf:13 ssid="La Fory 3H"  <== OBJETIVO`;
+  `scan summary total=68 target_seen=true target_freq=2412 (t=6279ms)`.
+- Connect: `connect_req len=320 ie_len=22 rsn=generico` → `SM_CONNECT_CFM
+  status=0`. Luego **llega `SM_CONNECT_IND status=Some(1) ap_idx=0 aid=0
+  plen=852` a t=7038ms** (antes cont.153: 120 s sin IND). IND: `bssid` cero,
+  `req_ie_len=0 rsp_ie_len=0` (fallo temprano, sin assoc req/rsp). El código
+  reintentó 5× con el genérico (comportamiento viejo; ya corregido en fuente
+  para probar RSN real en el 1er reintento) → mismo status=1 cada ~700 ms.
+  `AIC_SM_PROBE_RESULT assoc_status=Some(1) aid=0 ap_idx=0 eapol_ap=0
+  identity=false`. `END result=0`.
+- **Lectura:** ME_CONFIG/ME_CHAN_CONFIG desbloqueó el MLME (pasa de “nada” a
+  “intenta y falla con status=1”). El fallo status=1 con RSN genérico y sin
+  assoc IEs apunta a rechazo temprano (auth/RSN/PMF/cap mismatch). Siguiente
+  medida: sm7 con reintento RSN real (código ya compilado) para ver si el RSN
+  del beacon (posible MFPC/MFPR) cambia el resultado. Si sigue status=1,
+  comparar RSN real vs genérico y revisar flags/auth/PMF.
+
+**sm7 (UAC aceptado, `wps_live_sm7.log`, result=0, vendor restaurado):** mismo
+resultado con RSN real. RSN real del beacon (24 B): `01 00 00 0f ac 02 02 00
+00 0f ac 04 00 0f ac 02 01 00 00 0f ac 02 00 00` = WPA2-PSK CCMP+TKIP,
+capabilities 0x0000 (sin MFPC/MFPR) — el RSN genérico era compatible. Secuencia:
+scan ok (`target_seen=true target_freq=2412`), connect genérico -> `SM_CONNECT_IND
+status=1` (t=7037ms), retry #1 rsn_real -> status=1 (7754ms), retry #2 genérico ->
+status=1 (8098ms), retry #3 genérico -> status=1 (8983ms);
+`assoc_status=Some(1) aid=0 ap_idx=0 eapol_ap=0 identity=false`. IND sin
+bssid/assoc IEs (fallo temprano, antes de assoc rsp). **Descarta** mismatch de
+RSN como causa. Causas abiertas: formato/campos de `SM_CONNECT_REQ` no aceptados
+por este firmware (pese a coincidir en layout con lmac_msg.h/vendor), estado de
+BSS/chan_ctx que el firmware espera, o requisito de secuencia distinta (p. ej.
+sin scan previo / con `MM_SET_CHANNEL` / con `SM_DISCONNECT` previo / timing).
+Siguiente depuracion: dumpear bytes exactos de `SM_CONNECT_REQ` enviado y
+comparar con el vendor pcap; probar variante sin RSN IE / con auth_type o flags
+distintos; revisar si el firmware necesita `ME_SET_CONTROL_PORT` o estado de
+estacion creado por SM internamente.
+
+**Estado dejado:** `aic_fw.rs` modificado (sin commit) + `aic_fw.exe` release
+recompilado; vendor restaurado; AIC no en modo WinUSB. `git status` = 7
+modificados.
+
+**Estado dejado:** `aic_fw.rs` modificado (sin commit) + `aic_fw.exe` release
+recompilado; vendor restaurado; AIC no en modo WinUSB. Los 7 `.md` de doc
+siguen con cambios sin commitear + este cont.154 pendiente de asentar en docs
+de spec/AGENTS. `git status` = 7 modificados (sin los nuevos cambios de esta
+sesión en docs todavía aparte de memory).
+
+**Comparacion SM_CONNECT_REQ (offline, cont.154):** el param de 320 B que
+construye nuestro `build_connect` es **byte-identico** al `SM_CONNECT_REQ` del
+vendor en `C:\Users\Public\aic_boot.pcap` (hit en offset 379682, BSSID
+`d8:a7:56:31:bf:14` 5 GHz 5180, vif 0, mismo SSID/RSN). Header IPC tambien
+identico (`4c 01 11 00 00 00 00 00 00 18 06 00 64 00 40 01`). Descarta layout
+de REQ como causa.
+
+**sm8 (5 GHz, bf:14 5180, mismo caso que vendor pcap; `wps_live_sm8.log`,
+result=0):** `ME_CONFIG/ME_CHAN_CONFIG` OK, `target_seen=true target_freq=5180`.
+RSN real 24 B caps `0c 00` (sin PMF). `SM_CONNECT_IND status=Some(1)` igual
+(generico + rsn_real + reintentos) -> `assoc_status=Some(1) eapol_ap=0`.
+
+**sm9 (2.4 GHz, con `MM_SET_CHANNEL` explicito pre-connect + dump param_head;
+`wps_live_sm9.log`, result=0):** set_channel CFM status=0; param_head coincide
+con layout esperado (`d8a75631bf13 6c09 00 00 ... 08 00 00 00 88 8e 16 00 03 00`).
+Scan esta vez no vio el objetivo (`target_seen=false`) pero connect igual devolvio
+`SM_CONNECT_IND status=Some(1)`. `MM_SET_CHANNEL` previo no cambia el resultado.
+
+**Diagnostico actualizado:** REQ byte-identico al vendor + RSN descartado +
+5GHz/2.4GHz igual + MM_SET_CHANNEL sin efecto = el problema no es el formato del
+SM_CONNECT_REQ. Hipotesis fuerte restante: **falta calibracion/config RF TX en
+init** (`aicwf_set_rf_config_8800d80`: `MM_SET_TXPWR_IDX_LVL_REQ` 0x1dc00,
+`MM_SET_TXPWR_LVL_ADJ_REQ` 0x22400, `MM_SET_TXPWR_OFST_REQ` 0x1e400,
+`MM_SET_RF_CALIB_REQ` 0x1a400) que el vendor hace antes de operar; sin eso el
+firmware puede aceptar SM_CONNECT pero no conseguir TX de auth (timeout interno
+-> status=1, sin assoc IEs). Tambien revisar si falta `ME_SET_CONTROL_PORT` u
+otro estado (pero el vendor pcap no lo muestra antes del connect). Siguiente
+paso: implementar envio de rf_calib/txpwr (payloads de userconfig) en init y
+re-medir.
+
+**Estado dejado (actualizado):** `aic_fw.rs` modificado (sin commit) + `aic_fw.exe`
+release recompilado; vendor restaurado; AIC no en modo WinUSB. `git status` = 7
+modificados.
+
+**sm10/sm10b (con RF_CALIB + TXPWR_IDX_LVL v3 defaults en bring_up_k):** CFM OK
+para ambos (`MM_SET_RF_CALIB` id=106 len=16, `MM_SET_TXPWR_IDX_LVL` id=120 len=0).
+Mismo resultado: `SM_CONNECT_IND status=Some(1)`, sin assoc IEs, `eapol_ap=0`.
+(sm10 = solo calib; sm10b = calib+txpwr).
+
+**sm11 (con preconnect scan dirigido 1ch sobre STA vif, BSS vista justo antes):**
+preconnect scan `seen=true` (objetivo visto), luego `MM_SET_CHANNEL` CFM ok, luego
+connect -> mismo `SM_CONNECT_IND status=Some(1)`. Descarta "BSS cache borrada por
+MM_RESET intermedio" como causa.
+
+**Estado técnico cont.154 (acumulado):** REQ byte-identical al vendor; RSN real
+descartado; 5GHz/2.4GHz igual; MM_SET_CHANNEL sin efecto; RF_CALIB+TXPWR aceptados
+por firmware; BSS fresca en cache. El firmware acepta SM_CONNECT (CFM status=0)
+pero el MLME falla auth/assoc con status=1 sin generar tramas de management
+(sin req/rsp IEs). Causas abiertas: (a) calib RF real (archivo de calib del chip)
+vs defaults hardcodeados — el CFM devuelve direcciones, puede necesitar datos de
+calib reales; (b) secuencia/estado de vif distinto al vendor (monitor+reset+sta);
+(c) MAC de vif no es la MAC efuse del chip; (d) falta algún comando de init
+específico D80 que el vendor hace (p. ej. lectura/aplicación de calib desde
+flash, o MM_SET_xxx adicional). Siguiente paso sugerido: capturar pcap USB del
+proceso completo de conexión del vendor (no solo el REQ) y comparar secuencia
+de comandos completa; o leer MAC real por MM_GET_MAC_ADDR y usarla como STA MAC.
+
+**sm12 (MAC real del chip vía MM_GET_MAC_ADDR):** `MM_GET_MAC_ADDR` CFM len=6
+`001d43100e69` = **00:1d:43:10:0e:69** (igual a STA_M hardcodeada). MAC no es la
+causa. Status=1 igual. (Binario pre-refactor: aún tenía doble reset.)
+
+**sm13 (single-session, sin reset monitor->STA; RSN real extraída de SCANU_RESULT_IND):**
+un solo `bring_up_k(STA)` + scan + preconnect scan + connect. MAC real confirmada
+igual. Scan vio objetivo (pass 2) y extrajo RSN real; preconnect scan vio objetivo
+en 1ch pero el loop no cortó por "done" (detalle menor). Con RSN real en retry #1:
+mismo `SM_CONNECT_IND status=Some(1)`, sin assoc IEs, `eapol_ap=0`.
+
+**Conclusión cont.154:** descartado también MAC efuse y doble-reset de sesión.
+Bloqueo D-04 persiste: CFM connect ok pero MLME status=1 sin mgmt frames. Siguiente
+acción útil (requiere captura nueva): USBPcap de una conexión vendor exitosa
+completa (comparar secuencia OUT/IN comando a comando) o probar con calib real del
+chip/valores de txpwr_ofst/adj leídos del driver Windows.
