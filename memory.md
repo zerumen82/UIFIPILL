@@ -7833,7 +7833,8 @@ Auth, o USBPcap de una conexión vendor exitosa completa.
 
 **Resultado:**
 - Bring-up alineado OK (misma secuencia CFM que cont.158). STA única, MAC real  0:1d:43:10:0e:69.
-- Scan 39ch: objetivo visto al primer resultado (	arget_seen=true done=false), RSN real capturado; SM_CONNECT_REQ con sn=real, ie_len=92 (RSN+WPS IE), flags vendor.
+- Scan 39ch: objetivo visto al primer resultado (	arget_seen=true done=false), RSN real capturado; SM_CONNECT_REQ con 
+sn=real, ie_len=92 (RSN+WPS IE), flags vendor.
 - SM_CONNECT_CFM status=0 → SM_CONNECT_IND status=Some(1) ap_idx=0 aid=0 plen=852.
 - **Gate nuevo confirmado:** AIC_WPS_PROBE_RESULT ... assoc=Some(1) attempts=0 loop=unassociated + AIC_WPS_LOOP_STOP loop=unassociated attempts=0 reason=asociacion_no_completada. No se envió EAPOL. Honesto/correcto.
 
@@ -7856,8 +7857,10 @@ no solo frames dirigidos a sta.
   AIC no vio ningún Auth/Assoc/Deauth/ProbeResp de/hacia la STA o el BSSID durante
   la ventana de connect.
 
-**Captura de aire RT73:** se intentó con t73_rx (RT73 bindeada a WinUSB) en
-paralelo al smprobe; pcap quedó en 24 B (solo header, 0 frames) porque t73_rx
+**Captura de aire RT73:** se intentó con 
+t73_rx (RT73 bindeada a WinUSB) en
+paralelo al smprobe; pcap quedó en 24 B (solo header, 0 frames) porque 
+t73_rx
 no sintoniza canal. No es evidencia de aire válida. RT73 restaurada a vendor
 
 etr7364.inf y luego a modo managed (WlanHelper).
@@ -7996,3 +7999,16 @@ auth+assoc raw + EAPOL WPS por monitor/STA raw.
 
 **Siguiente paso:** portar wps_probe a auth/assoc raw (TXU_CNTRL_MGMT, monitor vif) + mantener EAPOL;
 probar M1-M4/M8 contra AP con WPS activo.
+
+## 2026-12-19 (cont. 177-193) - OTA auth/assoc confirmado; EAPOL TX bloqueado
+
+- **cont.177-180 (wpsprobe raw, monitor vif):** auth OTA OK pero assoc no se confirmaba; ajuste de ruta (monitor-only, sin scan) fue clave.
+- **cont.181 (OTA RT73):** raw auth/assoc en aire con `AIC_SM_NO_SCAN=1`/flag: `assoc_ok status_code=0 assoc_resp=6`, `m1=true` (EAPOL-WSC arranco) pero M2 no; luego se vio que "M1 enviado" no era prueba de RX WPS real.
+- **cont.182:** AssocReq con WPS IE (`build_aic_assoc_req_wps`) rompio assoc en este AP (`assoc_resp=0`). Revertido a plain+RSN.
+- **cont.183:** assoc OTA OK pero 0 frames EAP-WSC; parser confundia EAPOL-Key (4-way) con EAP. Fix: `parse_eapol_eap` ignora EAPOL type!=0.
+- **cont.184 (OTA):** log decia assoc_ok pero OTA no mostro Auth/Assoc/EAPOL -> no evidencia OTA.
+- **cont.185/186/187 (staprobe reproducibilidad):** cont.187 confirmo OTA real: AuthReq/Resp + AssocReq/Resp + Data + Deauth en aire (`rt73_air_cont187_staprobe.pcap`), 334 auth/assoc de otros clientes en misma captura (sniffer valido).
+- **cont.189/190 (wpsprobe OTA):** asoc OTA OK y AP envia **EAPOL-Key M1 (4-way)** hacia nosotros; **nuestro EAPOL-Start/M1 no sale al aire** (`sin-cfm`). `wps_send_data` separa mgmt/data flags+staid; no resolvio TX data.
+- **cont.191:** AssocReq sin RSN + WPS IE -> AP rechaza `status_code=12`.
+- **cont.193 (hibrido):** vif STA extra + `SM_CONNECT` para estado firmware: `CFM 0` pero `IND status=1 ap_idx=0`; TX data sigue sin salir al aire.
+- **Conclusion:** D-04/E0-46 sigue bloqueado. Asoc OTA probada; falta TX EAPOL/data con estado firmware aceptado. SM_CONNECT no da estado usable (IND 1).

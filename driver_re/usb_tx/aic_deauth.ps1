@@ -157,8 +157,8 @@ try {
         if ($ProgressPath) { $env:AIC_WPS_PROGRESS_FILE = $ProgressPath }
         if ($CancelPath) { $env:AIC_WPS_CANCEL_FILE = $CancelPath }
     } elseif ($Mode -eq 'staprobe') {
-        # Sonda vif STA (iter.6 WPS): canal STA + auth, sin asociar todavia.
-        $args = @('aic_sta_probe', $Bssid, "$Freq")
+        # Sonda vif monitor (cont.176): auth/assoc raw. Args: BSSID freq [ssid_hex]
+        $args = @('aic_sta_probe', $Bssid, "$Freq", $SsidHex)
     } elseif ($Mode -eq 'smprobe') {
         # Sonda SM_CONNECT (TASK_SM): asociacion por MLME del firmware.
         $args = @('aic_sm_probe', $Bssid, "$Freq", $SsidHex)

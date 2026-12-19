@@ -362,6 +362,8 @@ fn parse_eapol_eap(f: &[u8], fc: u16) -> Option<(u8, u8, u8, usize)> {
     if sub >= 8 { hlen += 2; } // QoS
     if f.len() < hlen + 12 { return None; }
     if f[hlen..hlen + 8] != [0xaa, 0xaa, 0x03, 0x00, 0x00, 0x00, 0x88, 0x8e] { return None; }
+    // EAPOL type debe ser EAP-Packet (0). Ignora Key(3)/Start(1)/Logoff(2).
+    if f[hlen + 9] != 0 { return None; }
     let dlen = u16::from_be_bytes([f[hlen + 10], f[hlen + 11]]) as usize;
     let eoff = hlen + 12;
     if dlen < 5 || eoff + 4 > f.len() { return None; }
@@ -1441,7 +1443,13 @@ struct WpsLink {
 
 /// Envío de una trama de gestión/EAP por la vif monitor (igual que el prototipo).
 fn wps_send_data(h: &DeviceHandle<Context>, vif: u8, f: &[u8], wait_cfm: bool) -> String {
-    let pkt = build_aic_data_packet(f, vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT);
+    // MGMT frames (type 0) usan TXU_CNTRL_MGMT (probado cont.176/187).
+    // Data/EAPOL frames no deben llevar flag MGMT.
+    let fc = if f.len() >= 2 { u16::from_le_bytes([f[0], f[1]]) } else { 0 };
+    let ftype = (fc >> 2) & 0x3;
+    let flags = if ftype == 0 { TXU_CNTRL_MGMT } else { 0 };
+    let staid = if ftype == 0 { 0xFF } else { 0 };
+    let pkt = build_aic_data_packet(f, vif, staid, AIC_TXSTATUS_NEED_CFM, flags);
     match send_aic_data(h, &pkt, wait_cfm) {
         Ok(Some(c)) => format!("cfm(txdone={} status={})", c.tx_done(), c.status),
         Ok(None) => "sin-cfm".to_string(),
@@ -2825,10 +2833,14 @@ fn main() {
         if let Some(m) = std::env::var("AIC_WPS_STA_MAC").ok().and_then(|s| parse_mac(&s)) {
             sta = m;
         }
-        let Some((sta_vif, chip_mac)) = bring_up_mac(&h, &mut buf, VIF_STA, None, "MM_ADD_IF(STA)") else {
-            println!("ERROR: no se pudo crear la vif STA (WinUSB/driver)");
+        // Monitor-only vif (probado cont.176/187): TXU_CNTRL_MGMT en monitor irradia auth/assoc.
+        let Some((mon_vif, chip_mac)) = bring_up_mac(&h, &mut buf, VIF_MON, None, "MM_ADD_IF(mon_wps)") else {
+            println!("ERROR: no se pudo crear la vif monitor (WinUSB/driver)");
             std::process::exit(3);
         };
+        // STA vif extra para SM_CONNECT (estado firmware/staid para TX data EAPOL).
+        let sta_fw_vif = add_if_k(&h, &mut buf, VIF_STA, chip_mac, "MM_ADD_IF(sta_fw)").unwrap_or(mon_vif);
+        let sta_vif = mon_vif; // alias compat: TX mgmt OTA usa monitor
         // La identidad STA real para SM_CONNECT es la MAC del chip (salvo override).
         if std::env::var("AIC_WPS_STA_MAC").ok().is_none() {
             sta = chip_mac;
@@ -2842,7 +2854,7 @@ fn main() {
             pin_label,
             mode_label = mode_label,
         );
-        println!("AIC_WPS_PROBE vif STA={sta_vif} sta={} bssid={} freq={freq}",
+        println!("AIC_WPS_PROBE vif={sta_vif} sta={} bssid={} freq={freq}",
             mac_str(&sta), mac_str(&bssid));
         let mut db = vec![0u8; RX_URB_BUF];
         // 0) RSN IE del AP (beacon/probe, 2 s) para el Assoc.
@@ -2891,7 +2903,7 @@ fn main() {
             // La vif STA ya existe (creada por bring_up_mac con MAC real);
             // solo fijar canal en vif STA.
 
-            // MM_SET_CHANNEL en vif STA (index=0 RF primaria)
+            // Canal (monitor)
             let band: u8 = if freq > 3000 { 1 } else { 0 };
             {
                 let mut chp: Vec<u8> = vec![band, 0];
@@ -2900,7 +2912,7 @@ fn main() {
                 chp.extend_from_slice(&0u16.to_le_bytes());
                 chp.push(20); chp.push(0); chp.push(0);
                 match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &chp, MM_SET_CHANNEL_REQ + 1, 2000) {
-                    Some(p) => println!("AIC_WPS_PROBE STA set_channel CFM status={} power={}",
+                    Some(p) => println!("AIC_WPS_PROBE set_channel CFM status={} power={}",
                         p.first().copied().unwrap_or(255), p.get(1).copied().unwrap_or(255)),
                     None => println!("AIC_WPS_PROBE STA set_channel SIN CFM"),
                 }
@@ -2909,7 +2921,10 @@ fn main() {
             // SCANU_START fiel al vendor: 39 canales wildcard, ssid[0].len=0 @252,
             // bssid wildcard @352, vif @366, chan_cnt @367, ssid_cnt @368, no_cck @369,
             // duration @372=0. Una pasada (sin tormenta); se rompe al ver el objetivo.
-            {
+            let do_scan = std::env::var("AIC_SM_NO_SCAN").ok().as_deref() != Some("1")
+                && !std::path::Path::new(r"C:\Users\Public\aic_sm_noscan.flag").exists();
+            if !do_scan { println!("AIC_WPS_PROBE scan omitido (AIC_SM_NO_SCAN/flag)"); }
+            if do_scan {
                 let mut sp = build_scanu_39ch_params(sta_vif);
                 // Sobreescribir ssid[0] con el SSID objetivo (mejor poblar caché).
                 let lssid = ssid_bytes.len().min(32);
@@ -2995,83 +3010,105 @@ fn main() {
             ie_buf.truncate(256);
             ie_buf.resize(256, 0);
 
-            // Fijar canal explícito antes del connect (el scan puede dejar la radio en otro canal).
-            let mut chp = vec![band, 0u8];
-            chp.extend_from_slice(&freq.to_le_bytes());
-            chp.extend_from_slice(&freq.to_le_bytes());
-            chp.extend_from_slice(&0u16.to_le_bytes());
-            chp.extend_from_slice(&[20u8, 0, 1, 0, 0]);
-            match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &chp, MM_SET_CHANNEL_REQ + 1, 2000) {
-                Some(cp) => println!("AIC_WPS_PROBE preconnect set_channel status={} hex={}", cp.first().copied().unwrap_or(255), hex_str(&cp[..cp.len().min(16)])),
-                None => println!("AIC_WPS_PROBE preconnect set_channel SIN CFM"),
-            }
+            // D-04 cont.176-179: SM_CONNECT devuelve IND status=1 y no emite Auth en aire.
+            // Camino probado (cont.176): vif monitor + TXU_CNTRL_MGMT + auth/assoc raw.
+            let _ = set_monitor_channel(&h, &mut buf, freq);
+            println!("AIC_WPS_PROBE raw_assoc tx_vif={} sta={} bssid={}", sta_vif, mac_str(&sta), mac_str(&bssid));
 
-            // struct sm_connect_req (alineación C natural, sin packed)
-            let mut p: Vec<u8> = Vec::with_capacity(320);
-            p.push(ssid_bytes.len().min(32) as u8);
-            let mut ssid_arr = vec![0u8; 32];
-            ssid_arr[..ssid_bytes.len().min(32)].copy_from_slice(&ssid_bytes[..ssid_bytes.len().min(32)]);
-            p.extend_from_slice(&ssid_arr);
-            p.push(0);
-            p.extend_from_slice(&bssid);
-            p.extend_from_slice(&freq.to_le_bytes());
-            p.push(band); p.push(0); p.push(0);
-            p.extend_from_slice(&[0u8; 3]);
-            p.extend_from_slice(&0x0000_0008u32.to_le_bytes()); // flags=WPA_WPA2_IN_USE (vendor-like)
-            p.extend_from_slice(&[0x88u8, 0x8E]);
-            p.extend_from_slice(&ie_len.to_le_bytes());
-            p.extend_from_slice(&3u16.to_le_bytes());
-            p.push(0); p.push(0); p.push(0);
-            p.push(sta_vif);
-            p.extend_from_slice(&[0u8; 2]);
-            p.extend_from_slice(&ie_buf);
-            println!("AIC_WPS_PROBE SM_CONNECT_REQ len={} ie_len={} rsn={} (WPS+RSN, vendor-flags)", p.len(), ie_len, if rsn_ie.is_some() { "real" } else { "generic" });
-
-            // SM_CONNECT_REQ
-            match send_c(&h, &mut buf, "SM_CONNECT", SM_CONNECT_REQ, TASK_SM, &p, SM_CONNECT_CFM, 3000) {
-                Some(c) => println!("AIC_WPS_PROBE SM_CONNECT_CFM status={}", c.first().copied().unwrap_or(255)),
-                None => println!("AIC_WPS_PROBE SM_CONNECT SIN CFM"),
-            }
-
-            // Esperar SM_CONNECT_IND. Sin retry storm: status=1 es un fallo
-            // determinista del MLME (medido cont.153-154) y reintentar en bucle
-            // solo genera más INDs con status=1. Se registra y se sale.
-            let mut ind_status: Option<u16> = None;
-            let deadline = Instant::now() + Duration::from_secs(30);
-            while Instant::now() < deadline {
-                let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(300)) {
-                    Ok(n) => n, Err(_) => continue,
-                };
-                let mut off = 0usize;
-                while let Some((pkt, adv)) = urb_packet_at(&db[..n], off) {
-                    if pkt.len() >= 16 && (pkt[2] & 0x7f) == 0x11 {
-                        let id = u16::from_le_bytes([pkt[4], pkt[5]]);
-                        let plen = u16::from_le_bytes([pkt[10], pkt[11]]) as usize;
-                        if id == SM_CONNECT_IND && pkt.len() >= 16 + plen && plen >= 11 {
-                            let prm = &pkt[16..16 + plen];
-                            ind_status = Some(u16::from_le_bytes([prm[0], prm[1]]));
-                            println!("AIC_WPS_PROBE SM_CONNECT_IND status={:?} ap_idx={} aid={} plen={}",
-                                ind_status, prm[10],
-                                if prm.len() >= 820 { u16::from_le_bytes([prm[818], prm[819]]) } else { 0 },
-                                plen);
-                        }
-                    }
-                    off += adv;
+            // Auth (Open System) raw
+            let auth = build_aic_mgmt_frame(0x00B0, bssid, sta, bssid, &[0, 0, 1, 0, 0, 0]);
+            let auth_pkt = build_aic_data_packet(&auth, sta_vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT);
+            let _ = send_aic_data(&h, &auth_pkt, false);
+            let mut auth_resp_n: u32 = 0;
+            let mut mgmt_to_us: u32 = 0;
+            let dl_auth = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < dl_auth {
+                let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(200)) { Ok(n) => n, Err(_) => continue };
+                for (rf, _) in rx_frames(&db, n) {
+                    let ft = (rf.fc >> 2) & 3; let st = (rf.fc >> 4) & 0xf;
+                    if ft == 0 && rf.a1 == sta { mgmt_to_us += 1; if st == 11 { auth_resp_n += 1; } }
                 }
-                if ind_status.is_some() { break; }
             }
-            assoc_status = ind_status;
-            println!("AIC_WPS_PROBE asociacion via SM_CONNECT assoc_status={:?}", assoc_status);
+            println!("AIC_WPS_PROBE raw_auth auth_resp={} mgmt_to_us={}", auth_resp_n, mgmt_to_us);
+
+            // AssocReq plain+RSN (cont.187/189/190: asocia OTA; AP inicia 4-way).
+            let assoc_req = build_aic_assoc_req(bssid, sta, &ssid_bytes, rsn_ie.as_deref());
+            let assoc_pkt = build_aic_data_packet(&assoc_req, sta_vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT);
+            let _ = send_aic_data(&h, &assoc_pkt, false);
+            let mut assoc_ok = false;
+            let mut assoc_status_code: Option<u16> = None;
+            let mut assoc_resp_n: u32 = 0;
+            let dl_assoc = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < dl_assoc {
+                let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(200)) { Ok(n) => n, Err(_) => continue };
+                for (rf, f) in rx_frames(&db, n) {
+                    let ft = (rf.fc >> 2) & 3; let st = (rf.fc >> 4) & 0xf;
+                    if ft == 0 && rf.a1 == sta && st == 1 {
+                        assoc_resp_n += 1;
+                        let fixed = 24usize;
+                        if f.len() >= fixed + 6 {
+                            assoc_status_code = Some(u16::from_le_bytes([f[fixed+2], f[fixed+3]]));
+                            if assoc_status_code == Some(0) { assoc_ok = true; }
+                        } else { assoc_ok = true; }
+                    }
+                }
+            }
+            println!("AIC_WPS_PROBE raw_assoc assoc_ok={} status_code={:?} assoc_resp={}", assoc_ok, assoc_status_code, assoc_resp_n);
+            // SM_CONNECT en vif STA para crear estado firmware (staid) para TX data.
+            // El MLME puede fallar en aire (IND status=1) pero CFM=0 crea estado interno.
+            {
+                let mut psm: Vec<u8> = Vec::with_capacity(320);
+                psm.push(ssid_bytes.len().min(32) as u8);
+                let mut ssid_arr = vec![0u8; 32];
+                ssid_arr[..ssid_bytes.len().min(32)].copy_from_slice(&ssid_bytes[..ssid_bytes.len().min(32)]);
+                psm.extend_from_slice(&ssid_arr);
+                psm.push(0);
+                psm.extend_from_slice(&bssid);
+                psm.extend_from_slice(&freq.to_le_bytes());
+                psm.push(band); psm.push(0); psm.push(0);
+                psm.extend_from_slice(&[0u8; 3]);
+                psm.extend_from_slice(&0x0000_0008u32.to_le_bytes());
+                psm.extend_from_slice(&[0x88u8, 0x8E]);
+                psm.extend_from_slice(&0u16.to_le_bytes());
+                psm.extend_from_slice(&3u16.to_le_bytes());
+                psm.push(0); psm.push(0); psm.push(0);
+                psm.push(sta_fw_vif);
+                psm.extend_from_slice(&[0u8; 2]);
+                psm.extend_from_slice(&[0u8; 256]);
+                match send_c(&h, &mut buf, "SM_CONNECT_FW", SM_CONNECT_REQ, TASK_SM, &psm, SM_CONNECT_CFM, 3000) {
+                    Some(c) => println!("AIC_WPS_PROBE SM_CONNECT_FW cfm_status={}", c.first().copied().unwrap_or(255)),
+                    None => println!("AIC_WPS_PROBE SM_CONNECT_FW SIN CFM"),
+                }
+                let dl = Instant::now() + Duration::from_secs(3);
+                while Instant::now() < dl {
+                    let n = match h.read_bulk(ep_in(), &mut db, Duration::from_millis(200)) { Ok(n) => n, Err(_) => continue };
+                    let mut off = 0usize;
+                    while let Some((pkt, adv)) = urb_packet_at(&db[..n], off) {
+                        if pkt.len() >= 16 && (pkt[2] & 0x7f) == 0x11 {
+                            let id = u16::from_le_bytes([pkt[4], pkt[5]]);
+                            let plen = u16::from_le_bytes([pkt[10], pkt[11]]) as usize;
+                            if id == SM_CONNECT_IND && pkt.len() >= 16 + plen && plen >= 11 {
+                                let prm = &pkt[16..16 + plen];
+                                println!("AIC_WPS_PROBE SM_CONNECT_FW IND status={} ap_idx={}", u16::from_le_bytes([prm[0], prm[1]]), prm[10]);
+                            }
+                        }
+                        off += adv;
+                    }
+                }
+            }
+            assoc_status = if assoc_ok { Some(0) } else { Some(1) };
+            println!("AIC_WPS_PROBE asociacion via raw_assoc assoc_status={:?}", assoc_status);
             sta_vif
         };
 
-        // Funciones de envío usando la vif STA (control-port) en lugar de monitor
-        let send11 = |f: &[u8]| -> String { wps_send_data(&h, sta_vif, f, false) };
-        let send11w = |f: &[u8]| -> String { wps_send_data(&h, sta_vif, f, true) };
+        // EAPOL/data por vif STA (estado firmware). Mgmt OTA ya se hizo por monitor.
+        let data_vif = sta_fw_vif;
+        let send11 = |f: &[u8]| -> String { wps_send_data(&h, data_vif, f, false) };
+        let send11w = |f: &[u8]| -> String { wps_send_data(&h, data_vif, f, true) };
 
-        // WpsLink con la vif STA asociada (control-port para EAPOL)
+        // WpsLink (asociado por raw auth/assoc)
         let link = WpsLink {
-            vif: sta_vif,
+            vif: data_vif,
             bssid,
             sta,
             ssid: ssid_bytes.clone(),
@@ -3684,10 +3721,14 @@ fn main() {
     if md == "aic_sta_probe" {
         let bssid = std::env::args().nth(2).and_then(|s| parse_mac(&s));
         let Some(bssid) = bssid else {
-            println!("usage: aic_fw.exe aic_sta_probe <BSSID> <freq>");
+            println!("usage: aic_fw.exe aic_sta_probe <BSSID> <freq> [ssid_hex]");
             return;
         };
         let freq: u16 = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(2412);
+        let ssid_hex = std::env::args().nth(4).unwrap_or_default();
+        let ssid_bytes: Vec<u8> = (0..ssid_hex.len() / 2)
+            .filter_map(|i| u8::from_str_radix(ssid_hex.get(i * 2..i * 2 + 2)?, 16).ok())
+            .collect();
         let use_mon = std::env::var("AIC_STA_MON").ok().as_deref() == Some("1")
             || std::path::Path::new(r"C:\Users\Public\aic_sta_mon.flag").exists();
         let (vif, sta) = if use_mon {
@@ -3747,11 +3788,8 @@ fn main() {
             }
         }
         println!("AIC_STA_PROBE tras_auth auth_resp={} mgmt_to_us={}", auth_resp, mgmt_to_us);
-        // Iter.6b: assoc por la vif STA (SSID del BSSID objetivo La Fory
-        // 3H en esta sonda: se pasa por el SSID_hex del probe WPS no;
-        // aqui se usa el SSID fijo de la sonda sta registrado en el log).
-        let ssid_probe: &[u8] = b"La Fory 3H";
-        let assoc = build_aic_assoc_req(bssid, sta, ssid_probe, None);
+        // AssocReq (SSID por arg; si vacío usa bytes vacíos).
+        let assoc = build_aic_assoc_req(bssid, sta, &ssid_bytes, None);
         let pkt2 = build_aic_data_packet(&assoc, vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT);
         match send_aic_data(&h, &pkt2, false) {
             Ok(_) => println!("AIC_STA_PROBE tx assoc enviado (staid=0xFF mgmt)"),
