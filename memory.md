@@ -7965,3 +7965,17 @@ estado/condición interna del firmware que rechaza la auth (¿BSS no en tabla us
 ¿secuencia de init incompleta vs sesión vendor real?). Siguiente paso con más señal: capturar USBPcap
 de NUESTRA sesión smprobe completa y compararla byte a byte contra ic_boot.pcap (init + scan + connect),
 o comparar el param SM_CONNECT_REQ byte a byte decodificado con offsets de struct reales.
+
+## 2026-12-19 (cont. 171-173) — staprobe/raw auth también sin Auth en aire
+
+- cont.171 (wildcard BSSID, ssid La Fory 3H): mismo IND status=1.
+- cont.172/173 (Mode staprobe = raw Auth mgmt TX desde vif STA + MM_SET_CHANNEL, sin SM_CONNECT):
+  	x auth enviado (USB OK) pero uth_resp=0 mgmt_to_us=0 assoc_resp=0 data_ap=0
+  (C:\Users\Public\aic_staprobe_cont172.log, ...cont173.log). La vif STA no entrega RX mgmt al host.
+- **OTA cont.173** (C:\Users\Public\rt73_air_cont173_staprobe.pcap, RT73 DLT127 ch1, 70 s, 4802 pkts):
+  solo ProbeReq/ProbeResp de  0:1d:43:10:0e:69; **0 Auth/Assoc/Deauth** en aire. O sea el Auth crudo
+  tampoco se irradió (USB write OK pero sin frame en aire). El scan TX del firmware sí se ve en aire.
+
+**Implicación:** D-04 no es solo SM_CONNECT; el TX mgmt (auth) que enviamos por la vía raw también no sale al aire
+en este estado/vía. Siguiente depuración: comparar esta ruta TX con la ruta TX mgmt que sí funcionó históricamente
+(cont.19 probe-resp en 5 GHz / txmgmt) — formato frame/stai d/vif/canal/flags.
