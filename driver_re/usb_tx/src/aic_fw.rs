@@ -3304,8 +3304,11 @@ fn main() {
             //  3      dirigido al SSID objetivo (ssid[0] @252, bytes @253)
             //  4      1 canal (freq) wildcard con duration=2_000_000 (dwell
             //         largo; acotado a 25 s si la unidad no es µs)
+            let do_scan = std::env::var("AIC_SM_NO_SCAN").ok().as_deref() != Some("1")
+                && !std::path::Path::new(r"C:\Users\Public\aic_sm_noscan.flag").exists();
+            if !do_scan { println!("AIC_SM_PROBE scan OMITIDO (AIC_SM_NO_SCAN=1) (t={}ms)", t_start.elapsed().as_millis()); }
             for pass in 0..5u8 {
-                if target_seen { break; }
+                if !do_scan || target_seen { break; }
                 let mut sp = vec![0u8; 376];
                 let mut chan_cnt = SCAN_CHANS.len() as u8;
                 let mut duration = 0u32;
@@ -3460,7 +3463,10 @@ fn main() {
         };
         // Re-scan dirigido 1 canal solo si el scan principal no vio el objetivo.
         // (Si ya se vio, un scan extra solo gasta tiempo y puede perder la BSS cache.)
-        if rsn_ie_real.is_none() {
+        // AIC_SM_NO_SCAN=1 salta también este scan (prueba A/B: connect "ciego").
+        if rsn_ie_real.is_none()
+            && std::env::var("AIC_SM_NO_SCAN").ok().as_deref() != Some("1")
+            && !std::path::Path::new(r"C:\Users\Public\aic_sm_noscan.flag").exists() {
             let mut sp = vec![0u8; 376];
             let o = 0usize;
             sp[o..o + 2].copy_from_slice(&freq.to_le_bytes());
@@ -3526,14 +3532,20 @@ fn main() {
         // Fijar canal explícito antes del connect (el scan salta por 39 ch y
         // puede dejar la radio en un canal distinto al del AP; SM_CONNECT
         // incluye chan pero probamos también el set explícito como el driver).
-        let mut chp = vec![band, 0u8];
-        chp.extend_from_slice(&freq.to_le_bytes());
-        chp.extend_from_slice(&freq.to_le_bytes());
-        chp.extend_from_slice(&0u16.to_le_bytes());
-        chp.extend_from_slice(&[20u8, 0, 1, 0, 0]);
-        match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &chp, MM_SET_CHANNEL_REQ + 1, 2000) {
-            Some(cp) => println!("AIC_SM_PROBE preconnect set_channel status={} hex={}", cp.first().copied().unwrap_or(255), hex_str(&cp[..cp.len().min(16)])),
-            None => println!("AIC_SM_PROBE preconnect set_channel SIN CFM"),
+        // AIC_SM_NO_PRECH=1 omite este set (A/B vs vendor, que no lo manda).
+        // Default: omitir (vendor no lo manda; cont.164).
+        if std::env::var("AIC_SM_FORCE_PRECH").ok().as_deref() == Some("1") {
+            let mut chp = vec![band, 0u8];
+            chp.extend_from_slice(&freq.to_le_bytes());
+            chp.extend_from_slice(&freq.to_le_bytes());
+            chp.extend_from_slice(&0u16.to_le_bytes());
+            chp.extend_from_slice(&[20u8, 0, 1, 0, 0]);
+            match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &chp, MM_SET_CHANNEL_REQ + 1, 2000) {
+                Some(cp) => println!("AIC_SM_PROBE preconnect set_channel status={} hex={}", cp.first().copied().unwrap_or(255), hex_str(&cp[..cp.len().min(16)])),
+                None => println!("AIC_SM_PROBE preconnect set_channel SIN CFM"),
+            }
+        } else {
+            println!("AIC_SM_PROBE preconnect set_channel OMITIDO (AIC_SM_NO_PRECH=1)");
         }
         // (Sin key_add previo: el vendor instala keys tras el SM_CONNECT.)
         println!("AIC_SM_PROBE connect_req len={} ie_len={} rsn=generico param_head={}", p.len(), ie_len, hex_str(&p[..p.len().min(72)]));

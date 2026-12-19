@@ -7932,3 +7932,36 @@ Mismo fallo.
 equivalente a la del vendor exitoso (mismo AP/banda/SSID/flags/listen/vif; RSN
 real/genérico ya probado). El diferencial está en estado/secuencia del firmware
 o en contexto USB/driver no reproducido, no en el contenido de SM_CONNECT_REQ.
+
+## 2026-12-19 (cont. 165-170) — A/B secuencia + evidencia OTA (RT73 DLT127)
+
+**Cambios código (no commiteados, build+tests OK 53/0):** ic_fw.rs preconnect
+MM_SET_CHANNEL por defecto OMITIDO (vendor no lo manda; AIC_SM_FORCE_PRECH=1
+lo fuerza). Knob de prueba AIC_SM_NO_SCAN=1 o flag C:\Users\Public\aic_sm_noscan.flag
+(salta scan 5-pass y 1ch pre-scan) para connect "ciego".
+
+**Pruebas al aire (todas UAC, AIC restaurada a vendor tras cada una):**
+- cont.165 (5 GHz bf:14, no prech, 1ch prescan vio objetivo): CFM=0 → IND=1 x4.
+- cont.165b (2.4 bf:13, no prech): CFM=0 → IND=1 x4.
+- cont.166 (NO_SCAN pero bug: 1ch prescan aún corrió): CFM=0 → IND=1 x4.
+- cont.167 (NO_SCAN limpio, sin 1ch prescan, sin prech, connect ciego): CFM=0 → IND=1 x4 (~700ms).
+- cont.170 (scan normal, target visto pass0, 2.4 bf:13): CFM=0 → IND=1 x4.
+
+**Vendor pcap (C:\Users\Public\aic_boot.pcap) parseado correcto (formato IPC 16B, OUT id@8 / IN id@4):**
+rec 5310 SM_CONNECT_REQ (bf:14 5180 "La Fory 3H", flags=8 listen=3 vif=0 RSN 22B) →
+rec 5312 SM_CONNECT_CFM status=0 → rec 5454 SM_CONNECT_IND **status=0 ap_idx=0 aid=0 req_ie=117 rsp_ie=130** →
+rec 5456/5462 EAPOL 888e con MAC  0:1d:43:10:0e:69 ↔ bf:14. Asociación real. No hay
+MM_SET_VIF_STATE/ME_SET_CONTROL_PORT/MM_SET_CHANNEL entre scan y connect; el scan estaba en vuelo.
+
+**Evidencia OTA (cont.170, RT73 NPF_WIFI_{1E41CEDA-AD3D-44B8-A06F-183880C7F52C} DLT127, ch1, 90s, 3703 pkts):**
+se ven frames de nuestra MAC  0:1d:43:10:0e:69: ProbeReq (broadcast) y ProbeResp dirigidas a nuestra MAC
+desde d8:a7:56:31:bf:13 y 44:d4:54:bc:de:f6. **CERO frames Auth/AssocReq/AssocResp/Deauth** de/a nuestra MAC.
+413 frames del BSSID objetivo en total, 0 auth/assoc/deauth. => la radio TX/RX funciona (probe intercambio),
+pero el firmware NO emite Auth tras SM_CONNECT_REQ; por eso IND status=1 sin IEs.
+
+**Estado D-04:** fallo reproducible y ahora explicado en aire (no hay Auth TX). Causa raíz pendiente:
+estado/condición interna del firmware que rechaza la auth (¿BSS no en tabla usable para MLME?,
+¿vif/estado de enlace?, ¿parámetro sutil del connect req que difiere del vendor en bytes no comparados?,
+¿secuencia de init incompleta vs sesión vendor real?). Siguiente paso con más señal: capturar USBPcap
+de NUESTRA sesión smprobe completa y compararla byte a byte contra ic_boot.pcap (init + scan + connect),
+o comparar el param SM_CONNECT_REQ byte a byte decodificado con offsets de struct reales.
