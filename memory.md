@@ -7918,3 +7918,17 @@ adicional no reproducida (p.ej. control-port/flags/IES completas como supplicant
 (2) la AIC no TX Auth en aire (requiere sniffer 802.11 funcional en ch1 durante
 smprobe); (3) diferencia de fw blob/parametros respecto al vendor que sí asoció
 (captura aic_boot.pcap) — comparar USBPcap vendor completa.
+
+## 2026-12-19 (cont. 164) — smprobe 5GHz mismo AP (descarta banda)
+
+**Prueba:** ic_smprobe_cont164_5g.log contra La Fory 3H 5GHz BSSID
+d8:a7:56:31:bf:14 freq 5180 (el MISMO AP/banda que el vendor connect exitoso
+en ic_boot.pcap, SM_CONNECT_REQ 320B RSN 22B flags=8 listen=3 vif=0).
+**Resultado:** objetivo visto en pass 4 (1ch-long), SM_CONNECT_CFM status=0,
+luego 4x SM_CONNECT_IND status=Some(1) ap_idx=0 aid=0 plen=852, ssoc_status=Some(1).
+Mismo fallo.
+
+**Conclusión:** tampoco es 2.4 vs 5 GHz. La request es estructuralmente
+equivalente a la del vendor exitoso (mismo AP/banda/SSID/flags/listen/vif; RSN
+real/genérico ya probado). El diferencial está en estado/secuencia del firmware
+o en contexto USB/driver no reproducido, no en el contenido de SM_CONNECT_REQ.
