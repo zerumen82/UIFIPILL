@@ -7979,3 +7979,20 @@ o comparar el param SM_CONNECT_REQ byte a byte decodificado con offsets de struc
 **Implicación:** D-04 no es solo SM_CONNECT; el TX mgmt (auth) que enviamos por la vía raw también no sale al aire
 en este estado/vía. Siguiente depuración: comparar esta ruta TX con la ruta TX mgmt que sí funcionó históricamente
 (cont.19 probe-resp en 5 GHz / txmgmt) — formato frame/stai d/vif/canal/flags.
+
+## 2026-12-19 (cont. 174-176) — BREAKTHROUGH: raw auth/assoc SÍ sale en aire con TXU_CNTRL_MGMT
+
+- cont.175 (control): deauth AIC por monitor vif sí irradia en aire ahora (124 deauth, 233 mgmt en bssid).
+- cont.174: staprobe en modo MONITOR (AIC_STA_MON=1) con TXU_CNTRL_MGMT_ROBUST => **0 frames nuestra MAC en aire** (igual que STA).
+- cont.176: staprobe en modo MONITOR con TXU_CNTRL_MGMT (no ROBUST) => **ÉXITO en aire**:
+  log C:\Users\Public\aic_staprobe_cont176.log: uth_resp=48 mgmt_to_us=48 assoc_resp=5 mgmt2=5 data_ap=51.
+  OTA C:\Users\Public\rt73_air_cont176_auth_mgmt.pcap: Auth TX de  0:1d:43:10:0e:69->bf:13 y AuthResp del AP,
+  AssocReq TX y AssocResp del AP, luego data frames. Asociación real por raw TX (sin SM_CONNECT).
+
+**Causa raíz D-04 (parcial, confirmada):** el fallo no era RF ni el AP. Era la ruta TX: TXU_CNTRL_MGMT_ROBUST
+en nuestros envíos de Auth/Assoc no se irradiaba (ni STA ni MONITOR). Con TXU_CNTRL_MGMT sí. SM_CONNECT
+sigue devolviendo IND status=1 (ruta MLME firmware) — pero ya no es necesario para WPS: se puede hacer
+auth+assoc raw + EAPOL WPS por monitor/STA raw.
+
+**Siguiente paso:** portar wps_probe a auth/assoc raw (TXU_CNTRL_MGMT, monitor vif) + mantener EAPOL;
+probar M1-M4/M8 contra AP con WPS activo.

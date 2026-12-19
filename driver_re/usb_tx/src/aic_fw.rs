@@ -3688,27 +3688,42 @@ fn main() {
             return;
         };
         let freq: u16 = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(2412);
-        let Some(vif) = bring_up(&h, &mut buf) else {
-            println!("ERROR: sin vif STA");
-            std::process::exit(3);
+        let use_mon = std::env::var("AIC_STA_MON").ok().as_deref() == Some("1")
+            || std::path::Path::new(r"C:\Users\Public\aic_sta_mon.flag").exists();
+        let (vif, sta) = if use_mon {
+            let sta_mac = STA_M;
+            let Some(v) = start_monitor_vif_mac(&h, &mut buf, sta_mac) else {
+                println!("ERROR: sin vif MON"); std::process::exit(3);
+            };
+            if !set_monitor_channel(&h, &mut buf, freq) {
+                println!("ERROR: set_monitor_channel"); std::process::exit(3);
+            }
+            println!("AIC_STA_PROBE mode=MONITOR vif={v}");
+            (v, sta_mac)
+        } else {
+            let Some(vif) = bring_up(&h, &mut buf) else {
+                println!("ERROR: sin vif STA");
+                std::process::exit(3);
+            };
+            let sta = STA_M;
+            println!("AIC_STA_PROBE vif={vif}");
+            let band: u8 = if freq > 3000 { 1 } else { 0 };
+            let mut params = vec![band, 0u8];
+            params.extend_from_slice(&freq.to_le_bytes());
+            params.extend_from_slice(&freq.to_le_bytes());
+            params.extend_from_slice(&0u16.to_le_bytes());
+            params.extend_from_slice(&[20, 0, 1, 0, 0]);
+            match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &params, MM_SET_CHANNEL_REQ + 1, 2000) {
+                Some(p) => println!("AIC_STA_PROBE set_channel CFM status={} hex={}",
+                    p.first().copied().unwrap_or(255), hex_str(&p[..p.len().min(32)])),
+                None => println!("AIC_STA_PROBE set_channel SIN CFM"),
+            }
+            (vif, sta)
         };
-        println!("AIC_STA_PROBE vif={vif}");
-        let band: u8 = if freq > 3000 { 1 } else { 0 };
-        let mut params = vec![band, 0u8];
-        params.extend_from_slice(&freq.to_le_bytes());
-        params.extend_from_slice(&freq.to_le_bytes());
-        params.extend_from_slice(&0u16.to_le_bytes());
-        params.extend_from_slice(&[20, 0, 1, 0, 0]);
-        match send_c(&h, &mut buf, "MM_SET_CHANNEL", MM_SET_CHANNEL_REQ, TASK_MM, &params, MM_SET_CHANNEL_REQ + 1, 2000) {
-            Some(p) => println!("AIC_STA_PROBE set_channel CFM status={} hex={}",
-                p.first().copied().unwrap_or(255), hex_str(&p[..p.len().min(32)])),
-            None => println!("AIC_STA_PROBE set_channel SIN CFM"),
-        }
-        let sta = STA_M;
         let auth = build_aic_mgmt_frame(0x00B0, bssid, sta, bssid, &[0, 0, 1, 0, 0, 0]);
-        let pkt = build_aic_data_packet(&auth, vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT_ROBUST);
+        let pkt = build_aic_data_packet(&auth, vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT);
         match send_aic_data(&h, &pkt, false) {
-            Ok(_) => println!("AIC_STA_PROBE tx auth enviado (staid=0xFF robust)"),
+            Ok(_) => println!("AIC_STA_PROBE tx auth enviado (staid=0xFF mgmt)"),
             Err(e) => println!("AIC_STA_PROBE tx auth ERR {e}"),
         }
         let mut db = vec![0u8; RX_URB_BUF];
@@ -3737,9 +3752,9 @@ fn main() {
         // aqui se usa el SSID fijo de la sonda sta registrado en el log).
         let ssid_probe: &[u8] = b"La Fory 3H";
         let assoc = build_aic_assoc_req(bssid, sta, ssid_probe, None);
-        let pkt2 = build_aic_data_packet(&assoc, vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT_ROBUST);
+        let pkt2 = build_aic_data_packet(&assoc, vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT);
         match send_aic_data(&h, &pkt2, false) {
-            Ok(_) => println!("AIC_STA_PROBE tx assoc enviado (staid=0xFF robust)"),
+            Ok(_) => println!("AIC_STA_PROBE tx assoc enviado (staid=0xFF mgmt)"),
             Err(e) => println!("AIC_STA_PROBE tx assoc ERR {e}"),
         }
         let (mut assoc_resp, mut data_from_ap, mut mgmt2) = (0u32, 0u32, 0u32);
