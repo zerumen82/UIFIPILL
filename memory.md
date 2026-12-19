@@ -7901,3 +7901,20 @@ ot supported con nombre NPF). La
   de evidencia externa (sniffer 802.11 funcional en ch1 durante smprobe, o USBPcap
   de conexión vendor AIC exitosa completa).
 - RT73 restaurada a managed.
+
+## 2026-12-19 (cont. 163) — smprobe contra segundo AP (descarta AP-specific)
+
+**Prueba:** ic_smprobe_cont163_sagem.log contra sagemcomDEF0 (44:d4:54:bc:de:f6,
+2412, SSID hex 736167656d636f6d44454630).
+**Resultado:** 	arget_seen=true, SM_CONNECT_CFM status=0, luego 4x
+SM_CONNECT_IND status=Some(1) ap_idx=0 aid=0 plen=852, ssoc_status=Some(1),
+apol_ap=0. Mismo fallo que La Fory 3H.
+
+**Conclusión:** D-04 no es específico del AP/RSN/PMF de La Fory 3H. El MLME AIC
+rechaza la asociación en al menos 2 APs WPA2-PSK distintos.
+
+**Hipótesis abiertas (sin evidencia aún):** (1) el firmware exige estado/secuencia
+adicional no reproducida (p.ej. control-port/flags/IES completas como supplicant);
+(2) la AIC no TX Auth en aire (requiere sniffer 802.11 funcional en ch1 durante
+smprobe); (3) diferencia de fw blob/parametros respecto al vendor que sí asoció
+(captura aic_boot.pcap) — comparar USBPcap vendor completa.
