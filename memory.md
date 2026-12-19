@@ -7650,3 +7650,254 @@ chip/valores de txpwr_ofst/adj leídos del driver Windows.
 **sm14 (fix preconnect scan: se omite si target ya visto; 1ch scan con break en
 done):** flujo limpio (target visto pass 0, RSN real, connect a t=2210ms) pero
 mismo `SM_CONNECT_IND status=Some(1)` con RSN real. Sin cambio de resultado.
+
+## 2026-12-18 (cont. 155) — Revisión del lockout WPS (solo lectura, sin cambios)
+
+**Petición:** revisar el bloqueo/lockout del bucle WPS nativo.
+
+**Hallazgos:**
+- Gate estático: `src/app.js:4908` sólo lanza el bucle si `wps_known && !wps_locked`;
+  si el beacon trae AP Setup Locked, no arranca. La columna WPS `LOCKED` es esa
+  config estática (attr 0x1057), no un lockout por intentos.
+- Lockout runtime: `driver_re/usb_tx/src/wps_proto.rs:949` corta en
+  `PinAttemptOutcome::Locked` (incl. 15) sin avanzar el planificador ni contar el
+  PIN como incorrecto; `aic_fw.rs:1623` marca `locked` sólo para
+  `CFG_SETUP_LOCKED` (15); `usb_raw.rs:2299` mapea `locked`/cfg 15 a
+  `setup_locked`; UI `app.js:4928` lo reporta y sigue con la ruta normal.
+- Límites: `maxAttempts=100` por ejecución (`config/uifipill.json:41`),
+  `pinDelayMs=200`, `stepTimeoutMs=15000`; espacio P1/P2 y cancelación también
+  paran; `Inconclusive` (timeout/transporte) aborta sin tratar como PIN incorrecto
+  ni éxito.
+- Tests: `cargo test --bin aic_fw wps` 18/18 (incluye
+  `pin_loop_stops_on_lockout_max_and_inconclusive`); `cargo test --lib wps` 5/5.
+- Límite honesto: si el AP aplica lockout/rate-limit sin devolver 15 (p. ej. cae
+  silencioso), el bucle ve `Inconclusive` y para como `aborted`; no distingue
+  "AP bloqueado" de transporte, pero no finge éxito. En esta máquina el lockout
+  runtime no se alcanza: la asociación 802.11 no completa (D-04), el loop reporta
+  `unassociated`; el bloqueo medido es ese, no un 15. Un 15 o un reboot del AP
+  limpian el lockout; no hay reset automático.
+
+**Estado:** sin cambios de código; memoria anotada.
+## 2026-12-19 (cont. 156) — Verificación post-edit y fixes de compilación en `aic_fw.rs`
+
+**Contexto:** continúa el trabajo de alineación del bring-up AIC al driver Linux
+(`init_mlme_k`/`add_if_k`/`bring_up_mac`/`bring_up_k`/`bring_up`) tras las ediciones
+de cont.154 (contantes MM_*_CFM, `build_start_params`, `build_coex_params`,
+`build_txpwr_lvl_v3_params` 95 B con valores de `aic_userconfig_8800d80.txt`,
+`build_scanu_39ch_params` 376 B fiel al vendor, `me_chan_config` tx_power 30).
+
+**Qué se hizo:**
+- Test `me_chan_config_lists_linux_channels` actualizado a `tx_power=30`
+  (índices 4 y 90; antes 20). La forma 5G (`p[84..90]`) verificada con
+  `p[86]=1` (band) y `p[90]=30`.
+- Tests nuevos en `aic_fw.rs` (todos verdes, `cargo test --bin aic_fw` **53 passed**):
+  `bring_up_constants_match_linux_lmac_ids` (MM_RESET 0/1 … MM_GET_FW_VERSION 0x80/0x81),
+  `txpwr_lvl_v3_matches_linux_userconfig_and_union_size` (95 B, valores D80, cola 26×0),
+  `start_params_match_linux_mm_start` (70 B, phy_cfg 0, uapsd=300, lp_clk=20),
+  `coex_params_match_linux_coex_req_0_1` (16 B, [1,0,1,0,…]),
+  `scanu_39ch_params_match_vendor_capture` (376 B, 39 canales, wildcard @352, vif @366,
+  chan_cnt=39 @367, ssid_cnt=1 @368, duration=0 @372).
+- `aic_wps_probe` (fixes de compilación, sin cambiar el flujo medido):
+  - `mode_label`/`pin_label` definidos antes del primer uso (error E0425).
+  - `std::env::var(...).is_none()` → `.ok().is_none()` (E0599: Result no tiene
+    `is_none`).
+  - Camino stale usaba `vif` inexistente → ahora `sta_vif` (la vif STA creada
+    por `bring_up_mac`, única de la sesión).
+  - `uuid_e`/`sta_mac` fuera de scope en el WPS IE → `uuid_e` se define dentro
+    del bloque y se copia desde `&sta`.
+  - Eliminado el `bring_up` que creaba una SEGUNDA vif STA tras el monitor+reset;
+    ahora hay UNA sesión STA con MAC real del chip (`bring_up_mac(..., None, ...)`),
+    con override opcional vía `AIC_WPS_STA_MAC`.
+  - Scan del `aic_wps_probe` reescrito con `build_scanu_39ch_params` (39 canales
+    wildcard, ssid[0] del objetivo, UNA pasada, sin la tormenta de 5 pases;
+    bssid ahora @352, no @351). Espera `SCANU_START_CFM_ADDTIONAL` y consume
+    `SCANU_RESULT_IND` extrayendo el RSN real del objetivo.
+  - Single-PIN ahora TAMBIÉN se gatea en `assoc_status == Some(0)`: si el
+    SM_CONNECT falla (status=1), imprime
+    `AIC_WPS_PROBE_RESULT ... loop=unassociated` + `AIC_WPS_LOOP_STOP ... reason=asociacion_no_completada`
+    y sale sin mandar EAPOL (honestidad de la regla 2).
+
+**Verificación (todo verde, en HEAD limpio + estos cambios):**
+- `npm run lint` OK (91 invokes / 89 onclicks / 130 handlers).
+- `npx vite build` OK.
+- `cd src-tauri && cargo build --release` 0 warnings.
+- `cargo test --lib` (src-tauri) **123 passed / 8 ignored**.
+- `cargo build --release --bin aic_fw` (driver_re/usb_tx) 0 warnings.
+- `cargo test --bin aic_fw` **53 passed / 0 failed**.
+
+**Pendiente activo (D-04):**
+- `aic_sm_probe` sigue con el bring-up viejo: usa `bring_up_k` con STA_M + un
+  `MM_GET_MAC_ADDR` manual con req `&[]` y CFM `REQ+1` (la CFM correcta es
+  `MM_GET_MAC_ADDR_CFM=116`, req 115 con payload `[1,0,0,0]` como en
+  `init_mlme_k`), y re-corre `bring_up_k` si la MAC difiere → doble reset
+  innecesario. Debe pasar a `bring_up_mac(..., None, ...)` directo.
+- `aic_wps_probe` aún manda el SM_CONNECT con flags=0/RSN ausente en el IE buf
+  (sólo WPS IE); el vendor manda RSN 22 B + flags=8. Probado por sm7-9 que RSN
+  real/flags no cambia el status=1, pero queda por alinear si se reabre.
+- E2E al aire pendiente: `aic_deauth.ps1 -Mode smprobe|wpsprobe` contra
+  `La Fory 3H` (2412) con RT73 de testigo; requiere UAC del usuario.
+
+**Incidente de sesión:** al documentar cont.156 se sobreescribió `memory.md`
+completo por error (write en vez de append); restaurado desde `git checkout --
+memory.md` y re-anexadas cont.155 (reconstruida) y cont.156. Lección: para
+anexar a archivos grandes usar `>>`/`Add-Content`, nunca `write`.
+
+## 2026-12-19 (cont. 157) — Cierre de pendientes de código D-04 (sin prueba al aire)
+
+**Contexto:** continuación de cont.156; objetivo: dejar ic_sm_probe/ic_wps_probe
+listos para la próxima prueba real.
+
+**Hallazgos/cambios:**
+- ic_sm_probe revisado: ya usaba ring_up_mac(..., None, "sta") (MAC real del
+  chip, sin reset redundante, sin MM_GET_MAC_ADDR manual). No había probe
+  MM_VERSION redundante. Se mantiene la lógica de scan 39 canales/5 pasadas y
+  el retry controlado con RSN real (diagnóstico cont.153-154) — no es storm.
+- ic_wps_probe:
+  - eliminado retry storm en espera de SM_CONNECT_IND: antes reenviaba
+    SM_CONNECT cada vez que veía status=1 dentro del bucle de 30 s; ahora
+    registra el IND y sale (ind_status.is_some() → break). Motivo: cont.153-154
+    midió status=1 determinista.
+  - SM_CONNECT_REQ alineado más al vendor: IE = RSN (real del beacon/scan si
+    existe, si no genérico 20 B) + WPS IE; lags=WPA_WPA2_IN_USE (8); ie_len
+    real. (sm7-9 ya probaron variaciones RSN/flags sin cambiar status=1; se
+    alinea por fidelidad, no como fix demostrado.)
+  - WPS IE: corregida longitud IE (4 + attrs.len() cubre OUI+type+attrs; antes
+    era ttrs.len(), demasiado corto en 4 B). Cambio de bytes on-air.
+  - Single PIN y loop ya gateados en ssoc_status == Some(0) (cont.156).
+
+**Verificación:** cargo test --bin aic_fw 53 passed; cargo build --release --bin aic_fw
+0 warnings; cargo test --lib (src-tauri) 123 passed / 8 ignored; 
+pm run lint
+OK; 
+px vite build OK.
+
+**No hecho (requiere usuario/hardware/UAC):** prueba al aire. Comando sugerido
+(elevado, UAC): powershell -ExecutionPolicy Bypass -File driver_re\usb_tx\aic_deauth.ps1 -Mode smprobe -Bssid <BSSID> -Freq 2412 -SsidHex <hex> -OutPcap C:\Users\Public\aic_smprobe.pcap -LogFile C:\Users\Public\aic_smprobe.log (y -Mode wpsprobe con PIN/auto). Testigo RT73 recomendado. Sin esto D-04 sigue abierto.
+
+**Estado git:** cambios locales no commiteados en driver_re/usb_tx/src/aic_fw.rs y
+memory.md; sin commit/push (regla del proyecto).
+
+## 2026-12-19 (cont. 158) — Prueba al aire smprobe post-alineación bring-up (D-04 persiste)
+
+**Build usado:** driver_re/usb_tx/target/release/aic_fw.exe recompilado (cont.157)
+con bring-up alineado a Linux D80/D81 (MM_START phy_cfg=0, coex, txpwr v3 95 B de
+ic_userconfig_8800d80.txt, ME_CHAN_CONFIG tx_power=30, MAC real del chip vía
+MM_GET_MAC_ADDR en init_mlme_k, scan 39ch vendor-faithful).
+
+**Comando (elevado, UAC aceptado):**
+ic_deauth.ps1 -Mode smprobe -Bssid D8:A7:56:31:BF:13 -Freq 2412 -SsidHex 4c6120466f7279203348 -LogPath C:\Users\Public\aic_smprobe_cont157.log
+
+**Resultado (log C:\Users\Public\aic_smprobe_cont157.log):**
+- bring-up OK: ADD_IF status=0 inst_nbr=0; MAC real  0:1d:43:10:0e:69; scan vio
+  objetivo La Fory 3H (d8:a7:56:31:bf:13, 2412) en pass=2 (total 53 resultados,
+  target_seen=true).
+- preconnect scan omitido (ya visto); RSN real capturado (24 B,
+   100000fac020200000fac04000fac020100000fac020000).
+- MM_SET_CHANNEL 2412 CFM status=0.
+- SM_CONNECT_REQ len=320 ie_len=22 rsn=generico (flags WPA_WPA2_IN_USE=8) →
+  SM_CONNECT_CFM status=0 (t=5284 ms).
+- SM_CONNECT_IND status=Some(1) ap_idx=0 aid=0 plen=852 a t=6091 ms; ind_head todo
+  ceros; assoc req_ie_len=0 rsp_ie_len=0; apol_ap=0.
+- Retries controlados del smprobe (RSN real, luego genérico) → mismo
+  SM_CONNECT_IND status=1 (t=6807/7524/8241 ms). AIC_SM_PROBE_RESULT assoc_status=Some(1).
+- Vendor restaurado (icusbwifi / oem410.inf), END result=0.
+
+**Conclusión:** D-04 persiste. La alineación del bring-up (txpwr 95B, start/coex,
+chan tx_power 30, MAC efuse, scan 39ch) NO cambia el resultado: el firmware acepta
+el SM_CONNECT (CFM=0) pero el MLME falla la asociación con status=1 sin enviar
+Auth/Assoc (ies vacías). Esto descarta también la hipótesis de "txpwr/calib/init
+incompleto" como causa única del status=1 en esta unidad/firmware.
+
+**Siguiente acción útil (no ejecutada):** capturar una conexión vendor exitosa
+completa con USBPcap (secuencia exacta de comandos OUT/IN, incluyendo timings y
+cualquier mensaje intermedio) y compararla byte a byte con esta sesión; o probar
+con el driver/vendor haciendo la conexión y capturando el aire con RT73/Npcap para
+confirmar que el AP responde Auth a esta MAC/chip. Sin eso no hay evidencia nueva
+para mover D-04.
+
+**Revisión log cont.157 (adición):** init alineado confirmado en log real
+(STACK_START/GET_FW_VERSION/TXPWR_LVL/RF_CALIB/GET_MAC/RESET/VERSION/ME_CONFIG/ME_CHAN_CONFIG/MM_START/COEX/ADD_IF todos CFM OK; MAC efuse 00:1d:43:10:0e:69).
+SCANU_START_CFM_ADDTIONAL reporta status=1 en los 3 passes pero el scan completa
+(DONE status=0, result_cnt 15/16/22) y ve el objetivo; no bloqueante, pero anómalo.
+SM_CONNECT_REQ verificado byte a byte: ssid@0 len=10, bssid@34=d8a75631bf13,
+freq@40=6c09(2412), band@42=0, flags@48=08000000(WPA_WPA2_IN_USE), ethertype@52=888e,
+ie_len@54=1600(22), listen@56=0300, auth@59=0, vif@61=0, RSN IE 30 14 ... genérico.
+Layout correcto. IND status=1 con assoc IEs vacíos en los 4 intentos (genérico+real+genérico+genérico).
+Sin nueva evidencia de pcap vendor en C:\Users\Public; el siguiente dato útil sigue
+siendo sniffer de aire (RT73/Npcap) durante smprobe para confirmar si el AIC emite
+Auth, o USBPcap de una conexión vendor exitosa completa.
+
+## 2026-12-19 (cont. 159) — Prueba al aire wpsprobe post-refactor (gate unassociated OK)
+
+**Comando (elevado):** ic_deauth.ps1 -Mode wpsprobe -Bssid D8:A7:56:31:BF:13 -Freq 2412 -SsidHex 4c6120466f7279203348 -Pin 12345670 -LogPath C:\Users\Public\aic_wpsprobe_cont158.log
+
+**Resultado:**
+- Bring-up alineado OK (misma secuencia CFM que cont.158). STA única, MAC real  0:1d:43:10:0e:69.
+- Scan 39ch: objetivo visto al primer resultado (	arget_seen=true done=false), RSN real capturado; SM_CONNECT_REQ con sn=real, ie_len=92 (RSN+WPS IE), flags vendor.
+- SM_CONNECT_CFM status=0 → SM_CONNECT_IND status=Some(1) ap_idx=0 aid=0 plen=852.
+- **Gate nuevo confirmado:** AIC_WPS_PROBE_RESULT ... assoc=Some(1) attempts=0 loop=unassociated + AIC_WPS_LOOP_STOP loop=unassociated attempts=0 reason=asociacion_no_completada. No se envió EAPOL. Honesto/correcto.
+
+**Cosmético menor:** se imprime dos veces AIC_WPS_PROBE vif STA=... (duplicado de log), sin efecto funcional.
+
+**Conclusión:** refactor de wpsprobe funciona (sesión única, scan 39ch, RSN real, gate). D-04 sin cambio.
+
+## 2026-12-19 (cont. 160) — smprobe con logging mgmt amplio + intento captura aire RT73
+
+**Código:** ic_fw.rs (smprobe) ahora loguea mgmt auth/assoc/deauth/probe-resp
+(subtype 0/1/2/3/5/10/11/12/13) que involucren STA o BSSID (AIC_SM_PROBE_MGMT),
+no solo frames dirigidos a sta.
+
+**Prueba al aire:** ic_smprobe_cont160_mgmt.log (BSSID d8:a7:56:31:bf:13, 2412,
+"La Fory 3H", build con logging amplio).
+- Bring-up/scan/connect igual que cont.158/159.
+- SM_CONNECT_IND status=1 en 4 intentos (genérico/real/genérico/genérico), sin
+  assoc IEs, apol_ap=0 identity=false.
+- **Cero líneas AIC_SM_PROBE_MGMT en todo el log** (grep confirmado). La RX del
+  AIC no vio ningún Auth/Assoc/Deauth/ProbeResp de/hacia la STA o el BSSID durante
+  la ventana de connect.
+
+**Captura de aire RT73:** se intentó con t73_rx (RT73 bindeada a WinUSB) en
+paralelo al smprobe; pcap quedó en 24 B (solo header, 0 frames) porque t73_rx
+no sintoniza canal. No es evidencia de aire válida. RT73 restaurada a vendor
+
+etr7364.inf y luego a modo managed (WlanHelper).
+
+**Lectura:** evidencia consistente con que el MLME AIC no completa el intercambio
+OTA (no llega Auth/Assoc al aire o no llega respuesta usable), pero sigue sin
+haber captura de aire externa que lo demuestre. D-04 permanece abierto. Siguiente
+evidencia útil: sniffer aire RT73 en monitor canal 1 (Npcap/airodump con driver
+vendor, WlanHelper monitor+channel ya disponible) capturando mientras corre
+smprobe; o USBPcap de conexión vendor AIC exitosa completa.
+
+## 2026-12-19 (cont. 161) — Intento captura aire (fallido) + estado final sesión
+
+**Intento aire:** RT73 en monitor ch1 (WlanHelper, confirmado) + captura Npcap via
+python/ctypes (C:\Users\Public\rt73_air.pcap) mientras corría smprobe
+(ic_smprobe_cont161_air.log, mismo resultado status=1). El pcap quedó en 24 B
+(solo header, 0 frames). Causa no confirmada (airodump-ng Windows rechazó el
+nombre \Device\NPF_{GUID}; la captura python abrió el device pero no recibió
+frames). **No es evidencia de aire válida.** RT73 devuelta a managed.
+
+**Estado D-04 (sin cambio):** SM_CONNECT_CFM=0 + SM_CONNECT_IND status=1 + 0 mgmt RX
+en AIC + assoc IEs vacías, con bring-up alineado a Linux D80/D81 y req verificado.
+Sigue faltando evidencia de aire o USBPcap de conexión vendor AIC exitosa.
+
+**Artefactos de sesión:** C:\Users\Public\aic_smprobe_cont157.log,
+ic_smprobe_cont158_air.log, ic_wpsprobe_cont158.log,
+ic_smprobe_cont160_mgmt.log, ic_smprobe_cont161_air.log.
+
+## 2026-12-19 (cont. 162) — Intento de prueba de aire (sin evidencia OTA)
+
+- RT73 puesta en monitor ch1 (WlanHelper OK). Intento de captura con
+  python/ctypes+Npcap (pcap_open_live sobre \Device\NPF_{...} de la RT73) y
+  con airodump-ng 1.7.
+- Resultado: airodump-ng rechaza el device (
+ot supported con nombre NPF). La
+  captura python abre el device pero pcap_datalink=1 (Ethernet) y
+  pcap_list_datalinks solo {1,143}; set_datalink(127/105) falla; 0 paquetes en
+  ~8 s / 45 s. Pcap queda con solo header.
+- Conclusión: no se obtuvo evidencia OTA válida con este método en esta máquina.
+  No se puede afirmar si el AIC emite Auth en aire. D-04 sigue abierto por falta
+  de evidencia externa (sniffer 802.11 funcional en ch1 durante smprobe, o USBPcap
+  de conexión vendor AIC exitosa completa).
+- RT73 restaurada a managed.
