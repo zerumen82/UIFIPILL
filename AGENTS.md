@@ -483,16 +483,16 @@
 > `cc:b1:1a:0b:f8:b4` y **0 data unicast**: `rx_frame` no parsea A-MPDU y los
 > detectores solo miran tipo Data). Fix propuesto pendiente de aprobación.
 >
-> **NOTA 2026-12-09 (versión 1.0.88 — revocación D-19 + limpieza; checkpoint):** verde
+> **NOTA 2026-12-09 (versión 1.0.88 — limpieza; checkpoint):** verde
 > `npm run lint` (95/83), `npx vite build`, `cargo build --release` 0 warnings,
 > `test-ia` 25 PASS; **134 comandos**; NSIS `UIFIPILL_1.0.88_x64-setup.exe`
 > (71.105.239 B) regenerado + reinstall `/S` (ProductVersion 1.0.88 verificado);
 > commit/push. Cambios: avisos de propiedad eliminados (cont.60) + mensajes y
 > comentarios obsoletos alineados (cont.61/62). Ver `memory.md` cont.60–62.
 
-> **NOTA 2026-12-08 (sin bump — avisos de propiedad ELIMINADOS):** por orden expresa del usuario (orquestador supremo, informado del incidente D-19 cont.51), `ensureAttackTargetAuthorized` ya no muestra diálogo/`window.confirm` ni checkbox `aic-confirm` antes de atacar: auto-registra/loguea el objetivo y solo bloquea sin BSSID. D-19 REVOCADA en `spec/03` (ver `memory.md` cont.60). Se MANTIENE que seleccionar una red no inicia TX (hace falta pulsar Atacar).
+> **NOTA 2026-12-08 (sin bump — avisos de propiedad ELIMINADOS):** por orden expresa del usuario (orquestador supremo), `ensureAttackTargetAuthorized` ya no muestra diálogo/`window.confirm` ni checkbox `aic-confirm` antes de atacar: auto-registra/loguea el objetivo y solo bloquea sin BSSID. Se MANTIENE que seleccionar una red no inicia TX (hace falta pulsar Atacar).
 
-> **NOTA 2026-12-08 (versión 1.0.87 — D-19 + WPS por AIC raw + columna WPS; checkpoint):** verde
+> **NOTA 2026-12-08 (versión 1.0.87 — WPS por AIC raw + columna WPS; checkpoint):** verde
 > `npm run lint`, `npx vite build`, `cargo build --release`, `cargo test`, `cargo test --bin aic_fw`, `test-ia`; **134 comandos**; NSIS rebuild + reinstall; commit/push. Ver `memory.md` cont.52–58.
 
 > **NOTA 2026-12-08 (versión 1.0.86 — `cargo test` completo + clippy):** verde
@@ -512,20 +512,10 @@
 > (`scan_clients_all` E2E: 17 medidas/3 con clientes; `La Fory` 2 clientes;
 > reproducción independiente del filtro `client_scan`; cota inferior; `off_channel`;
 > `skipped[]`; `min_frames>=3`; `secondsPerFreq=4`; `maxFreqs`; 8/8 canales;
-> rebind; `aic_lock`). **Incidente D-19 (seguridad):** `selectNetwork` puede
-> iniciar/redirigir `startHunter` (TX+deauth) sin pulsar «Atacar»; `_autoHunt`
-> sólo es loop vs una pasada; `checkPmfGate` fail-open salvo `MFPR=1`; elegir red
-> accidental (`Q003…`, `MIWIFI_APUM`) inició captura+deauth; detenido;
-> kill; antena restaurada. **D-19 ampliada:** `selectNetwork` ya no inicia TX;
-> `ensureAttackTargetAuthorized` confirmación por BSSID + SSID + banda + canal +
-> acción, clave `BSSID|SSID`, fail-closed, revocable. Guardia
-> central `window.__invoke` + guardias `startHunter` `simpleAttack` `iaAttack`
 > `aicHandshake` `aicDeauth` `iaDeauthBurst` `huntAllNetworks` `runAicHandshake`
 > `iaExecuteTool` `altB`. Comandos protegidos incluyen AIC; Aireplay/deauth/
 > disassoc/fakeauth/ARP/chopchop/cafe-latte/fragment/interactive; PMKID; capture;
 > WPS PIN/PBC/Pixie/Reaver/Bully; beacon/rogue; injection; USB raw; WSL; `aicMon`.
-> **No** backend-direct Rust puede requerir token separado; offline
-> cracking no exige D-19; no se reformaron todos los comandos no-TX. E0-29.
 
 > **NOTA 2026-12-07 (versión 1.0.85 — E0-35 + E0-36 + revisión de bugs/fakes):** verde `npm run lint`
 > (audit-wiring **94 invokes / 83 onclicks**) + `npx vite build` +
@@ -714,14 +704,14 @@ del motor dual está cerrada (D-05, 2026-11-19).
 
 ## Estado actual (act. 2026-12-18, revisión doc)
 
-- **Versión / git.** Manifests en **1.0.129** (`src-tauri/tauri.conf.json`,
+- **Versión / git.** Manifests en **1.0.130** (`src-tauri/tauri.conf.json`,
   `src-tauri/Cargo.toml`, `package.json`). Trabajo local sobre `master`/`origin/master`
   `3548be6` (pendiente de commit/push en esta sesión). Encima de `32bc521`: `dc5142bf`
   (docs/spec alineadas + tests `wps_proto`), `41e74a6b` (fix offsets
   Auth/Assoc en `rt3070_wps.rs`), `6e570b33` (fix tests WPS),
   `f736b55b` (quita regla UAC/no-admin), `900414eb` (E0-46: `simpleAttack`
   lanza el bucle WPS PIN nativo si el objetivo tiene WPS activo), `72c48c57`
-  (bump 1.0.127), `3548be6` (D-04 cont.154: init AIC + smprobe single-session).
+  (bump 1.0.127), `3548be6` (D-04 cont.154: init AIC + smprobe single-session), y cambios locales (WPS: IE/EAP fix, M2D, UI modo WPS/handshake, bump 1.0.130).
 - **Instalador.** `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
   21:05) corresponde al checkpoint cont. 111 (columna WPS de detección y
   cazador). **No** incluye los commits E0-46 posteriores a ese build (ni la

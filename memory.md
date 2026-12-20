@@ -8024,3 +8024,34 @@ probar M1-M4/M8 contra AP con WPS activo.
 > M1 ahora espera CFM (`send11w`): La Fory (cont.221) y sagemcom (cont.224) con default NO_SCAN+WPS IE+data monitor: `assoc_ok=true`, `estart=cfm(txdone)`, `m1_tx=cfm(txdone)` (M1 339 B), pero `m2=false`. Antes `m1_tx=sin-cfm` era falso negativo por `send11` (wait=false). El sagemcom es intermitente en assoc (216/219/222/223 None, 218/224 OK). ConclusiÃ³n: TX data/M1 OK; el AP no responde M2 (no WPS-activo/recogniza el IE en 2.4, o WPS locked). Siguiente: 5 GHz o estado WPS/PIN del AP; E2E solo con PSK M8.
 > **NOTA 2026-12-20 (cont.225-231 â€” escaneo AIC WPS 17 APs + sagemcomDEF0_Plus):**
 > Capture AIC monitor (`monmulti` 40 freqs/30s, pcap DLT105) y parseo con la logica de `parse_wps_from_raw_dlt105_pcap`: **17 APs con IE WPS**. 15 `locked=false`: sagemcomDEF0 44:D4:54:BC:DE:F6 ch1, sagemcomDEF0_Plus CC:D8:43:9F:BC:61 ch10, vodafoneDEB0_5G, vodafone-guest, Livebox6-58E3, MOVISTAR_2B4A_EXT, "1 Cerveza = 1h de WiFi", vodafone7659, MOVISTAR_83F0, Vodafone-C2BC, Vodafone-7D84, vodafone7650, ROYANES&CITCOM, vodafoneAA1238, y una SSID vacia 6A:DB:F5:5D:19:5F. 2 `locked=true`: MIWIFI_APUM 88:0F:A2:49:39:A4 ch11 y Livebox6-34D0 E4:C0:E2:9C:34:D4 ch11. Los vodafone/movistar/Livebox/MIWIFI son de terceros (no autorizados para atacar; regla del repo). Probar en sagemcomDEF0_Plus 2430: `auth_resp=0` (freq/channel mal o 5 GHz); sagemcomDEF0 2412 assoc+M1 cfm pero `m2=false` (cont.224). Siguiente: confirmar freq/5 GHz del _Plus y reintentar; si M2, bucle PIN/PSK M8. El monmulti se quedo colgado (aic_fw 30604) y dejo el AIC en WinUSB; se mato y se restauro vendor; el rebinder limpio funciona (cont.231).
+
+## 2026-12-20 (cont.232) - WPS probe cont.232 (run_probe_cont232.ps1, 10:25:33)
+
+- Completed by wrapper pwsh PID 25640 (started 10:24:46.556, waited until exit 10:25:33.359). Files generated:
+  - `C:\Users\Public\aic_wpsprobe_cont232.result` (8 B), `.out` (2262 B), `.code` (1 B), `.log` (4133 B).
+  - `wps_ie_use=26B hex=dd18 50 f2 04 10 4a 00 01 10 10 3a 00 01 01 10 49 00 37 2a 00 01 20` — IE WPS Req with full WFA vendor ext (0x1049, Version2=2.0).
+  - Early `raw_assoc assoc_ok=false status_code=None assoc_resp=0`, but later `assoc_status=Some(1)`.
+  - `SM_CONNECT_FW cfm_status=0 IND status=1 ap_idx=0`; `SM_CONNECT_IND status=1 ap_idx=0 aid=0 plen=852`.
+  - `AIC_WPS_PROBE_RESULT assoc=Some(1) identity=0 m1=0 m2=0 pubr_len=0 m3=m4=m5=m6=m7=m8=0 cred=false eap_fail=0 data_ap=0 attempts=0 loop=unassociated pin=********`.
+  - Vendor restored `aicusbwifi / oem410.inf`; `VENDOR RESTORED: aicusbwifi / oem410.inf`.
+  - `end result=0` → probe flow exited cleanly.
+- `wps_ie_payload(&ie)` strips leading DD‑len header; payload starts at index 2.
+- The IE built contains the WFA extension `1049 0006 00372a 000120` (Version2=0x20) appended by `build_aic_assoc_req_wps_ie`; previous version omitted it (optional next step if AP rejects).
+- Raw assoc via `raw_assoc` returned `assoc_ok=false status_code=None assoc_resp=0` during initial pass, but after processing RSN real the AP reports `assoc_status=Some(1)`.
+- Monitor data path: `vif monitor + TXU_CNTRL_MGMT + staid=0xFF` yields `estart=cfm(txdone=true status=1)` and M1 TX frame (339 B CFM). Before that data/sta/flags were zero → no CFM.
+- M1 sent (CFM txdone) confirmed (339 B); M2 not seen (plausible AP not actively WPS or parser issue); `send11w` previously reported `m1_tx=sin-cfm` false negative because wait flag off.
+- Scan default `NO_SCAN` leaves vif/state unresponsive (`assoc_ok=false status=None`); to capture IE/RSN real enable `AIC_WPS_SCAN`/`aic_wps_scan.flag`.
+- Results vs sagemcomDEF0 2412 (SSID 736167656d636f6d44454630, PIN 12345670): `raw_auth auth_resp=1`, `assoc_ok=false` (cont.216), `scan results=0 target_seen=false`, `wps_ie_cap NOT FOUND` (cont.217). Sagemcom showed assoc_ok=true but M2 false.
+- Containment across 17 APs (DLT105 pcap): 15 `locked=false`: sagemcomDEF0 ch1, sagemcomDEF0_Plus ch10, vodafoneDEB0_5G, vodafone-guest, Livebox6-58E3, MOVISTAR_2B4A_EXT, "1 Cerveza = 1h de WiFi", vodafone7659, MOVISTAR_83F0, Vodafone-C2BC, Vodafone-7D84, vodafone7650, ROYANES&CITCOM, vodafoneAA1238, and an empty SSID 6A:DB:F5:5D:19:5F. 2 `locked=true`: MIWIFI_APUM 88:0F:A2:49:39:A4 ch11 and Livebox6-34D0 E4:C0:E2:9C:34:D4 ch11. Third-party networks out of scope per repo rules.
+- **Next actions (pending user decision):** confirm M2/M3 on sagemcomDEF0_Plus 2430 (auth_resp=0 suggests channel/freq wrong or AP not WPS-active); try appending hostap WFA ext to IE (`dd 17 0050f204 104a000110 103a000101 1049000600372a000120`) or verify EAP flow (EAP-Request/Identity → identity response → M1); optionally run USBPcap of our smprobe to compare byte-for-byte with ic_boot.pcap; power-cycle if TX stalls persist.
+- No bump/commit; changes local only in `driver_re/usb_tx/src/aic_fw.rs` and `rt3070_wps.rs`/`vendorstyle.rs` (warnings fixed). Build/tests green.
+
+"
+
+## 2026-12-20 (cont.233-234) - WPS M2D real + UI modo WPS/handshake
+
+- cont.233 (sagemcomDEF0 44:D4:54:BC:DE:F6 ch1 2412, log C:\Users\Public\aic_wpsprobe_cont233.log): assoc OK (ssoc=Some(0)), identity OK, WSC_Start recibido, M1 enviado CFM (m1_tx=cfm txdone=true, 397 B). AP respondió WSC_MSG repetidos (opcode 0x04) pero no se marcó M2 (no se logueaba msg_type).
+- Fix: añadido MSG_M2D + log de msg_type/valores + manejo M2D en driver_re/usb_tx/src/wps_proto.rs y ic_fw.rs; recompilado ic_fw.exe.
+- cont.234 (mismo AP, C:\Users\Public\aic_wpsprobe_cont234.log): confirma respuesta real **M2D** (msg_type=0x06, config_error=0x0000, ssociation_state=0x0000, repetido). Resultado: ssoc=Some(0) identity=true m1=true m2=false ... attempts=1 loop=single; no M8/PSK (registrador no concede enrolamiento PIN en ese momento).
+- UI: quitado bloqueo "red propia/autorizada" en sonda/bucle WPS; añadido selector de modo en Atacar (Auto / Solo WPS (PIN) / Solo handshake) y simpleAttack respeta el modo (WPS-only no cae a handshake). Lint+vite OK.
+- Pendiente: probar contra AP en modo enrolamiento PIN (que responda M2/M4/M6/M8) para confirmar PIN->PSK E2E real.

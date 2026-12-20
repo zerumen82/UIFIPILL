@@ -19,6 +19,7 @@ use num_bigint::ToBigUint;
 // ── Tipos de mensaje on-wire (atributo 0x1022) ──────────────────────────────
 pub const MSG_M1: u8 = 0x04;
 pub const MSG_M2: u8 = 0x05;
+pub const MSG_M2D: u8 = 0x06;
 pub const MSG_M3: u8 = 0x07;
 pub const MSG_M4: u8 = 0x08;
 pub const MSG_M5: u8 = 0x09;
@@ -195,26 +196,49 @@ pub fn wps_build_m1_bytes(sta: &[u8; 6], uuid_e: &[u8; 16], nonce_e: &[u8; 16], 
     put(0x100D, &[0x01]); // ConnTypeFlags ESS
     put(0x1008, &0x0104u16.to_be_bytes()); // ConfigMethods LABEL|KEYPAD
     put(0x1044, &[1]); // WPSState not configured
+    put(0x1021, b"UIFIPILL"); // Manufacturer (hostap exige en M1)
+    put(0x1023, b"UIFIPILL"); // Model Name
+    put(0x1024, b"1.0"); // Model Number
+    put(0x1042, b"UIFIPILL-0000"); // Serial Number
     put(0x1054, &[0x00, 0x01, 0x00, 0x50, 0xF2, 0x00, 0x01, 0x00]); // PrimaryDevType
     put(0x1011, b"UIFIPILL"); // DeviceName
     put(0x103C, &[0x03]); // RFBands 2.4+5
     put(0x1002, &0u16.to_be_bytes()); // AssocState NOT_ASSOC (hostap)
-    put(0x1012, &0x0002u16.to_be_bytes()); // DevPasswordID machine-specified (PIN)
+    put(0x1012, &0u16.to_be_bytes()); // DevPasswordID default (PIN)
     put(TAG_CONFIG_ERROR, &0u16.to_be_bytes());
     put(0x102D, &0x01000000u32.to_be_bytes()); // OSVersion
+    put(0x1049, &[0x00, 0x37, 0x2A, 0x00, 0x01, 0x20]); // WFA VendorExt Version2=2.0
     m
 }
 
-/// EAP Expanded WFA-SimpleConfig (code, id, len, type FE, OUI, vtype, opcode).
+/// Identidad EAP-WSC de un enrollee (hostap WSC_ID_ENROLLEE).
+pub const WSC_ID_ENROLLEE: &[u8] = b"WFA-SimpleConfig-Enrollee-1-0";
+
+/// EAP-Response/Identity con la identidad WSC de enrollee (code 2, type 1).
+pub fn build_eap_identity_response(id: u8, identity: &[u8]) -> Vec<u8> {
+    let mut e = Vec::with_capacity(5 + identity.len());
+    e.push(2);
+    e.push(id);
+    e.extend_from_slice(&((5 + identity.len()) as u16).to_be_bytes());
+    e.push(1);
+    e.extend_from_slice(identity);
+    e
+}
+
+/// EAP Expanded WFA-SimpleConfig (code, id, len, type FE, OUI, vtype, opcode,
+/// flags, payload). hostap `eap_msg_alloc(EAP_VENDOR_WFA, WSC, 2+len)`: el
+/// largo EAP incluye cabecera (4) + tipo (1) + vendor-id (3) + vendor-type (4)
+/// + op-code (1) + flags (1) + payload = 14 + payload.
 pub fn build_eap_wfa(code: u8, id: u8, opcode: u8, payload: &[u8]) -> Vec<u8> {
-    let mut e = Vec::with_capacity(12 + payload.len());
+    let mut e = Vec::with_capacity(14 + payload.len());
     e.push(code);
     e.push(id);
-    e.extend_from_slice(&((12 + payload.len()) as u16).to_be_bytes());
+    e.extend_from_slice(&((14 + payload.len()) as u16).to_be_bytes());
     e.push(0xFE);
     e.extend_from_slice(&[0x00, 0x37, 0x2A]);
     e.extend_from_slice(&1u32.to_be_bytes());
     e.push(opcode);
+    e.push(0); // Flags (sin fragmentacion)
     e.extend_from_slice(payload);
     e
 }
