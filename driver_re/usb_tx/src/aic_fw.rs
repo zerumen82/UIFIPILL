@@ -3013,7 +3013,9 @@ fn main() {
                     if target_seen || scan_done { break; }
                 }
                 println!("AIC_WPS_PROBE scan results={} target_seen={} done={}", scan_results, target_seen, scan_done);
-                if std::env::var("AIC_WPS_DUMP_WPS").ok().as_deref() == Some("1") {
+                if std::env::var("AIC_WPS_DUMP_WPS").ok().as_deref() == Some("1")
+                    || std::path::Path::new(r"C:\Users\Public\aic_wps_dump_wps.flag").exists()
+                    {
                     if let Some(ref v) = wps_ie_cap {
                         let _ = std::fs::write(r"C:\Users\Public\aic_wps_ie.bin", v);
                         println!("AIC_WPS_PROBE wps_ie_dump={}B hex={}", v.len(),
@@ -3063,6 +3065,8 @@ fn main() {
             // el AP puede rechazar variantes propias (cont.195-199).
             let wps_ie_use: Vec<u8> = if let Some(p) = std::env::var("AIC_WPS_IE_FILE").ok() {
                 std::fs::read(&p).unwrap_or_else(|_| wps_ie.clone())
+            } else if std::path::Path::new(r"C:\Users\Public\aic_wps_ie.bin").exists() {
+                std::fs::read(r"C:\Users\Public\aic_wps_ie.bin").unwrap_or_else(|_| wps_ie.clone())
             } else if let Some(ref v) = wps_ie_cap {
                 v.clone()
             } else {
