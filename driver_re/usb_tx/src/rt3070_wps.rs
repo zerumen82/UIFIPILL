@@ -351,23 +351,34 @@ struct Rt3070WpsReport {
     cred: Option<wps_proto::Credential>,
     cancelled: bool,
     inconclusive: Option<String>,
+    pin: Option<[u8; 8]>,
 }
 
 impl Rt3070WpsReport {
     fn outcome(&self) -> wps_proto::PinAttemptOutcome {
         if let Some(c) = &self.cred { return wps_proto::PinAttemptOutcome::Credential(c.clone()); }
         if self.cancelled { return wps_proto::PinAttemptOutcome::Cancelled; }
-        if let Some(c) = self.cfg_error {
-            if c == 15 || c == 18 { return wps_proto::PinAttemptOutcome::Locked(c); }
-            // M4/M6 rechazo por cfg_error se decide abajo por flags
-        }
         if self.m4 && self.cfg_error == Some(wps_proto::CFG_DEV_PWD_AUTH_FAILURE) && !self.m5 {
             return wps_proto::PinAttemptOutcome::FirstHalfRejected(wps_proto::CFG_DEV_PWD_AUTH_FAILURE);
         }
         if self.m6 && self.cfg_error == Some(wps_proto::CFG_DEV_PWD_AUTH_FAILURE) {
             return wps_proto::PinAttemptOutcome::SecondHalfRejected(wps_proto::CFG_DEV_PWD_AUTH_FAILURE);
         }
-        if let Some(c) = self.cfg_error { return wps_proto::PinAttemptOutcome::Locked(c); }
+        if self.m4 && self.m6 {
+            if let Some(pin) = self.pin {
+                return wps_proto::PinAttemptOutcome::PinConfirmed(pin);
+            }
+        }
+        if let Some(c) = self.cfg_error {
+            if c == 15 || c == 18 { return wps_proto::PinAttemptOutcome::Locked(c); }
+            if c == 0 {
+                // M4 aceptado (cfg_error=0); si falta M6/M8, inconcluso, no bloqueado.
+                return wps_proto::PinAttemptOutcome::Inconclusive(
+                    self.inconclusive.clone().unwrap_or_else(|| "M4 ok sin M6/M8 completo".to_string()),
+                );
+            }
+            return wps_proto::PinAttemptOutcome::Locked(c);
+        }
         wps_proto::PinAttemptOutcome::Inconclusive(self.inconclusive.clone().unwrap_or_else(|| "sin respuesta M8/credencial".into()))
     }
 }
@@ -385,7 +396,7 @@ fn wps_attempt_rt3070(
 ) -> Rt3070WpsReport {
     use rand::RngCore;
     let mut rng = rand::thread_rng();
-    let mut rep = Rt3070WpsReport { associated:true, identity:false, m1:false,m2:false,m3:false,m4:false,m5:false,m6:false,m7:false,m8:false, eap_fail:false, eap_success:false, cfg_error:None, cred:None, cancelled:false, inconclusive:None };
+    let mut rep = Rt3070WpsReport { associated:true, identity:false, m1:false,m2:false,m3:false,m4:false,m5:false,m6:false,m7:false,m8:false, eap_fail:false, eap_success:false, cfg_error:None, cred:None, cancelled:false, inconclusive:None, pin:Some(*pin) };
     if wps_cancel_requested() { rep.cancelled = true; return rep; }
 
     // EAPOL-Start (reaver-style, sin PSK; asume ya asociado a nivel 802.11)
@@ -662,6 +673,7 @@ fn main() {
                     wps_proto::PinAttemptOutcome::FirstHalfRejected(_) => "primera_mitad_rechazada",
                     wps_proto::PinAttemptOutcome::SecondHalfRejected(_) => "segunda_mitad_rechazada",
                     wps_proto::PinAttemptOutcome::Credential(_) => "credencial",
+                    wps_proto::PinAttemptOutcome::PinConfirmed(_) => "pin_confirmed",
                     wps_proto::PinAttemptOutcome::Locked(_) => "bloqueado",
                     wps_proto::PinAttemptOutcome::Cancelled => "cancelado",
                     wps_proto::PinAttemptOutcome::Inconclusive(_) => "inconcluso",
@@ -672,18 +684,32 @@ fn main() {
             });
             loop_stop = Some(stop);
         }
-        let rep = final_rep.unwrap_or(Rt3070WpsReport { associated:true, identity:false, m1:false,m2:false,m3:false,m4:false,m5:false,m6:false,m7:false,m8:false, eap_fail:false, eap_success:false, cfg_error:None, cred:None, cancelled:false, inconclusive:Some("sin intento".into()) });
+        let rep = final_rep.unwrap_or(Rt3070WpsReport { associated:true, identity:false, m1:false,m2:false,m3:false,m4:false,m5:false,m6:false,m7:false,m8:false, eap_fail:false, eap_success:false, cfg_error:None, cred:None, cancelled:false, inconclusive:Some("sin intento".into()), pin:None });
         let cred = rep.cred.clone();
         let (loop_kind, attempts) = match &loop_stop {
             Some(wps_proto::PinLoopStop::Credential { attempts, .. }) => ("credential".to_string(), *attempts),
             Some(wps_proto::PinLoopStop::Exhausted { attempts }) => ("exhausted".to_string(), *attempts),
             Some(wps_proto::PinLoopStop::MaxAttempts { attempts }) => ("max_attempts".to_string(), *attempts),
             Some(wps_proto::PinLoopStop::Locked { attempts, .. }) => ("locked".to_string(), *attempts),
+            Some(wps_proto::PinLoopStop::PinConfirmed { attempts, pin }) => {
+                println!("RT3070_WPS_LOOP_STOP pin={}", String::from_utf8_lossy(&pin[..]));
+                ("pin_confirmed".to_string(), *attempts)
+            }
             Some(wps_proto::PinLoopStop::Cancelled { attempts }) => ("cancelled".to_string(), *attempts),
             Some(wps_proto::PinLoopStop::Aborted { attempts, reason }) => { println!("RT3070_WPS_LOOP_STOP reason={}", reason); ("aborted".to_string(), *attempts) }
             None => ("single".to_string(), 1u64),
         };
-        println!("RT3070_WPS_PROBE_RESULT assoc={:?} identity={} m1={} m2={} m3={} m4={} m5={} m6={} m7={} m8={} cred={} eap_success={} cfg_error={:?} attempts={} loop={} pin=********", assoc_status, rep.identity, rep.m1, rep.m2, rep.m3, rep.m4, rep.m5, rep.m6, rep.m7, rep.m8, cred.is_some(), rep.eap_success, rep.cfg_error, attempts, loop_kind);
+        let pin_ok = if rep.m4 && rep.m6 && !rep.cancelled
+            && rep.cfg_error != Some(wps_proto::CFG_DEV_PWD_AUTH_FAILURE)
+        {
+            rep.pin.map(|p| String::from_utf8_lossy(&p[..]).into_owned())
+        } else {
+            None
+        };
+        if let Some(p) = &pin_ok {
+            println!("RT3070_WPS_PIN={}", p);
+        }
+        println!("RT3070_WPS_PROBE_RESULT assoc={:?} identity={} m1={} m2={} m3={} m4={} m5={} m6={} m7={} m8={} cred={} eap_success={} cfg_error={:?} attempts={} loop={} pin=******** pin_ok={}", assoc_status, rep.identity, rep.m1, rep.m2, rep.m3, rep.m4, rep.m5, rep.m6, rep.m7, rep.m8, cred.is_some(), rep.eap_success, rep.cfg_error, attempts, loop_kind, pin_ok.as_deref().unwrap_or("none"));
         if let Some(c) = cred {
             let ssid_hex: String = c.ssid.as_bytes().iter().map(|b| format!("{b:02X}")).collect();
             let psk_hex: String = c.psk.iter().map(|b| format!("{b:02X}")).collect();
@@ -842,4 +868,35 @@ fn main() {
         "RT3070_WPS_ASSOC_RESULT auth_ok={} auth_status={:?} assoc_status={:?} identity={} eapol_frames={} frames={} beacons={}",
         auth_ok, auth_status, assoc_status, identity, eapol_frames, frames_total, beacons
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wps_proto::{PinAttemptOutcome, CFG_DEV_PWD_AUTH_FAILURE};
+    use super::Rt3070WpsReport;
+
+    #[test]
+    fn rt3070_report_confirms_pin_when_m4_m6_even_without_m8() {
+        let pin = *b"12345670";
+        let rep = Rt3070WpsReport {
+            associated: true, identity: true, m1: true, m2: true, m3: true,
+            m4: true, m5: true, m6: true, m7: true, m8: false,
+            eap_fail: false, eap_success: false, cfg_error: Some(0),
+            cred: None, cancelled: false, inconclusive: None, pin: Some(pin),
+        };
+        assert_eq!(rep.outcome(), PinAttemptOutcome::PinConfirmed(pin));
+    }
+
+    #[test]
+    fn rt3070_second_half_rejection_beats_pin_confirmation() {
+        let pin = *b"12345670";
+        let rep = Rt3070WpsReport {
+            associated: true, identity: true, m1: true, m2: true, m3: true,
+            m4: true, m5: true, m6: true, m7: false, m8: false,
+            eap_fail: false, eap_success: false,
+            cfg_error: Some(CFG_DEV_PWD_AUTH_FAILURE),
+            cred: None, cancelled: false, inconclusive: None, pin: Some(pin),
+        };
+        assert_eq!(rep.outcome(), PinAttemptOutcome::SecondHalfRejected(CFG_DEV_PWD_AUTH_FAILURE));
+    }
 }

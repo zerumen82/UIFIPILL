@@ -66,6 +66,7 @@ mod tests {
         assert_eq!(num("wps.pinDelayMs", 0), 200);
         assert_eq!(num("wps.stepTimeoutMs", 0), 15000);
         assert_eq!(num("wps.maxAttempts", 0), 100);
+        assert_eq!(num("wps.inconclusiveRetries", 0), 3);
         assert_eq!(text("wps.noExiste", "fallback"), "fallback");
     }
 }

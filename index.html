@@ -180,7 +180,7 @@
             <div id="simple-attack-bar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r)">
               <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)" title="Elige qué atacar: solo WPS (PIN), solo handshake (captura+crack) o automático">
                 <span>Modo</span>
-                <select id="attack-mode" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:12px">
+                <select id="attack-mode" onchange="window.syncAttackModeUi && window.syncAttackModeUi()" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:12px">
                   <option value="auto" selected>Auto (WPS si hay, si no handshake)</option>
                   <option value="wps">Solo WPS (PIN)</option>
                   <option value="handshake">Solo handshake</option>

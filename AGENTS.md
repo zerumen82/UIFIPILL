@@ -704,14 +704,14 @@ del motor dual está cerrada (D-05, 2026-11-19).
 
 ## Estado actual (act. 2026-12-18, revisión doc)
 
-- **Versión / git.** Manifests en **1.0.130** (`src-tauri/tauri.conf.json`,
+- **Versión / git.** Manifests en **1.0.131** (`src-tauri/tauri.conf.json`,
   `src-tauri/Cargo.toml`, `package.json`). Trabajo local sobre `master`/`origin/master`
   `3548be6` (pendiente de commit/push en esta sesión). Encima de `32bc521`: `dc5142bf`
   (docs/spec alineadas + tests `wps_proto`), `41e74a6b` (fix offsets
   Auth/Assoc en `rt3070_wps.rs`), `6e570b33` (fix tests WPS),
   `f736b55b` (quita regla UAC/no-admin), `900414eb` (E0-46: `simpleAttack`
   lanza el bucle WPS PIN nativo si el objetivo tiene WPS activo), `72c48c57`
-  (bump 1.0.127), `3548be6` (D-04 cont.154: init AIC + smprobe single-session), y cambios locales (WPS: IE/EAP fix, M2D, UI modo WPS/handshake, bump 1.0.130).
+  (bump 1.0.127), `3548be6` (D-04 cont.154: init AIC + smprobe single-session), y cambios locales (WPS: IE/EAP fix, M2D, UI modo WPS/handshake, bump 1.0.131).
 - **Instalador.** `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
   21:05) corresponde al checkpoint cont. 111 (columna WPS de detección y
   cazador). **No** incluye los commits E0-46 posteriores a ese build (ni la

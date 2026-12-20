@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getVersion } from '@tauri-apps/api/app';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { afterAttackPlan } from './attack-policy.js';
 
 // ── State ────────────────────────────────────────────────────────────────
 let activeTab = 'attack';
@@ -4671,7 +4672,43 @@ window._ensureAdapterForAttack = async function () {
 };
 
 // ── Ataque simple (UI: logs + Atacar/Detener) ───────────────────────────
+window.syncAttackModeUi = function () {
+  const mode = String((($('attack-mode') || {}).value || 'auto')).toLowerCase();
+  const btn = $('simple-attack-btn');
+  const label = $('simple-target-meta');
+  if (btn) {
+    if (mode === 'wps') {
+      btn.textContent = '⚡ Atacar WPS (PIN)';
+      btn.style.background = '#7c3aed';
+      btn.style.color = '#fff';
+      btn.title = 'Lanza el ataque WPS PIN nativo (AIC) contra el objetivo seleccionado';
+    } else if (mode === 'handshake') {
+      btn.textContent = '⚡ Atacar handshake';
+      btn.style.background = '#0ea5e9';
+      btn.style.color = '#fff';
+      btn.title = 'Lanza captura/crack de handshake (sin WPS)';
+    } else {
+      btn.textContent = '⚡ Atacar';
+      btn.style.background = '';
+      btn.style.color = '';
+      btn.title = 'Auto: intenta WPS si está activo; si no, handshake';
+    }
+  }
+  if (label && mode === 'wps') {
+    label.dataset.base = label.dataset.base || label.textContent || '';
+    label.textContent = 'Modo WPS: selecciona una red con WPS y pulsa Atacar WPS (PIN).';
+  } else if (label && label.dataset.base) {
+    label.textContent = label.dataset.base;
+  }
+};
+document.addEventListener('DOMContentLoaded', () => { try { window.syncAttackModeUi(); } catch {} });
+
 window.simpleAttack = async function () {
+  // Snapshot del modo de ataque al CLIC: no se relee después de esperas de
+  // antena/captura (el usuario eligió el modo antes de pulsar Atacar). En
+  // WPS-only el intento WPS es el ataque y el finally no lanza ni reanuda el
+  // cazador automático (src/attack-policy.js, cont.235).
+  const attackMode = String((($('attack-mode') || {}).value || 'auto')).toLowerCase();
   // 1.0.106 single-flight: un segundo clic mientras esta instancia aún
   // espera (medición/captura en curso) NO debe crear un segundo
   // orquestador que compita por claimAttack al liberarse la antena
@@ -4902,8 +4939,7 @@ window.simpleAttack = async function () {
       if (!(await window.checkPmfGate(bssid, ch))) { window._simpleStop = true; return; }
       syncTargetEverywhere(bssid, ssid, ch);
 
-      // Modo de ataque: auto / wps / handshake (selector UI).
-      const attackMode = String((($('attack-mode') || {}).value || 'auto')).toLowerCase();
+      // Modo de ataque: auto / wps / handshake (snapshot en el clic, ver arriba).
       const wpsActive = n && (n.wps_known === true) && !n.wps_locked;
       const wpsUnknown = n && !n.wps_known && !n.wps_seen;
       const wantWps = attackMode === 'wps' || (attackMode === 'auto' && wpsActive);
@@ -4925,12 +4961,22 @@ window.simpleAttack = async function () {
         try {
           const r = await window.__invoke('aic_wps_pin_loop', { bssid, freq: freqMhz, ssid, startP1: 0, startP2: 0 });
           if (r && r.success && r.credential && r.credential.psk) {
-            log(`✅ WPS NATIVO: PSK recuperada de M8: ${r.credential.psk}`, 'ok');
+            const pin = r.pin ? ` PIN ${r.pin}` : '';
+            log(`✅ WPS NATIVO: PSK recuperada de M8${pin}: ${r.credential.psk}`, 'ok');
             cracked = true;
             hashFile = null; // WPS nativo no produce .22000; la PSK ya está en r.credential.psk
-            window.flowResult && window.flowResult(`✅ WPS: PSK recuperada (M8) para ${ssid || bssid}: ${r.credential.psk}`);
+            window.flowResult && window.flowResult(`✅ WPS: PSK recuperada (M8) para ${ssid || bssid}${pin}: ${r.credential.psk}`);
             renderHero();
             return; // éxito real
+          } else if (r && r.pin) {
+            // PIN confirmado por el AP (M4+M6) aunque M8/PSK no haya llegado.
+            log(`🔑 PIN correcto: ${r.pin} (M4+M6 aceptados). ${r.success ? 'PSK: ' + r.credential.psk : 'M8/PSK no disponible; con este PIN puedes enrollar tu equipo por WPS (no es la clave Wi-Fi).'}`, r.success ? 'ok' : 'warn');
+            if (attackMode === 'wps') {
+              window.flowResult && window.flowResult(`🔑 WPS: PIN correcto ${r.pin}. ${r.success ? `PSK: ${r.credential.psk}` : 'M8/PSK no disponible; con este PIN puedes enrollar tu equipo por WPS (no es la clave Wi-Fi).'} Modo solo WPS: no se lanza el cazador automático.`);
+              renderHero();
+              return; // Solo WPS: el PIN es el objetivo; no handshake ni cazador
+            }
+            // Auto: el PIN queda registrado; se continúa con el flujo normal.
           } else if (r && r.cancelled) {
             log('⏹ Bucle WPS cancelado por el usuario.', 'warn');
           } else if (r && r.setup_locked) {
@@ -4945,9 +4991,14 @@ window.simpleAttack = async function () {
         }
         if (window._simpleStop) throw new Error('cancelado');
         if (attackMode === 'wps') {
-          window.flowResult && window.flowResult('WPS: sin PSK real en este intento (ver logs).');
+          const why = r && !r.associated
+            ? 'asociación 802.11 no completada'
+            : r && /M2D/i.test(String(r.message || ''))
+              ? 'el AP respondió M2D (no concede PIN en este momento)'
+              : 'bucle sin PSK real';
+          window.flowResult && window.flowResult(`WPS: sin PSK real — ${why}. Modo solo WPS: no se lanza el cazador automático.`);
           renderHero();
-          return; // Solo WPS: no continuar con handshake
+          return; // Solo WPS: no continuar con handshake ni cazador automático
         }
         log('[WPS] WPS nativo no obtuvo PSK; se continúa con la captura/crack normal.', 'info');
       }
@@ -5322,15 +5373,25 @@ const cap = await window.__invoke('native_capture', { ifaceGuid: natGuid, durati
     // (tope 1.0.105). El contador se conserva; un Atacar posterior lo
     // resetea si logra material o falla por otro motivo.
     const noEffectCap = !cracked && !stopped && (parseInt(window._aicNoEffectStreak, 10) || 0) >= 3;
-    if (!cracked && !stopped && !noEffectCap) {
+    const postAttack = afterAttackPlan({ cracked, stopped, noEffectCap, attackMode });
+    if (postAttack === 'wps-only') {
+      // Modo Solo WPS: el intento WPS fue el ataque. No se lanza ni se reanuda
+      // el cazador automático (ni siquiera si estaba pausado antes del clic).
+      log('[WPS] Modo solo WPS: no se lanza ni se reanuda el cazador automático tras el intento WPS. Revisa el log (asociación/M2D/tope) o cambia a Auto/handshake para continuar.', 'info');
+      window._hunterPaused = false;
+      window._hunterPausedAic = false;
+      try { clearScheduledResume(); } catch (e) { /* sin reanudación pendiente */ }
+    } else if (postAttack === 'start-auto-hunt') {
       const started = await window.maybeStartAutoHunt(bssid, ssid, ch);
       if (started) log('[auto-caza] cazador en bucle: sigue intentando deauth + watcher EAPOL.', 'ok');
-    } else if (noEffectCap) {
+    } else if (postAttack === 'no-effect-cap') {
       log('[auto-caza] ' + window._aicNoEffectStreak + ' intentos seguidos con deauth sin efecto (reassoc=0): no se lanza el cazador en bucle sobre el mismo diagnóstico. Revisa PMF del cliente/AP, canal o banda; pulsa Atacar para reintentar manualmente.', 'warn');
       window._hunterPaused = false;
       window._hunterPausedAic = false;
       try { clearScheduledResume(); } catch (e) { /* sin reanudación pendiente */ }
-    } else resumeHunterIfPaused();
+    } else {
+      resumeHunterIfPaused();
+    }
     log(cracked
         ? '✅ Ataque finalizado: clave encontrada (ver logs/.cracked).'
         : (stopped
@@ -6521,9 +6582,9 @@ window.aicWpsProbe = async function () {
 };
 // E0-46 F4: bucle WPS PIN por mitades (P1 0000-9999 / P2 000-999). Reutiliza
 // el enlace asociado y recorre M1-M8 por PIN; limites en config/uifipill.json
-// (wps.pinDelayMs, wps.stepTimeoutMs, wps.maxAttempts). Exito SOLO con PSK real
-// parseada de M8; parada honesta ante lockout, tope, cancelacion o bloqueo de
-// asociacion. El PIN nunca se muestra en claro (el worker enmascara y la UI loguea ********).
+// (wps.pinDelayMs, wps.stepTimeoutMs, wps.maxAttempts). El PIN va enmascarado
+// en los intentos; se muestra solo cuando el AP lo confirma (M4+M6), con o sin
+// M8/PSK. La PSK es éxito real de M8; el PIN confirmado es objetivo parcial.
 listen('wps-progress', (ev) => {
   const p = (ev && ev.payload) || {};
   const prog = $('aic-wps-progress');
@@ -6568,13 +6629,17 @@ window.aicWpsPinLoop = async function () {
   try {
     const r = await window.__invoke('aic_wps_pin_loop', { bssid, freq, ssid, startP1: p1, startP2: p2 });
     const msg = (r && r.message) || 'sin mensaje';
-    set(((r && r.success) ? 'OK: ' : 'Aviso: ') + msg);
+    const pin = r && r.pin ? String(r.pin) : '';
+    const partial = !!(r && r.status === 'pin_confirmed');
+    set(((r && r.success) ? 'OK: ' : (partial ? 'PIN: ' : 'Aviso: ')) + msg);
     setProg('Bucle WPS terminado (' + ((r && r.status) || '?') + ', intentos ' + ((r && r.attempts) || 0) + '/' + ((r && r.maxAttempts) || '?') + ').');
     log('[wps] ' + msg, (r && r.success) ? 'ok' : 'warn');
+    if (pin) log('[wps] PIN confirmado: ' + pin, 'ok');
     if (r && r.credential && r.credential.psk) {
       log('[wps] credencial M8: SSID=' + r.credential.ssid + ' PSK=' + r.credential.psk, 'ok');
     }
     if (r && r.output) log(r.output, 'output');
+    // El PIN confirmado es objetivo parcial: sólo la PSK de M8 cuenta como éxito.
     return !!(r && r.success);
   } catch (e) {
     set('Error: ' + e);

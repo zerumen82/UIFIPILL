@@ -1000,6 +1000,9 @@ impl PinScheduler {
                 PinAttemptOutcome::Cancelled => {
                     return PinLoopStop::Cancelled { attempts: scheduler.attempts() + 1 };
                 }
+                PinAttemptOutcome::PinConfirmed(pin) => {
+                    return PinLoopStop::PinConfirmed { attempts: scheduler.attempts() + 1, pin };
+                }
                 PinAttemptOutcome::Inconclusive(reason) => {
                     return PinLoopStop::Aborted { attempts: scheduler.attempts() + 1, reason };
                 }
@@ -1060,6 +1063,9 @@ pub enum PinAttemptOutcome {
     Locked(u16),
     /// El usuario pidió Detener: parada limpia, no es un PIN incorrecto.
     Cancelled,
+    /// El AP aceptó las dos mitades del PIN (M4+M6) pero no llegó M8/PSK.
+    /// El PIN es real; el bucle debe parar y reportarlo, no probar otros.
+    PinConfirmed([u8; 8]),
     /// Timeout/transporte/cripto inesperada: NO demuestra PIN incorrecto; el
     /// bucle debe parar en vez de quemar intentos a ciegas.
     Inconclusive(String),
@@ -1073,6 +1079,8 @@ pub enum PinLoopStop {
     MaxAttempts { attempts: u64 },
     Locked { attempts: u64, cfg_error: u16 },
     Cancelled { attempts: u64 },
+    /// PIN confirmado (M4+M6) sin PSK/M8: se para el bucle y se reporta el PIN.
+    PinConfirmed { attempts: u64, pin: [u8; 8] },
     Aborted { attempts: u64, reason: String },
 }
 
@@ -1604,5 +1612,23 @@ mod tests {
         let stop = PinScheduler::run_pin_loop(&mut sched, 100, |_| PinAttemptOutcome::Cancelled);
         assert_eq!(stop, PinLoopStop::Cancelled { attempts: 1 });
         assert_eq!(sched.current().unwrap(), wps_pin_from_halves(7, 3).unwrap());
+    }
+
+    #[test]
+    fn pin_confirmed_stops_loop_and_reports_pin() {
+        let target = wps_pin_from_halves(0, 5).unwrap();
+        let mut sched = PinScheduler::new();
+        let stop = PinScheduler::run_pin_loop(&mut sched, 100, |guess| {
+            let p1: u16 = (0..4).fold(0u16, |a, i| a * 10 + (guess[i] - b'0') as u16);
+            let p2: u16 = (0..3).fold(0u16, |a, i| a * 10 + (guess[4 + i] - b'0') as u16);
+            if p1 != 0 {
+                PinAttemptOutcome::FirstHalfRejected(CFG_DEV_PWD_AUTH_FAILURE)
+            } else if p2 != 5 {
+                PinAttemptOutcome::SecondHalfRejected(CFG_DEV_PWD_AUTH_FAILURE)
+            } else {
+                PinAttemptOutcome::PinConfirmed(*guess)
+            }
+        });
+        assert_eq!(stop, PinLoopStop::PinConfirmed { attempts: 6, pin: target });
     }
 }

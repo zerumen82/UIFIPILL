@@ -35,9 +35,10 @@
     "mcuKick": 1
   },
   "wps": {
-    "note": "E0-46 F4: l\u00edmites del bucle PIN nativo por mitades (P1 0000-9999 / P2 000-999). pinDelayMs espera entre intentos; stepTimeoutMs acota cada intercambio M1-M8; maxAttempts es el tope duro por ejecuci\u00f3n (el planificador se detiene ante ConfigError=15/lockout o cancelaci\u00f3n aunque no se alcance).",
+    "note": "E0-46 F4: l\u00edmites del bucle PIN nativo por mitades (P1 0000-9999 / P2 000-999). pinDelayMs espera entre intentos; stepTimeoutMs acota cada intercambio M1-M8; maxAttempts es el tope duro por ejecuci\u00f3n (el planificador se detiene ante ConfigError=15/lockout o cancelaci\u00f3n aunque no se alcance). inconclusiveRetries reintenta el mismo PIN ante Inconclusive (M2D/timeout, no lo trata como PIN incorrecto).",
     "pinDelayMs": 200,
     "stepTimeoutMs": 15000,
-    "maxAttempts": 100
+    "maxAttempts": 100,
+    "inconclusiveRetries": 3
   }
 }

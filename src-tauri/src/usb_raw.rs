@@ -1750,8 +1750,10 @@ pub(crate) struct WpsProbeSummary {
     pub arg_error: bool,
     pub attempts: u64,
     /// `single`, `credential`, `exhausted`, `max_attempts`, `locked`,
-    /// `cancelled`, `unassociated`, `aborted`... (token `loop=` del worker).
+    /// `cancelled`, `unassociated`, `pin_confirmed`, `aborted`... (token `loop=`).
     pub loop_kind: String,
+    /// PIN confirmado (M4+M6) reportado por el worker, si lo hubo.
+    pub pin_ok: Option<String>,
 }
 
 /// Interpreta la línea `AIC_WPS_PROBE_RESULT` del worker. Devuelve None si no
@@ -1783,6 +1785,7 @@ pub(crate) fn parse_wps_probe_result(out: &str) -> Option<WpsProbeSummary> {
         arg_error: get("error=").is_some(),
         attempts: get("attempts=").and_then(|v| v.parse().ok()).unwrap_or(0),
         loop_kind: get("loop=").unwrap_or("").to_string(),
+        pin_ok: get("pin_ok=").and_then(|v| if v == "none" { None } else { Some(v.to_string()) }),
     })
 }
 
@@ -2016,7 +2019,7 @@ pub struct AicWpsLoopResult {
     /// Solo `true` con PSK real parseada del Credential de M8.
     pub success: bool,
     pub cancelled: bool,
-    /// credential | cancelled | locked | max_attempts | exhausted | unassociated | aborted | error
+    /// credential | cancelled | locked | max_attempts | exhausted | unassociated | pin_confirmed | aborted | error
     pub status: String,
     pub attempts: u64,
     pub max_attempts: u64,
@@ -2024,6 +2027,8 @@ pub struct AicWpsLoopResult {
     pub setup_locked: bool,
     pub cfg_error: Option<u16>,
     pub credential: Option<AicWpsCredential>,
+    /// PIN confirmado (M4+M6) aunque no haya PSK/M8; `None` si no se confirmó.
+    pub pin: Option<String>,
     pub restored_vendor: bool,
     pub message: String,
     pub output: String,
@@ -2149,6 +2154,7 @@ pub async fn aic_wps_pin_loop(
         cfg_error: None,
         credential: None,
         restored_vendor: false,
+        pin: None,
         message: msg,
         output: String::new(),
     };
@@ -2169,6 +2175,7 @@ pub async fn aic_wps_pin_loop(
     let pin_delay_ms = crate::app_config::num("wps.pinDelayMs", 200).min(60_000);
     let step_timeout_ms = crate::app_config::num("wps.stepTimeoutMs", 15_000).clamp(1_000, 120_000);
     let max_attempts = max_attempts_cfg;
+    let inconclusive_retries = crate::app_config::num("wps.inconclusiveRetries", 3).clamp(0, 20);
 
     let root = match usb_tx_root() {
         Some(d) => d,
@@ -2204,7 +2211,7 @@ pub async fn aic_wps_pin_loop(
     let q = |s: &str| s.replace('\'', "''");
     let pin_arg = format!("auto:{p1}:{p2}");
     let inner = format!(
-        "& '{}' -Mode wpsprobe -Bssid '{}' -Freq {} -SsidHex '{}' -Pin '{}' \
+        "$env:AIC_WPS_INCONCLUSIVE_RETRIES = {inconclusive_retries}; & '{}' -Mode wpsprobe -Bssid '{}' -Freq {} -SsidHex '{}' -Pin '{}' \
          -WpsMaxAttempts {} -WpsDelayMs {} -WpsStepTimeoutMs {} \
          -ProgressPath '{}' -CancelPath '{}' \
          -Exe '{}' -UsbInf '{}' -LogPath '{}' -ResultPath '{}'",
@@ -2301,11 +2308,13 @@ pub async fn aic_wps_pin_loop(
     let stop_reason = wps_stop_reason(&combined);
     let message = if success {
         let c = credential.as_ref().unwrap();
-        format!("✅ PSK recuperada de M8 tras {} intento(s): SSID '{}' PSK '{}'.", attempts, c.ssid, c.psk)
+        format!("✅ PSK recuperada de M8 tras {} intento(s): SSID '{}' PSK '{}' PIN {}.", attempts, c.ssid, c.psk, sum.pin_ok.as_deref().unwrap_or("—"))
     } else if cancelled {
         format!("⏹ Bucle cancelado por el usuario tras {} intento(s). No hay PSK; la antena se restaura (vendor={}).", attempts, restored_vendor)
     } else if setup_locked {
         format!("❌ WPS bloqueado por el AP (ConfigError=15 SETUP_LOCKED) tras {} intento(s): bucle detenido, no se insiste.", attempts)
+    } else if status == "pin_confirmed" {
+        format!("🔑 PIN correcto: {} (M4+M6 aceptados). M8/PSK no disponible; con este PIN puedes enrollar tu equipo por WPS. El PIN no es la contraseña Wi-Fi.", sum.pin_ok.as_deref().unwrap_or("????????"))
     } else if status == "max_attempts" {
         format!("⚠️ Tope de {} intento(s) alcanzado sin PSK real. No se declara éxito; puedes reanudar desde otro P1/P2.", attempts)
     } else if status == "exhausted" {
@@ -2327,8 +2336,9 @@ pub async fn aic_wps_pin_loop(
         max_attempts,
         associated: sum.associated,
         setup_locked,
-        cfg_error: sum.cfg_error,
+cfg_error: sum.cfg_error,
         credential,
+        pin: sum.pin_ok.clone(),
         restored_vendor,
         message,
         output: combined,
@@ -2892,6 +2902,19 @@ mod tests {
         let arg = "AIC_WPS_PROBE_RESULT error=arg_inv pin=123 ssid_len=0";
         assert!(parse_wps_probe_result(arg).expect("resultado").arg_error);
         assert!(parse_wps_probe_result("ruido sin resultado").is_none());
+    }
+
+    #[test]
+    fn wps_probe_result_parses_confirmed_pin() {
+        let line = "AIC_WPS_PROBE_RESULT assoc=Some(0) m1=true m2=true m3=true m4=true m5=true m6=true m7=true m8=false cred=false loop=pin_confirmed attempts=6 pin=******** pin_ok=12345670";
+        let s = parse_wps_probe_result(line).expect("resultado");
+        assert_eq!(s.loop_kind, "pin_confirmed");
+        assert_eq!(s.pin_ok.as_deref(), Some("12345670"));
+        assert!(s.m4 && s.m6 && !s.cred);
+
+        let none = "AIC_WPS_PROBE_RESULT assoc=Some(0) m4=true m6=true cred=false loop=exhausted pin_ok=none";
+        let s = parse_wps_probe_result(none).expect("resultado");
+        assert_eq!(s.pin_ok, None);
     }
 
     #[test]
