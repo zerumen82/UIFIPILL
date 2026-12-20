@@ -1632,7 +1632,7 @@ fn wps_pin_attempt(
             let eap = build_eap_wfa(2, m1_id_used, 0x04, &m1);
             eap_counter = eap_counter.wrapping_add(1);
             let frame = build_aic_eap_frame(bssid, sta, &eap);
-            println!("AIC_WPS_PROBE m1_tx={}", send11(&frame));
+            println!("AIC_WPS_PROBE m1_tx={}", send11w(&frame));
             rep.m1 = true;
             println!("AIC_WPS_PROBE m1_sent len={}", m1.len());
         }
