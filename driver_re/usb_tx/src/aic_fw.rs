@@ -281,6 +281,28 @@ fn build_aic_assoc_req(bssid: [u8; 6], sta: [u8; 6], ssid: &[u8], rsn: Option<&[
     build_aic_mgmt_frame(0x0000, bssid, sta, bssid, &body)
 }
 
+/// AssocReq RSN + WPS IE completo (cont.195: el IE mínimo con 0x104A/0x1044
+/// no lo acepta el AP; se usa el IE con UUID-E/AuthType/Model/ConfigMethods).
+fn build_aic_assoc_req_wps_ie(bssid: [u8; 6], sta: [u8; 6], ssid: &[u8], rsn: Option<&[u8]>,
+                              wps_ie: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(96 + ssid.len());
+    body.extend_from_slice(&0x0431u16.to_le_bytes());
+    body.extend_from_slice(&10u16.to_le_bytes());
+    body.push(0); body.push(ssid.len().min(32) as u8);
+    body.extend_from_slice(&ssid[..ssid.len().min(32)]);
+    let rates = [0x82u8, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24];
+    body.push(1); body.push(rates.len() as u8); body.extend_from_slice(&rates);
+    let erates = [0x30u8, 0x48, 0x60, 0x6c];
+    body.push(50); body.push(erates.len() as u8); body.extend_from_slice(&erates);
+    let generic: [u8; 20] = [0x01,0x00, 0x00,0x0f,0xac,0x04, 0x01,0x00, 0x00,0x0f,0xac,0x04,
+                             0x01,0x00, 0x00,0x0f,0xac,0x02, 0x00,0x00];
+    let rsn_ie = rsn.unwrap_or(&generic);
+    body.push(48); body.push(rsn_ie.len().min(255) as u8); body.extend_from_slice(rsn_ie);
+    body.push(221); body.push(wps_ie.len().min(255) as u8);
+    body.extend_from_slice(&wps_ie[..wps_ie.len().min(255)]);
+    build_aic_mgmt_frame(0x0000, bssid, sta, bssid, &body)
+}
+
 /// EAPOL-Start (trama data ToDS) para SOLICITAR el M1/PMKID al AP tras asociar:
 /// hcxdumptool lo hace porque algunos APs no inician el 4-way (ni dan PMKID)
 /// de forma voluntaria y solo responden a un EAPOL-Start.
@@ -306,7 +328,7 @@ fn build_aic_eapol_start(bssid: [u8; 6], sta: [u8; 6]) -> Vec<u8> {
 // Protocolo WPS (DH/KDF/TLV/M1) movido a wps_proto.rs (E0-46 F1); la sonda usa EnrolleeSession.
 
 /// Assoc request como la clientless + IE WPS (221/0050F2/01: Version+WPSState).
-#[allow(dead_code)] // iteración 2: assoc sin IE WPS para aislar variables
+#[allow(dead_code)] // variante mínima 0x104A/0x1044; cont.195 no la acepta el AP
 fn build_aic_assoc_req_wps(bssid: [u8; 6], sta: [u8; 6], ssid: &[u8], rsn: Option<&[u8]>) -> Vec<u8> {
     let mut body = Vec::with_capacity(96 + ssid.len());
     body.extend_from_slice(&0x0431u16.to_le_bytes());
@@ -321,15 +343,7 @@ fn build_aic_assoc_req_wps(bssid: [u8; 6], sta: [u8; 6], ssid: &[u8], rsn: Optio
                              0x01,0x00, 0x00,0x0f,0xac,0x02, 0x00,0x00];
     let rsn_ie = rsn.unwrap_or(&generic);
     body.push(48); body.push(rsn_ie.len().min(255) as u8); body.extend_from_slice(rsn_ie);
-    // HT Capabilities (cont.125): algunos AP embebidos descartan en silencio
-    // AssocReq legacy sin HT. IE 45 len26: cap 0x006c, MCS ff.. (1 stream).
-    let mut ht: Vec<u8> = vec![0x6c, 0x00, 0xff, 0, 0, 0, 0, 0, 0, 0];
-    ht.extend_from_slice(&[0u8; 8]); // resto MCS set
-    ht.extend_from_slice(&[0u8; 2]); // HT ext cap
-    ht.extend_from_slice(&[0u8; 4]); // TxBF cap
-    ht.push(0); // antenna selection
-    ht.push(0); // reserved -> len 26
-    body.push(45); body.push(ht.len().min(255) as u8); body.extend_from_slice(&ht);
+    // Sin HT IE: cont.182/194 con HT + WPS caen assoc sin respuesta (status None).
     let mut wps_ie = vec![0x00, 0x50, 0xF2, 0x01];
     wps_ie.extend_from_slice(&wps_attr(0x104A, &0x0010u16.to_be_bytes()));
     wps_ie.extend_from_slice(&wps_attr(0x1044, &[1]));
@@ -1444,12 +1458,25 @@ struct WpsLink {
 /// Envío de una trama de gestión/EAP por la vif monitor (igual que el prototipo).
 fn wps_send_data(h: &DeviceHandle<Context>, vif: u8, f: &[u8], wait_cfm: bool) -> String {
     // MGMT frames (type 0) usan TXU_CNTRL_MGMT (probado cont.176/187).
-    // Data/EAPOL frames no deben llevar flag MGMT.
+    // Data/EAPOL frames no deben llevar flag MGMT, salvo el knob de prueba
+    // AIC_WPS_DATA_MGMT=1 (cont.194): la única diferencia no probada es que la
+    // cola VO/mgmt acepte data; se prueba sobre la vif monitor que sí OTA.
     let fc = if f.len() >= 2 { u16::from_le_bytes([f[0], f[1]]) } else { 0 };
     let ftype = (fc >> 2) & 0x3;
-    let flags = if ftype == 0 { TXU_CNTRL_MGMT } else { 0 };
-    let staid = if ftype == 0 { 0xFF } else { 0 };
-    let pkt = build_aic_data_packet(f, vif, staid, AIC_TXSTATUS_NEED_CFM, flags);
+    let data_plain = std::env::var("AIC_WPS_DATA_PLAIN").ok().as_deref() == Some("1")
+        || std::path::Path::new(r"C:\Users\Public\aic_wps_data_plain.flag").exists();
+    let data_mgmt = ftype != 0 && !data_plain;
+    let data_staid_ff = ftype != 0 && !data_plain;
+    let flags = if ftype == 0 || data_mgmt { TXU_CNTRL_MGMT } else { 0 };
+    let staid = if ftype == 0 || data_staid_ff { 0xFF } else { 0 };
+    let data_fixed = std::env::var("AIC_WPS_DATA_FIXED").ok().as_deref() == Some("1")
+        || std::path::Path::new(r"C:\Users\Public\aic_wps_data_fixed.flag").exists();
+    let status = if data_fixed && ftype != 0 {
+        AIC_TXSTATUS_FIXED_RATE | AIC_RATE_6M_20MHZ
+    } else {
+        AIC_TXSTATUS_NEED_CFM
+    };
+    let pkt = build_aic_data_packet(f, vif, staid, status, flags);
     match send_aic_data(h, &pkt, wait_cfm) {
         Ok(Some(c)) => format!("cfm(txdone={} status={})", c.tx_done(), c.status),
         Ok(None) => "sin-cfm".to_string(),
@@ -1605,7 +1632,7 @@ fn wps_pin_attempt(
             let eap = build_eap_wfa(2, m1_id_used, 0x04, &m1);
             eap_counter = eap_counter.wrapping_add(1);
             let frame = build_aic_eap_frame(bssid, sta, &eap);
-            let _ = send11(&frame);
+            println!("AIC_WPS_PROBE m1_tx={}", send11(&frame));
             rep.m1 = true;
             println!("AIC_WPS_PROBE m1_sent len={}", m1.len());
         }
@@ -2921,9 +2948,14 @@ fn main() {
             // SCANU_START fiel al vendor: 39 canales wildcard, ssid[0].len=0 @252,
             // bssid wildcard @352, vif @366, chan_cnt @367, ssid_cnt @368, no_cck @369,
             // duration @372=0. Una pasada (sin tormenta); se rompe al ver el objetivo.
-            let do_scan = std::env::var("AIC_SM_NO_SCAN").ok().as_deref() != Some("1")
-                && !std::path::Path::new(r"C:\Users\Public\aic_sm_noscan.flag").exists();
-            if !do_scan { println!("AIC_WPS_PROBE scan omitido (AIC_SM_NO_SCAN/flag)"); }
+            let mut wps_ie_cap: Option<Vec<u8>> = None;
+            // cont.208-210: el scan deja el estado/vif en una condición donde el raw
+            // auth/assoc no responde (status None); NO_SCAN es el path que asocia.
+            // El scan queda opt-in (AIC_WPS_SCAN/flag) para capturar el IE real
+            // del AP o el RSN; el assoc usa RSN genérico + IE WPS construido.
+            let do_scan = std::env::var("AIC_WPS_SCAN").ok().as_deref() == Some("1")
+                || std::path::Path::new(r"C:\Users\Public\aic_wps_scan.flag").exists();
+            if !do_scan { println!("AIC_WPS_PROBE scan omitido (NO_SCAN por defecto; AIC_WPS_SCAN/flag para escanear)"); }
             if do_scan {
                 let mut sp = build_scanu_39ch_params(sta_vif);
                 // Sobreescribir ssid[0] con el SSID objetivo (mejor poblar caché).
@@ -2961,7 +2993,14 @@ fn main() {
                                         while j + 2 <= ies.len() {
                                             let eid = ies[j]; let el = ies[j + 1] as usize;
                                             let end = (j + 2 + el).min(ies.len());
-                                            if eid == 48 { rsn_ie = Some(ies[j + 2..end].to_vec()); break; }
+                                            if eid == 48 && rsn_ie.is_none() {
+                                                rsn_ie = Some(ies[j + 2..end].to_vec());
+                                            }
+                                            if eid == 221 && end >= j + 6
+                                                && &ies[j + 2..j + 5] == &[0x00, 0x50, 0xF2]
+                                                && ies[j + 5] == 0x04 {
+                                                wps_ie_cap = Some(ies[j..end].to_vec());
+                                            }
                                             j = end;
                                         }
                                     }
@@ -2974,6 +3013,15 @@ fn main() {
                     if target_seen || scan_done { break; }
                 }
                 println!("AIC_WPS_PROBE scan results={} target_seen={} done={}", scan_results, target_seen, scan_done);
+                if std::env::var("AIC_WPS_DUMP_WPS").ok().as_deref() == Some("1") {
+                    if let Some(ref v) = wps_ie_cap {
+                        let _ = std::fs::write(r"C:\Users\Public\aic_wps_ie.bin", v);
+                        println!("AIC_WPS_PROBE wps_ie_dump={}B hex={}", v.len(),
+                            v.iter().map(|b| format!("{b:02x}")).collect::<String>());
+                    } else {
+                        println!("AIC_WPS_PROBE wps_ie_cap NO ENCONTRADA");
+                    }
+                }
             }
 
             // ie_buf: RSN (real del beacon si existe; si no genérico vendor-like)
@@ -2991,7 +3039,9 @@ fn main() {
                 let mut v = Vec::new();
                 v.push(0xDD); // Vendor Specific
                 let mut attrs = Vec::new();
-                attrs.extend_from_slice(&wps_attr(0x104A, &[0x10]));
+                // 0x104A (AP Setup Locked) se omite: con 0x10/0x104A el AP
+                // descarta el AssocReq (cont.195/196/197). Selected Registrar=0.
+                attrs.extend_from_slice(&wps_attr(0x1041, &[0x00]));
                 attrs.extend_from_slice(&wps_attr(0x1008, &0x0104u16.to_be_bytes()));
                 let mut uuid_e = [0u8; 16];
                 uuid_e[0..6].copy_from_slice(&sta);
@@ -3009,6 +3059,16 @@ fn main() {
             let ie_len = ie_buf.len().min(256) as u16;
             ie_buf.truncate(256);
             ie_buf.resize(256, 0);
+            // El IE capturado del beacon (AIC_WPS_IE_FILE) sustituye al construido:
+            // el AP puede rechazar variantes propias (cont.195-199).
+            let wps_ie_use: Vec<u8> = if let Some(p) = std::env::var("AIC_WPS_IE_FILE").ok() {
+                std::fs::read(&p).unwrap_or_else(|_| wps_ie.clone())
+            } else if let Some(ref v) = wps_ie_cap {
+                v.clone()
+            } else {
+                wps_ie.clone()
+            };
+            println!("AIC_WPS_PROBE wps_ie_use={}B", wps_ie_use.len());
 
             // D-04 cont.176-179: SM_CONNECT devuelve IND status=1 y no emite Auth en aire.
             // Camino probado (cont.176): vif monitor + TXU_CNTRL_MGMT + auth/assoc raw.
@@ -3031,8 +3091,9 @@ fn main() {
             }
             println!("AIC_WPS_PROBE raw_auth auth_resp={} mgmt_to_us={}", auth_resp_n, mgmt_to_us);
 
-            // AssocReq plain+RSN (cont.187/189/190: asocia OTA; AP inicia 4-way).
-            let assoc_req = build_aic_assoc_req(bssid, sta, &ssid_bytes, rsn_ie.as_deref());
+            // AssocReq plain+RSN+WPS (cont.194: el AP responde EAP-WSC solo si la
+            // Assoc lleva el IE WPS junto al RSN; cont.182 sin RSN rechazaba 12).
+            let assoc_req = build_aic_assoc_req_wps_ie(bssid, sta, &ssid_bytes, rsn_ie.as_deref(), &wps_ie_use);
             let assoc_pkt = build_aic_data_packet(&assoc_req, sta_vif, 0xFF, AIC_TXSTATUS_NEED_CFM, TXU_CNTRL_MGMT);
             let _ = send_aic_data(&h, &assoc_pkt, false);
             let mut assoc_ok = false;
@@ -3069,12 +3130,12 @@ fn main() {
                 psm.extend_from_slice(&[0u8; 3]);
                 psm.extend_from_slice(&0x0000_0008u32.to_le_bytes());
                 psm.extend_from_slice(&[0x88u8, 0x8E]);
-                psm.extend_from_slice(&0u16.to_le_bytes());
+                psm.extend_from_slice(&ie_len.to_le_bytes());
                 psm.extend_from_slice(&3u16.to_le_bytes());
                 psm.push(0); psm.push(0); psm.push(0);
                 psm.push(sta_fw_vif);
                 psm.extend_from_slice(&[0u8; 2]);
-                psm.extend_from_slice(&[0u8; 256]);
+                psm.extend_from_slice(&ie_buf[..ie_len as usize]);
                 match send_c(&h, &mut buf, "SM_CONNECT_FW", SM_CONNECT_REQ, TASK_SM, &psm, SM_CONNECT_CFM, 3000) {
                     Some(c) => println!("AIC_WPS_PROBE SM_CONNECT_FW cfm_status={}", c.first().copied().unwrap_or(255)),
                     None => println!("AIC_WPS_PROBE SM_CONNECT_FW SIN CFM"),
@@ -3101,8 +3162,14 @@ fn main() {
             sta_vif
         };
 
-        // EAPOL/data por vif STA (estado firmware). Mgmt OTA ya se hizo por monitor.
-        let data_vif = sta_fw_vif;
+        // EAPOL/data por vif STA (estado firmware) o monitor (AIC_WPS_DATA_MON=1,
+        // cont.194: la vif monitor sí OTA para mgmt; se prueba data con MGMT).
+        // cont.213: la vif monitor + TXU_CNTRL_MGMT + staid=0xFF sí transmite
+            // data/EAPOL (estart cfm/txdone=true). Es el path por defecto;
+            // AIC_WPS_DATA_PLAIN/STA permiten volver a las variantes diagnósticas.
+            let data_sta = std::env::var("AIC_WPS_DATA_STA").ok().as_deref() == Some("1")
+                || std::path::Path::new(r"C:\Users\Public\aic_wps_data_sta.flag").exists();
+            let data_vif = if data_sta { sta_fw_vif } else { mon_vif };
         let send11 = |f: &[u8]| -> String { wps_send_data(&h, data_vif, f, false) };
         let send11w = |f: &[u8]| -> String { wps_send_data(&h, data_vif, f, true) };
 

@@ -96,7 +96,7 @@ fn bbp_mcu_w(h: &rusb::DeviceHandle<rusb::Context>, reg: u8, val: u8) -> Result<
 fn vendor_rf_channel(h: &rusb::DeviceHandle<rusb::Context>, ch: u8, first: bool,
                      bbp_mcu: &mut bool) -> Result<(), String> {
     let idx = (ch.clamp(1, 14) - 1) as usize;
-    let (_, n, r, k) = RF_VALS[idx];
+    let (_, n, _r, k) = RF_VALS[idx];
     let mut bbp_w = |reg: u8, val: u8| -> Result<(), String> {
         if *bbp_mcu {
             match bbp_mcu_w(h, reg, val) {

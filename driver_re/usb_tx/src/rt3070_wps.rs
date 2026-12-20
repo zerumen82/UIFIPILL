@@ -396,11 +396,11 @@ fn wps_attempt_rt3070(
 
     let mut identity_eid: u8 = 0;
     let mut m1_bytes: Vec<u8> = Vec::new();
-    let mut m2_payload: Vec<u8> = Vec::new();
+    let mut m2_payload: Vec<u8>;
     let mut m3_bytes: Vec<u8> = Vec::new();
-    let mut m4_payload: Vec<u8> = Vec::new();
+    let mut m4_payload: Vec<u8>;
     let mut m5_bytes: Vec<u8> = Vec::new();
-    let mut m6_payload: Vec<u8> = Vec::new();
+    let mut m6_payload: Vec<u8>;
     let mut m7_bytes: Vec<u8> = Vec::new();
     let mut m1_sent = false;
     let mut last_m1 = Instant::now() - Duration::from_secs(10);
