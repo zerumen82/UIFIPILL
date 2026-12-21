@@ -182,7 +182,24 @@ pub fn wps_attr_get<'a>(tlvs: &'a [(u16, Vec<u8>)], tag: u16) -> Option<&'a [u8]
 }
 
 /// M1 del enrollee según hostap `wps_build_m1` (atributos esenciales).
+/// M1 del enrollee segun hostap `wps_build_m1` (atributos esenciales).
 pub fn wps_build_m1_bytes(sta: &[u8; 6], uuid_e: &[u8; 16], nonce_e: &[u8; 16], pub_e: &[u8; 192]) -> Vec<u8> {
+    wps_build_m1_bytes_with(sta, uuid_e, nonce_e, pub_e, 0x0000, 0x0104)
+}
+
+/// M1 para PBC (Push Button): DevicePasswordID=0x0004, ConfigMethods incluye PushButton.
+pub fn wps_build_m1_bytes_pbc(sta: &[u8; 6], uuid_e: &[u8; 16], nonce_e: &[u8; 16], pub_e: &[u8; 192]) -> Vec<u8> {
+    wps_build_m1_bytes_with(sta, uuid_e, nonce_e, pub_e, 0x0004, 0x0280)
+}
+
+fn wps_build_m1_bytes_with(
+    sta: &[u8; 6],
+    uuid_e: &[u8; 16],
+    nonce_e: &[u8; 16],
+    pub_e: &[u8; 192],
+    dev_password_id: u16,
+    config_methods: u16,
+) -> Vec<u8> {
     let mut m = Vec::with_capacity(512);
     let mut put = |tag: u16, val: &[u8]| m.extend_from_slice(&wps_attr(tag, val));
     put(TAG_VERSION, &[0x10]); // Version 1.0 (1 byte, hostap)
@@ -194,19 +211,19 @@ pub fn wps_build_m1_bytes(sta: &[u8; 6], uuid_e: &[u8; 16], nonce_e: &[u8; 16], 
     put(0x1004, &0x0022u16.to_be_bytes()); // AuthTypeFlags WPA-PSK|WPA2-PSK
     put(0x1010, &0x000Cu16.to_be_bytes()); // EncrTypeFlags TKIP|AES
     put(0x100D, &[0x01]); // ConnTypeFlags ESS
-    put(0x1008, &0x0104u16.to_be_bytes()); // ConfigMethods LABEL|KEYPAD
+    put(0x1008, &config_methods.to_be_bytes()); // ConfigMethods
     put(0x1044, &[1]); // WPSState not configured
     put(0x1021, b"UIFIPILL"); // Manufacturer (hostap exige en M1)
     put(0x1023, b"UIFIPILL"); // Model Name
     put(0x1024, b"1.0"); // Model Number
     put(0x1042, b"UIFIPILL-0000"); // Serial Number
-    put(0x1054, &[0x00, 0x01, 0x00, 0x50, 0xF2, 0x00, 0x01, 0x00]); // PrimaryDevType
+    put(0x1054, &[0x00, 0x01, 0x00, 0x50, 0xF2, 0x04, 0x00, 0x01]); // PrimaryDevType Computer/PC (OUI 00:50:F2:04, subcat 0x0001)
     put(0x1011, b"UIFIPILL"); // DeviceName
     put(0x103C, &[0x03]); // RFBands 2.4+5
     put(0x1002, &0u16.to_be_bytes()); // AssocState NOT_ASSOC (hostap)
-    put(0x1012, &0u16.to_be_bytes()); // DevPasswordID default (PIN)
+    put(0x1012, &dev_password_id.to_be_bytes()); // DevPasswordID (0=PIN, 4=PBC)
     put(TAG_CONFIG_ERROR, &0u16.to_be_bytes());
-    put(0x102D, &0x01000000u32.to_be_bytes()); // OSVersion
+    put(0x102D, &0x80060001u32.to_be_bytes()); // OSVersion (bit 0x80000000 como hostap/reaver)
     put(0x1049, &[0x00, 0x37, 0x2A, 0x00, 0x01, 0x20]); // WFA VendorExt Version2=2.0
     m
 }
@@ -667,6 +684,10 @@ impl EnrolleeSession {
 
     pub fn build_m1(&self) -> Vec<u8> {
         wps_build_m1_bytes(&self.mac_e, &self.uuid_e, &self.nonce_e, &self.pub_e)
+    }
+
+    pub fn build_m1_pbc(&self) -> Vec<u8> {
+        wps_build_m1_bytes_pbc(&self.mac_e, &self.uuid_e, &self.nonce_e, &self.pub_e)
     }
 
     fn keys(&self) -> Result<&DerivedKeys, WpsError> {
@@ -1383,6 +1404,23 @@ mod tests {
         let tlvs = wps_parse_tlvs(&m1);
         assert_eq!(wps_attr_get(&tlvs, TAG_MSG_TYPE), Some(&[MSG_M1][..]));
         assert_eq!(wps_attr_get(&tlvs, TAG_VERSION), Some(&[0x10u8][..]));
+    }
+
+    #[test]
+    fn m1_primary_dev_type_y_os_version_validos() {
+        // Regresion cont.244: PrimaryDevType tenia OUI 00:50:F2:00 (en vez de
+        // 04) y subcategoria 0x0100; OSVersion sin bit 0x80. Ambos APs
+        // propios respondian M2D con config_error=0.
+        let s = EnrolleeSession::new([2, 1, 2, 3, 4, 5], [0; 16], [1; 16], BigUint::from(7u32));
+        let m1 = s.build_m1();
+        let tlvs = wps_parse_tlvs(&m1);
+        assert_eq!(
+            wps_attr_get(&tlvs, 0x1054),
+            Some(&[0x00, 0x01, 0x00, 0x50, 0xF2, 0x04, 0x00, 0x01][..])
+        );
+        let os = wps_attr_get(&tlvs, 0x102D).unwrap();
+        assert_eq!(os.len(), 4);
+        assert_ne!(os[0] & 0x80, 0, "OSVersion debe llevar el bit 0x80");
     }
 
     #[test]

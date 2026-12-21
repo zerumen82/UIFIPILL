@@ -1881,10 +1881,17 @@ pub async fn aic_wps_probe(
     if !(2412..=5865).contains(&freq) { return fail("❌ Frecuencia fuera de 2,4/5 GHz (2412–5865 MHz)".into()); }
     let ssid = ssid.trim().to_string();
     if ssid.is_empty() || ssid.len() > 32 { return fail("❌ SSID vacío o > 32 bytes".into()); }
-    let pin_digits: String = pin.chars().filter(|c| c.is_ascii_digit()).collect();
-    if pin_digits.len() != 7 && pin_digits.len() != 8 {
-        return fail("❌ PIN debe tener 7 u 8 dígitos (con 7 se calcula el checksum)".into());
-    }
+    let pin_trim = pin.trim().to_string();
+    let is_pbc = pin_trim.eq_ignore_ascii_case("pbc");
+    let pin_digits: String = if is_pbc {
+        "pbc".to_string()
+    } else {
+        let d: String = pin_trim.chars().filter(|c| c.is_ascii_digit()).collect();
+        if d.len() != 7 && d.len() != 8 {
+            return fail("PIN debe tener 7 u 8 digitos (con 7 se calcula el checksum), o 'pbc' para Push Button".into());
+        }
+        d
+    };
 
     let root = match usb_tx_root() {
         Some(d) => d,
@@ -1978,7 +1985,11 @@ pub async fn aic_wps_probe(
     } else if sum.eap_fail {
         "❌ El AP terminó el EAP con failure (WPS rechazado o intento bloqueado).".into()
     } else if !sum.m2 {
-        "⚠️ Asociado, pero el AP no envió M2 (no respondió al M1 WPS).".into()
+        if combined.contains("AIC_WPS_PROBE m2d") || combined.contains("M2D") {
+            "⚠️ El AP respondió M2D (registrador WPS NO activo / sin sesión PIN-PBC abierta). No es fallo del PIN ni del código. Activa WPS en el router (botón WPS o «WPS PIN» en su UI) y vuelve a intentar dentro de la ventana (~2 min).".into()
+        } else {
+            "⚠️ Asociado, pero el AP no envió M2 (no respondió al M1 WPS). Puede estar fuera de ventana WPS o filtrar el enrollee.".into()
+        }
     } else if !sum.m3 {
         "⚠️ M2 recibido, pero no se pudo completar M3 (cripto/atributos). No se envía PIN a ciegas.".into()
     } else if !sum.m4 {
@@ -2321,6 +2332,11 @@ pub async fn aic_wps_pin_loop(
         format!("⚠️ Espacio PIN agotado (P1 0000–9999 / P2 000–999) sin PSK real tras {} intento(s).", attempts)
     } else if !sum.associated || status == "unassociated" {
         "⚠️ Asociación 802.11 NO completada: sin enlace no hay EAPOL ni bucle PIN. Bloqueo medido: AIC monitor TX sin ACK de hardware (el AP ignora AssocReq) y AIC SM_CONNECT aborta pre-auth (IND status=1 / sin IND); Reaver.exe en Windows no es alternativa porque Npcap #85 bloquea la inyección TX. Vía a probar en campo: rt3070_wps (USB crudo RT3070, radio sana, sin FIRMWARE(8)) o WSL2+reaver con USB passthrough real. No se simula.".to_string()
+    } else if stop_reason.as_deref().is_some_and(|r| r.contains("M2D"))
+        || combined.contains("AIC_WPS_PROBE m2d")
+    {
+        let detail = stop_reason.clone().unwrap_or_else(|| "M2D".into());
+        format!("⚠️ El AP respondió M2D ({}). El registrador WPS NO está en sesión activa: el router no concede enrolamiento PIN ahora. No es un fallo del PIN ni del código. Activa WPS en el router (botón WPS o «WPS PIN» en su UI) y vuelve a intentar dentro de la ventana (~2 min).", detail)
     } else if let Some(reason) = stop_reason {
         format!("⚠️ Bucle detenido sin PSK ({}). No se marca el PIN como incorrecto ni se simula éxito.", reason)
     } else if sum.eap_fail {
