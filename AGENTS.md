@@ -710,10 +710,12 @@ está cerrada (D-05, 2026-11-19).
 
 ## Estado actual (act. 2026-12-22, revisión doc)
 
-- **Versión / git.** Manifests en **1.0.136** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`), committeado/pushado en este commit
-  (E0-46 F5 Pixie offline + 1.0.135 WPS fixes + script restart + docs; ver
-  `git log`). `master`/`origin/master` = ese commit (antes `f5147df` 1.0.133).
+- **Versión / git.** Manifests en **1.0.137** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`), committeado/pushado en
+  este commit (E0-46 F6 `RegistrarSession` + `wps_registrar_attempt` + bump;
+  ver `git log`). `master`/`origin/master` = ese commit (antes `3b5279d` 1.0.136).
+  El árbol está limpio tras el commit/push; sin cambios locales pendientes.
+  Ver memory cont.249/250.
   Encima de `32bc521`: `dc5142bf`…`3548be6` (1.0.127-1.0.129) y
   `248a107`/`af7e154`/`f03ca00`/`f5147df` (1.0.130-1.0.133: D-04 cont.208-231,
   E2E PIN M4+M6 en código/test, fixes UI/M2D). El árbol está limpio tras el
@@ -723,7 +725,7 @@ está cerrada (D-05, 2026-11-19).
 - **Instalador.** `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
   21:05) corresponde al checkpoint cont. 111 (columna WPS de detección y
   cazador). **No** incluye los commits E0-46 posteriores ni la 1.0.127/1.0.131/
-  1.0.133/1.0.135/1.0.136. Commit/push hecho (este commit); sin instalador
+  1.0.133/1.0.135/1.0.136/1.0.137. Commit/push hecho (este commit); sin instalador
   nuevo.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
@@ -749,17 +751,27 @@ está cerrada (D-05, 2026-11-19).
   offline de 7 valores (extracción M5/M7/AuthKey/KEK small-DH pendiente). No
   hay PSK real/no simulado; Pixie offline sin AP vulnerable/small-DH. La
   detección WPS sí funciona (wash RT73 + scan AIC).
+  F6 (22/12): `RegistrarSession` en `wps_proto.rs` (rol registrador: M2/M4/M6/M8
+  builder, M1/M3/M5/M7 procesador, DH/KEK/AuthKey, `pixie_inputs`) + test
+  `registrar_session_loopback_and_pixie` que completa M1-M8 y recupera
+  12345670 con `pixie_recover_pin`; `wps_registrar_attempt` en `aic_fw.rs`
+  (AIC registrador live: WSC_Start/M1..M7, extracción y Pixie; M2D/sin M7
+  honesto) + build 0 warnings. Pendiente: modo `wpsreg` en main/
+  `aic_deauth.ps1`, comando Tauri `aic_wps_registrar_probe` y botón UI;
+  `build_m4/build_m6` usan el PIN para R-Hash1/2 (known-PIN/test), la ruta
+  PIN desconocido necesita captura pasiva + AuthKey (sin simulación). Live
+  sigue M2D/sin PSK.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** limpio tras commit/push 1.0.136 (este commit; ver
+- **Árbol de trabajo:** limpio tras commit/push 1.0.137 (este commit; ver
   `git log`). Sin cambios locales pendientes. Sin instalador.
-- **Verificación 2026-12-22 (árbol 1.0.136):** `npm run lint` OK (92 invokes /
+- **Verificación 2026-12-22 (árbol 1.0.137):** `npm run lint` OK (92 invokes /
   90 onclicks / 131 handlers, 4/4 policy); `npx vite build` OK;
-  `cargo test --bin aic_fw` **68 passed**; `cargo test --lib` **125 passed /
-  8 ignored**; `cargo test` completo 125 lib + 2 integración; `cargo test
-  --bin rt3070_wps` 26 passed; `cargo clippy --release --lib -- -D warnings`
-  0 warnings; `cargo build --release` (src-tauri y `--bin aic_fw`) 0 warnings
-  (`aic_fw.exe` reconstruido 22/12). Ojo: `cargo clippy --release --bin aic_fw
+  `cargo test` completo 125 lib + 2 integración; `cargo test --lib` **125 passed /
+  8 ignored**; `cargo test --bin aic_fw` **70 passed**; `cargo test
+  --bin rt3070_wps` 28 passed; `cargo clippy --release --lib -- -D warnings`
+  0 warnings; `cargo build --release` (src-tauri y `--bin aic_fw`) 0 warnings.
+  Ojo: `cargo clippy --release --bin aic_fw
   -- -D warnings` falla en 32 lints **previos** del worker/`wps_proto` (sin
   nuevos; los 2 `as_bytes` nuevos se corrigieron); el build sí es limpio.
 

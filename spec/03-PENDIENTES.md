@@ -154,3 +154,13 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
 - Pixie offline core/CLI/UI; live M2D/sin PSK; modo offline 7 valores.
 - Continúa: extracción M5/M7/AuthKey/KEK (small-DH) + modo frame; luego E2E
   con AP vulnerable/small-DH.
+
+## 2026-12-22 - Release 1.0.137: bump/commit/push y siguiente (wpsreg mode/script/UI)
+
+- Bump manifests 1.0.137; commit/push (este commit; ver git log); árbol limpio.
+- `RegistrarSession` + test loopback/Pixie (M1-M8, 12345670) y
+  `wps_registrar_attempt` (AIC registrador live, M2D/sin M7 honesto).
+- Continúa: modo `wpsreg` en main/`aic_deauth.ps1`, Tauri
+  `aic_wps_registrar_probe` + UI; luego E2E con AP vulnerable/PIN conocido.
+  `build_m4/build_m6` usan el PIN para R-Hash1/2 (known-PIN/test); PIN
+  desconocido requiere captura pasiva + AuthKey, sin simulacion.

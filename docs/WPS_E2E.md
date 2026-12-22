@@ -46,3 +46,12 @@
 - Bump manifests; commit/push (este commit; ver git log). Pixie offline
   core/CLI/UI; live M2D/sin PSK; modo offline 7 valores; extracción
   M5/M7/AuthKey/KEK (small-DH) pendiente.
+
+## Release 1.0.137 (22/12)
+
+- Bump manifests; commit/push (este commit; ver git log). `RegistrarSession`
+  + test loopback/Pixie (M1-M8, 12345670) y `wps_registrar_attempt`
+  (AIC registrador live, M2D/sin M7 honesto). Pendiente: modo `wpsreg`/
+  script/Tauri/UI; `build_m4/build_m6` usan el PIN para R-Hash1/2
+  (known-PIN/test); PIN desconocido requiere captura pasiva + AuthKey,
+  sin simulacion. Live sigue M2D/sin PSK.

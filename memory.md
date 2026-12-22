@@ -8218,3 +8218,22 @@ px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed
 - Verificación: aic_fw 68, rt3070_wps 26, app 125/8 + cargo test 125+2, lint 92/90/131, vite OK, release builds 0 warnings, clippy --lib 0; worker clippy -D warnings 32 previos (sin nuevos).
 - Live Pixie-capable build 15:29-15:30: M2D cfg_error=0, 2 reintentos, abortó 'sin M1 (timeout esperando Identity/ventana EAP)', result=0, vendor restaurado; sin PSK. Pixie offline 7 valores; extracción M5/M7/AuthKey/KEK (small-DH) pendiente (siguiente).
 - No PSK real.
+
+## 2026-12-22 (cont.250) - Release 1.0.137: bump, commit/push, siguiente (wpsreg mode/script/UI)
+
+- Bump manifests a 1.0.137 (package.json, tauri.conf.json, Cargo.toml, Cargo.lock).
+- Cambios: `wps_proto::RegistrarSession` (rol registrador: M2/M4/M6/M8 builder,
+  M1/M3/M5/M7 procesador, DH/KEK/AuthKey, `pixie_inputs`) + test
+  `registrar_session_loopback_and_pixie` que completa M1-M8 y recupera
+  12345670; `aic_fw::wps_registrar_attempt` (AIC registrador live:
+  WSC_Start/M1..M7, extracción y Pixie; M2D/sin M7 honesto) + allow justificado.
+- Tests/build: aic_fw 70, rt3070_wps 28, release build 0 warnings; app
+  125/8 + cargo test 125+2, lint 92/90/131, vite OK, release 0 warnings,
+  clippy --lib 0.
+- Commit/push: este commit (E0-46 F6 RegistrarSession + wps_registrar_attempt
+  + bump/docs); ver `git log`. Árbol limpio tras el commit.
+- Pendiente: modo `wpsreg` en main/`aic_deauth.ps1`, Tauri
+  `aic_wps_registrar_probe` + UI; `build_m4/build_m6` usan el PIN para
+  R-Hash1/2 (known-PIN/test); PIN desconocido necesita captura pasiva +
+  AuthKey del mismo intercambio, sin simulacion. Live sigue M2D/sin PSK.
+- No PSK real. Sin instalador/NSIS.

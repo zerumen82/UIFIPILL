@@ -872,6 +872,309 @@ impl EnrolleeSession {
     }
 }
 
+// ── Sesión registrador (espejo del enrollee para Pixie live) ────────────────
+// El AIC actua como registrador: construye M2/M4/M6/M8 y procesa M1/M3/M5/M7.
+// Permite capturar PKE/PKR/E-Hash1/2/AuthKey/E-S1/E-S2 de un objetivo enrollee.
+
+pub struct RegistrarSession {
+    pub mac_r: [u8; 6],
+    pub uuid_r: [u8; 16],
+    pub nonce_r: [u8; 16],
+    pub pub_r: [u8; 192],
+    privk: BigUint,
+    keys: Option<DerivedKeys>,
+    psk1: [u8; 16],
+    psk2: [u8; 16],
+    es1: [u8; 16],
+    es2: [u8; 16],
+    pub nonce_e: [u8; 16],
+    pub pub_e: [u8; 192],
+    pub mac_e: [u8; 6],
+    e_hash1: [u8; 32],
+    e_hash2: [u8; 32],
+    e_s1: [u8; 16],
+    e_s2: [u8; 16],
+    pin: [u8; 8],
+}
+
+impl RegistrarSession {
+    pub fn new(
+        mac_r: [u8; 6],
+        uuid_r: [u8; 16],
+        nonce_r: [u8; 16],
+        privk: BigUint,
+        pin: &[u8; 8],
+    ) -> RegistrarSession {
+        let pub_r = dh_pubkey(&privk);
+        RegistrarSession {
+            mac_r,
+            uuid_r,
+            nonce_r,
+            pub_r,
+            privk,
+            keys: None,
+            psk1: [0; 16],
+            psk2: [0; 16],
+            es1: [0; 16],
+            es2: [0; 16],
+            nonce_e: [0; 16],
+            pub_e: [0; 192],
+            mac_e: [0; 6],
+            e_hash1: [0; 32],
+            e_hash2: [0; 32],
+            e_s1: [0; 16],
+            e_s2: [0; 16],
+            pin: *pin,
+        }
+    }
+
+    fn keys(&self) -> Result<&DerivedKeys, WpsError> {
+        self.keys.as_ref().ok_or(WpsError::NoKeys)
+    }
+
+    fn check_type_cfg(tlvs: &[(u16, Vec<u8>)], expect: u8, _first_half_ctx: bool) -> Result<(), WpsError> {
+        let mt = wps_attr_get(tlvs, TAG_MSG_TYPE).and_then(|v| v.first().copied()).unwrap_or(0);
+        if mt != expect {
+            return Err(WpsError::BadMsgType(mt));
+        }
+        if let Some(c) = wps_attr_get(tlvs, TAG_CONFIG_ERROR) {
+            if c.len() >= 2 {
+                let code = u16::from_be_bytes([c[0], c[1]]);
+                if code != CFG_NO_ERROR {
+                    return Err(WpsError::Config(code));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn verify_auth(&self, prev: &[u8], payload: &[u8]) -> Result<(), WpsError> {
+        let keys = self.keys()?;
+        if verify_authenticator(&keys.authkey, prev, payload) {
+            Ok(())
+        } else {
+            Err(WpsError::BadAuthenticator)
+        }
+    }
+
+    fn decrypt_and_verify_kwa(&self, tlvs: &[(u16, Vec<u8>)]) -> Result<Vec<(u16, Vec<u8>)>, WpsError> {
+        let keys = self.keys()?;
+        let enc = wps_attr_get(tlvs, TAG_ENCR_SETTINGS).ok_or(WpsError::MissingAttr(TAG_ENCR_SETTINGS))?;
+        let plain = decrypt_settings(&keys.kek, enc).ok_or(WpsError::DecryptFailed)?;
+        let (stripped, kwa) = strip_tlv(&plain, TAG_KEY_WRAP_AUTH);
+        let kwa = kwa.ok_or(WpsError::MissingAttr(TAG_KEY_WRAP_AUTH))?;
+        let mac = hmac_sha256(&keys.authkey, &[&stripped]);
+        if kwa.len() != 8 || mac[..8] != kwa[..] {
+            return Err(WpsError::BadKeyWrapAuth);
+        }
+        Ok(wps_parse_tlvs(&stripped))
+    }
+
+    /// Procesa M1 del enrollee: deriva claves y guarda nonce/MAC/PKE.
+    pub fn process_m1(&mut self, payload: &[u8]) -> Result<(), WpsError> {
+        let tlvs = wps_parse_tlvs(payload);
+        let mt = wps_attr_get(&tlvs, TAG_MSG_TYPE).and_then(|v| v.first().copied()).unwrap_or(0);
+        if mt != MSG_M1 {
+            return Err(WpsError::BadMsgType(mt));
+        }
+        let nonce_e = wps_attr_get(&tlvs, TAG_ENROLLEE_NONCE).ok_or(WpsError::MissingAttr(TAG_ENROLLEE_NONCE))?;
+        if nonce_e.len() != 16 {
+            return Err(WpsError::BadAttrLen(TAG_ENROLLEE_NONCE));
+        }
+        let mac_e = wps_attr_get(&tlvs, TAG_MAC_ADDR).ok_or(WpsError::MissingAttr(TAG_MAC_ADDR))?;
+        if mac_e.len() != 6 {
+            return Err(WpsError::BadAttrLen(TAG_MAC_ADDR));
+        }
+        let pub_e = wps_attr_get(&tlvs, TAG_PUBLIC_KEY).ok_or(WpsError::MissingAttr(TAG_PUBLIC_KEY))?;
+        if pub_e.len() != 192 {
+            return Err(WpsError::BadAttrLen(TAG_PUBLIC_KEY));
+        }
+        let mut nonce_e_arr = [0u8; 16];
+        nonce_e_arr.copy_from_slice(nonce_e);
+        let mut mac_e_arr = [0u8; 6];
+        mac_e_arr.copy_from_slice(mac_e);
+        let mut pub_e_arr = [0u8; 192];
+        pub_e_arr.copy_from_slice(pub_e);
+        let nonce_e = nonce_e_arr;
+        let mac_e = mac_e_arr;
+        let pub_e = pub_e_arr;
+        let shared = dh_shared(&pub_e, &self.privk);
+        let keys = derive_keys_from_shared(&shared, &nonce_e, &mac_e, &self.nonce_r);
+        let (p1, p2) = derive_psk_halves(&keys.authkey, &self.pin);
+        self.nonce_e = nonce_e;
+        self.mac_e = mac_e;
+        self.pub_e = pub_e;
+        self.keys = Some(keys);
+        self.psk1 = p1;
+        self.psk2 = p2;
+        Ok(())
+    }
+
+    /// Construye M2 (registrador) a partir de M1.
+    pub fn build_m2(&self, prev_m1: &[u8]) -> Result<Vec<u8>, WpsError> {
+        let keys = self.keys()?.authkey;
+        let mut m = Vec::with_capacity(256);
+        m.extend_from_slice(&wps_attr(TAG_VERSION, &[0x10]));
+        m.extend_from_slice(&wps_attr(TAG_MSG_TYPE, &[MSG_M2]));
+        m.extend_from_slice(&wps_attr(TAG_ENROLLEE_NONCE, &self.nonce_e));
+        m.extend_from_slice(&wps_attr(TAG_REGISTRAR_NONCE, &self.nonce_r));
+        m.extend_from_slice(&wps_attr(TAG_PUBLIC_KEY, &self.pub_r));
+        append_authenticator(&keys, prev_m1, &mut m);
+        Ok(m)
+    }
+
+    /// Procesa M3 del enrollee y guarda E-Hash1/2.
+    pub fn process_m3(&mut self, payload: &[u8], prev_m2: &[u8]) -> Result<(), WpsError> {
+        let tlvs = wps_parse_tlvs(payload);
+        Self::check_type_cfg(&tlvs, MSG_M3, false)?;
+        self.verify_auth(prev_m2, payload)?;
+        let eh1 = wps_attr_get(&tlvs, TAG_E_HASH1).ok_or(WpsError::MissingAttr(TAG_E_HASH1))?;
+        let eh2 = wps_attr_get(&tlvs, TAG_E_HASH2).ok_or(WpsError::MissingAttr(TAG_E_HASH2))?;
+        if eh1.len() != 32 || eh2.len() != 32 {
+            return Err(WpsError::BadAttrLen(TAG_E_HASH1));
+        }
+        let mut eh1_arr = [0u8; 32];
+        eh1_arr.copy_from_slice(eh1);
+        let mut eh2_arr = [0u8; 32];
+        eh2_arr.copy_from_slice(eh2);
+        let eh1 = eh1_arr;
+        let eh2 = eh2_arr;
+        self.e_hash1 = eh1;
+        self.e_hash2 = eh2;
+        Ok(())
+    }
+
+    /// Construye M4 (registrador) con R-Hash1/2 y R-S1/R-S2 cifrados.
+    pub fn build_m4(
+        &self,
+        prev_m3: &[u8],
+        es1: [u8; 16],
+        es2: [u8; 16],
+        iv: &[u8; 16],
+    ) -> Result<Vec<u8>, WpsError> {
+        let keys = self.keys()?;
+        let rh1 = hmac_sha256(&keys.authkey, &[&es1, &self.psk1, &self.pub_e, &self.pub_r]);
+        let rh2 = hmac_sha256(&keys.authkey, &[&es2, &self.psk2, &self.pub_e, &self.pub_r]);
+        let mut plain = Vec::with_capacity(64);
+        plain.extend_from_slice(&wps_attr(TAG_R_SNONCE1, &es1));
+        let kwa = hmac_sha256(&keys.authkey, &[&plain]);
+        plain.extend_from_slice(&wps_attr(TAG_KEY_WRAP_AUTH, &kwa[..8]));
+        let enc = encrypt_settings(&keys.kek, iv, &plain);
+        let mut m = Vec::with_capacity(256);
+        m.extend_from_slice(&wps_attr(TAG_VERSION, &[0x10]));
+        m.extend_from_slice(&wps_attr(TAG_MSG_TYPE, &[MSG_M4]));
+        m.extend_from_slice(&wps_attr(TAG_REGISTRAR_NONCE, &self.nonce_r));
+        m.extend_from_slice(&wps_attr(TAG_R_HASH1, &rh1));
+        m.extend_from_slice(&wps_attr(TAG_R_HASH2, &rh2));
+        m.extend_from_slice(&wps_attr(TAG_ENCR_SETTINGS, &enc));
+        append_authenticator(&keys.authkey, prev_m3, &mut m);
+        Ok(m)
+    }
+
+    /// Procesa M5 del enrollee y extrae E-S1.
+    pub fn process_m5(&mut self, payload: &[u8], prev_m4: &[u8]) -> Result<(), WpsError> {
+        let tlvs = wps_parse_tlvs(payload);
+        Self::check_type_cfg(&tlvs, MSG_M5, false)?;
+        self.verify_auth(prev_m4, payload)?;
+        let plain = self.decrypt_and_verify_kwa(&tlvs)?;
+        let es1 = wps_attr_get(&plain, TAG_E_SNONCE1).ok_or(WpsError::MissingAttr(TAG_E_SNONCE1))?;
+        if es1.len() != 16 {
+            return Err(WpsError::BadAttrLen(TAG_E_SNONCE1));
+        }
+        let mut es1_arr = [0u8; 16];
+        es1_arr.copy_from_slice(es1);
+        let es1 = es1_arr;
+        self.es1 = es1;
+        self.e_s1 = es1;
+        Ok(())
+    }
+
+    /// Construye M6 (registrador) con R-S2 cifrado.
+    pub fn build_m6(
+        &self,
+        prev_m5: &[u8],
+        es2: [u8; 16],
+        iv: &[u8; 16],
+    ) -> Result<Vec<u8>, WpsError> {
+        let keys = self.keys()?;
+        let mut plain = Vec::with_capacity(64);
+        plain.extend_from_slice(&wps_attr(TAG_R_SNONCE2, &es2));
+        let kwa = hmac_sha256(&keys.authkey, &[&plain]);
+        plain.extend_from_slice(&wps_attr(TAG_KEY_WRAP_AUTH, &kwa[..8]));
+        let enc = encrypt_settings(&keys.kek, iv, &plain);
+        let mut m = Vec::with_capacity(256);
+        m.extend_from_slice(&wps_attr(TAG_VERSION, &[0x10]));
+        m.extend_from_slice(&wps_attr(TAG_MSG_TYPE, &[MSG_M6]));
+        m.extend_from_slice(&wps_attr(TAG_REGISTRAR_NONCE, &self.nonce_r));
+        m.extend_from_slice(&wps_attr(TAG_ENCR_SETTINGS, &enc));
+        append_authenticator(&keys.authkey, prev_m5, &mut m);
+        Ok(m)
+    }
+
+    /// Procesa M7 del enrollee y extrae E-S2.
+    pub fn process_m7(&mut self, payload: &[u8], prev_m6: &[u8]) -> Result<(), WpsError> {
+        let tlvs = wps_parse_tlvs(payload);
+        Self::check_type_cfg(&tlvs, MSG_M7, false)?;
+        self.verify_auth(prev_m6, payload)?;
+        let plain = self.decrypt_and_verify_kwa(&tlvs)?;
+        let es2 = wps_attr_get(&plain, TAG_E_SNONCE2).ok_or(WpsError::MissingAttr(TAG_E_SNONCE2))?;
+        if es2.len() != 16 {
+            return Err(WpsError::BadAttrLen(TAG_E_SNONCE2));
+        }
+        let mut es2_arr = [0u8; 16];
+        es2_arr.copy_from_slice(es2);
+        let es2 = es2_arr;
+        self.es2 = es2;
+        self.e_s2 = es2;
+        Ok(())
+    }
+
+    /// Construye M8 (registrador) con el Credential (PSK de red) cifrado.
+    pub fn build_m8(
+        &self,
+        prev_m7: &[u8],
+        credential: &[u8],
+        iv: &[u8; 16],
+    ) -> Result<Vec<u8>, WpsError> {
+        let keys = self.keys()?;
+        let mut plain = Vec::with_capacity(128);
+        plain.extend_from_slice(&wps_attr(TAG_CRED, credential));
+        let kwa = hmac_sha256(&keys.authkey, &[&plain]);
+        plain.extend_from_slice(&wps_attr(TAG_KEY_WRAP_AUTH, &kwa[..8]));
+        let enc = encrypt_settings(&keys.kek, iv, &plain);
+        let mut m = Vec::with_capacity(256);
+        m.extend_from_slice(&wps_attr(TAG_VERSION, &[0x10]));
+        m.extend_from_slice(&wps_attr(TAG_MSG_TYPE, &[MSG_M8]));
+        m.extend_from_slice(&wps_attr(TAG_ENCR_SETTINGS, &enc));
+        append_authenticator(&keys.authkey, prev_m7, &mut m);
+        Ok(m)
+    }
+
+    /// Valores para `pixie_recover_pin`: PKE/PKR/E-Hash1/2/AuthKey/E-S1/E-S2.
+    pub fn pixie_inputs(
+        &self,
+    ) -> (
+        [u8; 192],
+        [u8; 192],
+        [u8; 32],
+        [u8; 32],
+        [u8; 32],
+        [u8; 16],
+        [u8; 16],
+    ) {
+        let auth = self.keys.as_ref().map(|k| k.authkey).unwrap_or([0; 32]);
+        (
+            self.pub_e,
+            self.pub_r,
+            self.e_hash1,
+            self.e_hash2,
+            auth,
+            self.e_s1,
+            self.e_s2,
+        )
+    }
+}
+
 // ── PIN WPS: 8 dígitos = P1 (4) + P2 (3) + checksum ────────────────────────
 
 /// Construye el PIN WPS de 8 dígitos a partir de sus dos mitades:
@@ -1455,6 +1758,58 @@ mod tests {
         let recovered = pixie_recover_pin(&authkey, &session.pub_e, &reg.pub_r, &e1, &e2, &es1, &es2)
             .expect("Pixie debe recuperar el PIN de la captura");
         assert_eq!(recovered, *b"12345670");
+    }
+
+    #[test]
+    fn registrar_session_loopback_and_pixie() {
+        let pin = *b"12345670";
+        let mut e = EnrolleeSession::new(
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+            [0xAA; 16],
+            [0x11; 16],
+            BigUint::from(424243u32),
+        );
+        let mut r = RegistrarSession::new(
+            [0xD8, 0xA7, 0x56, 0x31, 0xBF, 0x13],
+            [0xBB; 16],
+            [0x22; 16],
+            BigUint::from(987654u32),
+            &pin,
+        );
+        let m1 = e.build_m1();
+        r.process_m1(&m1).expect("M1 registrador");
+        let m2 = r.build_m2(&m1).expect("M2 registrador");
+        e.process_m2(&m2, &m1, &pin).expect("M2 enrollee");
+        let (e_s1, e_s2) = ([0x66u8; 16], [0x77u8; 16]);
+        let (r_s1, r_s2) = ([0x67u8; 16], [0x78u8; 16]);
+        let m3 = e.build_m3(&m2, e_s1, e_s2).expect("M3 enrollee");
+        r.process_m3(&m3, &m2).expect("M3 registrador");
+        let m4 = r.build_m4(&m3, r_s1, r_s2, &[0x55u8; 16]).expect("M4 registrador");
+        e.process_m4(&m4, &m3).expect("M4 enrollee");
+        let m5 = e.build_m5(&m4, &[0x88u8; 16]).expect("M5 enrollee");
+        r.process_m5(&m5, &m4).expect("M5 registrador");
+        let m6 = r.build_m6(&m5, r_s2, &[0x66u8; 16]).expect("M6 registrador");
+        e.process_m6(&m6, &m5).expect("M6 enrollee");
+        let m7 = e.build_m7(&m6, &[0x99u8; 16]).expect("M7 enrollee");
+        r.process_m7(&m7, &m6).expect("M7 registrador");
+
+        let (pke, pkr, h1, h2, auth, es1, es2) = r.pixie_inputs();
+        let recovered = pixie_recover_pin(&auth, &pke, &pkr, &h1, &h2, &es1, &es2)
+            .expect("Pixie debe recuperar el PIN del loopback registrador");
+        assert_eq!(recovered, pin);
+
+        let mut cred = Vec::new();
+        cred.extend_from_slice(&wps_attr(TAG_NETWORK_INDEX, &[1]));
+        cred.extend_from_slice(&wps_attr(TAG_SSID, b"La Fory 3H"));
+        cred.extend_from_slice(&wps_attr(TAG_AUTH_TYPE, &0x0020u16.to_be_bytes()));
+        cred.extend_from_slice(&wps_attr(TAG_ENCR_TYPE, &0x0008u16.to_be_bytes()));
+        cred.extend_from_slice(&wps_attr(TAG_NETWORK_KEY_INDEX, &[1]));
+        cred.extend_from_slice(&wps_attr(TAG_NETWORK_KEY, b"test-pass-123"));
+        cred.extend_from_slice(&wps_attr(TAG_MAC_ADDR, &r.mac_r));
+        let m8 = r.build_m8(&m7, &cred, &[0xAAu8; 16]).expect("M8 registrador");
+        let got = e.process_m8(&m8, &m7).expect("M8 enrollee");
+        assert_eq!(got.psk, b"test-pass-123");
+        assert_eq!(got.ssid, "La Fory 3H");
     }
 
     #[test]
