@@ -642,20 +642,26 @@ RX cruda (10-01), canal con driver parcheado (09-21), wash E2E (10-01), UI de
 flujo (10-05), RT73 monitor+canal+captura sin parche (10-06), handshake y crack
 por AIC (12-08, D-15/D-17). **En curso: E0-46 (WPS PIN nativo).** El protocolo
 M1–M8, el bucle por mitades y el disparo desde `simpleAttack` están en el
-código (1.0.127, commits `8f77058`/`900414eb`/`72c48c5`); la asociación
-802.11 nativa no se ha completado (RT3070 TX crudo sin radiación desde el
-2026-12-14; AIC por monitor sin ACK y por `SM_CONNECT` —sonda real 2026-12-18:
-`CFM status=0` pero 120 s sin `SM_CONNECT_IND`— tampoco asocian, cont.
-123–126 y 153).
-E0-11 quedó en infraestructura cuando el RX crudo estuvo sordo (2026-10-06);
-el 2026-12-13 ese RX volvió al forzar RFCSR1=0xF1 (cont. 115) y el bloqueo
-pasó al TX. E0-12 (PMKID/handshake por RX cruda RT3070) sigue abierto. Fase 7
-del motor dual está cerrada (D-05, 2026-11-19).
+código (1.0.127 en `8f77058`/`900414eb`/`72c48c5`; 1.0.135 local con
+resends/refresh/retry). La asociación 802.11 por monitor raw ya está confirmada
+OTA (cont.208-215: vif monitor + `TXU_CNTRL_MGMT` + `staid=0xFF` + AssocReq con
+IE WPS completo + RSN y `AIC_SM_NO_SCAN` → `assoc_ok=true`; el scan rompe el
+assoc). El eje bloqueante ya no es la asociación sino el registrador: sagemcom
+DEF0 2.4 asocia y envía M1 pero responde M2D (cfg_error 0) 3x, sin M4/M6/M8
+(cont.213/239/242); _Plus/La Fory .13 no asocian. El camino `SM_CONNECT` sigue
+sin emitir Auth/Assoc (IND status=1, cont.153/154) y el TX crudo RT3070 no
+irradia desde 2026-12-14, pero no son el camino WPS usado. E0-11 quedó en
+infraestructura cuando el RX crudo estuvo sordo (2026-10-06); el 2026-12-13 ese
+RX volvió al forzar RFCSR1=0xF1 (cont. 115) y el bloqueo pasó al TX. E0-12
+(PMKID/handshake por RX cruda RT3070) sigue abierto. Fase 7 del motor dual
+está cerrada (D-05, 2026-11-19).
 
 ## Reglas del proyecto
 1. **Verificación obligatoria tras tocar código**: `npm run lint` + `npx vite build`
    + `cd src-tauri && cargo build --release` (**0 warnings**) + `cargo test --lib`
-   (123 passed / 8 ignored el 2026-12-16, cont. 127 — los `hw_*` exigen HW; `cargo test` completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
+   (125 passed / 8 ignored el 2026-12-22; `cargo test` completo 125 lib + 2
+   integración; `aic_fw` 67; `rt3070_wps` 25 — los `hw_*` exigen HW; `cargo test`
+   completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
    ~30 s y mata el árbol de procesos → builds largos con `schtasks /create + /run`
    y sondeo del log.
 2. **Sin fakes/stubs**: ningún comando devuelve éxito simulado. Éxito = evidencia
@@ -702,35 +708,60 @@ del motor dual está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-18, revisión doc)
+## Estado actual (act. 2026-12-22, revisión doc)
 
-- **Versión / git.** Manifests en **1.0.131** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`). Trabajo local sobre `master`/`origin/master`
-  `3548be6` (pendiente de commit/push en esta sesión). Encima de `32bc521`: `dc5142bf`
-  (docs/spec alineadas + tests `wps_proto`), `41e74a6b` (fix offsets
-  Auth/Assoc en `rt3070_wps.rs`), `6e570b33` (fix tests WPS),
-  `f736b55b` (quita regla UAC/no-admin), `900414eb` (E0-46: `simpleAttack`
-  lanza el bucle WPS PIN nativo si el objetivo tiene WPS activo), `72c48c57`
-  (bump 1.0.127), `3548be6` (D-04 cont.154: init AIC + smprobe single-session), y cambios locales (WPS: IE/EAP fix, M2D, UI modo WPS/handshake, bump 1.0.131).
+- **Versión / git.** Manifests en **1.0.136** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`), committeado/pushado en este commit
+  (E0-46 F5 Pixie offline + 1.0.135 WPS fixes + script restart + docs; ver
+  `git log`). `master`/`origin/master` = ese commit (antes `f5147df` 1.0.133).
+  Encima de `32bc521`: `dc5142bf`…`3548be6` (1.0.127-1.0.129) y
+  `248a107`/`af7e154`/`f03ca00`/`f5147df` (1.0.130-1.0.133: D-04 cont.208-231,
+  E2E PIN M4+M6 en código/test, fixes UI/M2D). El árbol está limpio tras el
+  commit/push; la normalización CRLF→LF de `memory.md`/`package.json`/
+  `tauri.conf.json` se convirtió a CRLF para el commit (sin ruido). Ver memory
+  cont.244/248/249.
 - **Instalador.** `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
   21:05) corresponde al checkpoint cont. 111 (columna WPS de detección y
-  cazador). **No** incluye los commits E0-46 posteriores a ese build (ni la
-  1.0.127). No hay instalador nuevo.
-- **E0-46, bloqueada en la asociación (D-04).** F1 (protocolo M1–M8 en
-  `wps_proto.rs`), F4 (bucle PIN: `aic_wps_pin_loop` / `aic_wps_cancel`, UI
-  P1/P2, límites en `config/uifipill.json`) y la integración en `simpleAttack`
-  están commiteados. F2/F3 (SM_CONNECT) están commiteados y **probados al aire
-  el 2026-12-18** (cont. 153): `SM_CONNECT_CFM status=0` a 164 ms pero 120 s
-  sin `SM_CONNECT_IND` (`assoc_status=None`, `eapol_ap=0`), así que no hay
-  asociación 802.11 ni E2E. El éxito WPS sigue exigiendo PSK real de M8. (reaver-style WPS: el ataque no requiere conexión de red completa; solo necesita asociar y probar pines, y ataca cualquier AP con WPS activo.)
-  Pixie no implementada. La detección WPS sí funciona (wash RT73 + scan AIC).
+  cazador). **No** incluye los commits E0-46 posteriores ni la 1.0.127/1.0.131/
+  1.0.133/1.0.135/1.0.136. Commit/push hecho (este commit); sin instalador
+  nuevo.
+- **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
+  F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
+  `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
+  en `simpleAttack` están commiteados (1.0.127-1.0.133). F2/F3 (`SM_CONNECT`) no
+  emiten Auth/Assoc (IND status=1, cont.153/154) y no se usan para el WPS.
+  Assoc raw OTA confirmada (cont.208-215/239/242): vif monitor + `TXU_CNTRL_MGMT`
+  + `staid=0xFF` + AssocReq IE WPS completo + RSN + `AIC_SM_NO_SCAN` →
+  `assoc_ok=true`; el scan rompe el assoc. SagemcomDEF0 2.4 (44:D4:54:BC:DE:F6)
+  con PIN 12345670: 5/5 assoc OK + M1 TX 397 B, pero el AP responde
+  WSC_Start/M2D (msg 0x06, cfg_error 0) x3 y nunca M4/M6/M8/PSK; _Plus 2.4/5G
+  y La Fory .13 no asocian. 1.0.136 (incluye 1.0.135: resends/refresh/retry y
+  no reintenta el PIN sin EAP). E2E live 22/12 con el exe nuevo: assoc OK en
+  try=2, pero el AP no devolvió EAP (`identity/m1/m2=false`, no
+  M2/M4/M6/M8/PSK); el script reportó result=2 por no restaurar vendor y se
+  repuso a mano con `aic_restore_vendor.ps1` (OK). Fix 22/12:
+  `aic_deauth.ps1` reinicia/re-enumera el AIC tras asegurar WinUSB (incluye
+  reuse; antes reutilizaba el estado de una ejecución matada y el worker
+  colgaba/assoc fallaba) y el worker se reconstruyó (12:43); fix4 verificado
+  12:56 (assoc OK try=1, M2D, restore 0), aunque el auto retry 12:59 colgó por
+  device state tras varias ejecuciones y se restauró. Pixie offline
+  implementado (cont.248/249): core/CLI/UI; live 15:29-15:30 M2D/sin PSK; modo
+  offline de 7 valores (extracción M5/M7/AuthKey/KEK small-DH pendiente). No
+  hay PSK real/no simulado; Pixie offline sin AP vulnerable/small-DH. La
+  detección WPS sí funciona (wash RT73 + scan AIC).
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** limpio en `72c48c5`; sin cambios locales pendientes.
-- **Verificación en HEAD limpio (2026-12-18):** `npm run lint` OK (91 invokes /
-  89 onclicks / 130 handlers); `npx vite build` OK; `cargo test --lib` 123
-  passed / 8 ignored; `cargo clippy --release --lib` y `cargo build --release`
-  a 0 warnings.
+- **Árbol de trabajo:** limpio tras commit/push 1.0.136 (este commit; ver
+  `git log`). Sin cambios locales pendientes. Sin instalador.
+- **Verificación 2026-12-22 (árbol 1.0.136):** `npm run lint` OK (92 invokes /
+  90 onclicks / 131 handlers, 4/4 policy); `npx vite build` OK;
+  `cargo test --bin aic_fw` **68 passed**; `cargo test --lib` **125 passed /
+  8 ignored**; `cargo test` completo 125 lib + 2 integración; `cargo test
+  --bin rt3070_wps` 26 passed; `cargo clippy --release --lib -- -D warnings`
+  0 warnings; `cargo build --release` (src-tauri y `--bin aic_fw`) 0 warnings
+  (`aic_fw.exe` reconstruido 22/12). Ojo: `cargo clippy --release --bin aic_fw
+  -- -D warnings` falla en 32 lints **previos** del worker/`wps_proto` (sin
+  nuevos; los 2 `as_bytes` nuevos se corrigieron); el build sí es limpio.
 
 ### Histórico conservado (act. 2026-10-06, cont. 5)
 

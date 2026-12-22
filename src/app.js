@@ -6655,6 +6655,36 @@ window.aicWpsPinLoop = async function () {
   }
 };
 
+window.aicWpsPixie = async function () {
+  const out = $('aic-wps-result');
+  const set = (m) => { if (out) out.textContent = m; };
+  const prog = $('aic-wps-progress');
+  const setProg = (m) => { if (prog) prog.textContent = m; };
+  if (window._aicBusy) { set('Captura AIC en curso; no se lanza otra en paralelo.'); return false; }
+  const raw = window.prompt('Pixie offline (7 valores hex, separados por espacio o |):\nPKE PKR E-Hash1 E-Hash2 AuthKey E-S1 E-S2', '');
+  if (raw === null) return false;
+  const inputs = raw.trim();
+  if (!inputs) { set('❌ Entrada vacía.'); return false; }
+  setProg('Calculando Pixie offline (sin AIC/Npcap)...');
+  log('[wps] pixie offline: 7 valores hex (no se muestran secrets)', 'warn');
+  window._aicBusy = true;
+  try {
+    const r = await window.__invoke('aic_wps_pixie', { inputs });
+    const msg = (r && r.message) || 'sin mensaje';
+    set(((r && r.success) ? '✅ ' : '⚠️ ') + msg);
+    log('[wps] ' + msg, (r && r.success) ? 'ok' : 'warn');
+    if (r && r.pin) log('[wps] PIN Pixie: ' + r.pin, 'ok');
+    if (r && r.output) log(r.output, 'output');
+    return !!(r && r.success);
+  } catch (e) {
+    set('❌ ' + e);
+    log('[wps] pixie: ' + e, 'error');
+    return false;
+  } finally {
+    window._aicBusy = false;
+  }
+};
+
 window.aicWpsCancel = async function () {
   const prog = $('aic-wps-progress');
   if (!window._aicWpsLoopBusy) {

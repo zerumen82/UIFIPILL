@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-10, orden cronológico; última entrada: **2026-12-10 cont. 87 auditoría escéptica + arreglo perfilador por clave BSSID; cont. 86 prueba E2E real doble banda (alt-band); cont. 85 prueba E2E real + revisión profunda; cont. 84 muestreo AIC honesto por frecuencia + sensibilidad automática 4 s/canal; cont. 83 revisión escéptica de la cadena de clientes (7 huecos cerrados); cont. 82 re-enumeración netsh tras sesiones AIC (marca de fin + ventana de reintento); cont. 81 falso «ya crackeado» por `.cracked` obsoleto de otra red (validación contra el hash actual); cont. 80 detalle de clientes en el log de la UI (por canal y por red); cont. 79 medición al arrancar/rescan sin esperar y con estado visible; cont. 78 la guarda de entrada seguía bloqueando por el cazador; diagnóstico de deauth sin efecto; cont. 77 re-seleccionar la misma red ya no apaga el cazador; Atacar espera a cualquier captura AIC; cont. 76 auto-medición pospuesta (no perdida) hasta antena libre; cont. 75 Detener/cazador coherentes + Atacar pausa al cazador + perfilador con reintentos; cont. 74 auto-medición con margen de 20 s (no bloquea el primer ataque); cont. 73 WPS fuera de la UI (columna y ataques), clientes verificados reales; cont. 72 Modo IA eliminado por completo + auditoría de ataques con arreglos altos; cont. 71 «sin WPS» medido + cazador sin tope hasta Detener + Modo IA explicado; cont. 70 auto-medición preemptible + WPS en la misma sesión + perfilador diferido; cont. 69 cazador con logs/captura fresca + clientes/WPS automáticos tras escanear; cont. 68 revisión profunda (3 auditorías) + bump 1.0.92; 2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push; cont. 58 pushed `12eae04` + checkpoint; cont. 59 `CLIENTES` stale reset + alignment recheck; cont. 60 avisos de propiedad eliminados (revocación D-19) + logs de últimos ataques; cont. 61 limpieza de mensajes/comentarios obsoletos tras la revocación + índice al día; cont. 62 versión 1.0.88 + NSIS + reinstall + commit/push; cont. 63 diagnóstico de «nunca capturamos nada» (BOM result=None + caché del cazador + diagnósticos en el mensaje); cont. 64 por qué no se detectan clientes (A-MPDU no parseada: solo llegan BlockAck); cont. 65 detección por control/gestión + versión 1.0.90; cont. 66 recorrido multi-trama por URB en RX (agregación USB del vendor) + buffer 32 KB + diagnóstico `AIC_RX_URBS`; cont. 67 medida al aire del RX (max_per_urb=1, 5 GHz sí ve clientes) + contador `short`; cont. 68 revisión profunda: XSS por SSID, honestidad de procesos/éxitos, `RxFrames` guarda 4 B + CFM multi-paquete, bump 1.0.92; cont. 69 cazador AIC con logs (latido/resumen/pausa) + captura fresca siempre + clientes/WPS automáticos tras escanear; cont. 70 sesión única clientes+WPS y Atacar precancela la auto-medición; cont. 71 negativo WPS medido («sin WPS»), cazador sin tope hasta Detener; cont. 72 Modo IA eliminado (127 comandos) + bloqueadores de ataques corregidos; cont. 73 WPS fuera de la UI; cont. 74 auto-medición con margen de 20 s**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-22, orden cronológico; última entrada: **2026-12-22 cont. 244**; 2026-12-20 cont.232-243: E2E sagemcom M2D/IE completo/retries; 2026-12-10 cont.87 auditoría escéptica + arreglo perfilador por clave BSSID; cont. 86 prueba E2E real doble banda (alt-band); cont. 85 prueba E2E real + revisión profunda; cont. 84 muestreo AIC honesto por frecuencia + sensibilidad automática 4 s/canal; cont. 83 revisión escéptica de la cadena de clientes (7 huecos cerrados); cont. 82 re-enumeración netsh tras sesiones AIC (marca de fin + ventana de reintento); cont. 81 falso «ya crackeado» por `.cracked` obsoleto de otra red (validación contra el hash actual); cont. 80 detalle de clientes en el log de la UI (por canal y por red); cont. 79 medición al arrancar/rescan sin esperar y con estado visible; cont. 78 la guarda de entrada seguía bloqueando por el cazador; diagnóstico de deauth sin efecto; cont. 77 re-seleccionar la misma red ya no apaga el cazador; Atacar espera a cualquier captura AIC; cont. 76 auto-medición pospuesta (no perdida) hasta antena libre; cont. 75 Detener/cazador coherentes + Atacar pausa al cazador + perfilador con reintentos; cont. 74 auto-medición con margen de 20 s (no bloquea el primer ataque); cont. 73 WPS fuera de la UI (columna y ataques), clientes verificados reales; cont. 72 Modo IA eliminado por completo + auditoría de ataques con arreglos altos; cont. 71 «sin WPS» medido + cazador sin tope hasta Detener + Modo IA explicado; cont. 70 auto-medición preemptible + WPS en la misma sesión + perfilador diferido; cont. 69 cazador con logs/captura fresca + clientes/WPS automáticos tras escanear; cont. 68 revisión profunda (3 auditorías) + bump 1.0.92; 2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push; cont. 58 pushed `12eae04` + checkpoint; cont. 59 `CLIENTES` stale reset + alignment recheck; cont. 60 avisos de propiedad eliminados (revocación D-19) + logs de últimos ataques; cont. 61 limpieza de mensajes/comentarios obsoletos tras la revocación + índice al día; cont. 62 versión 1.0.88 + NSIS + reinstall + commit/push; cont. 63 diagnóstico de «nunca capturamos nada» (BOM result=None + caché del cazador + diagnósticos en el mensaje); cont. 64 por qué no se detectan clientes (A-MPDU no parseada: solo llegan BlockAck); cont. 65 detección por control/gestión + versión 1.0.90; cont. 66 recorrido multi-trama por URB en RX (agregación USB del vendor) + buffer 32 KB + diagnóstico `AIC_RX_URBS`; cont. 67 medida al aire del RX (max_per_urb=1, 5 GHz sí ve clientes) + contador `short`; cont. 68 revisión profunda: XSS por SSID, honestidad de procesos/éxitos, `RxFrames` guarda 4 B + CFM multi-paquete, bump 1.0.92; cont. 69 cazador AIC con logs (latido/resumen/pausa) + captura fresca siempre + clientes/WPS automáticos tras escanear; cont. 70 sesión única clientes+WPS y Atacar precancela la auto-medición; cont. 71 negativo WPS medido («sin WPS»), cazador sin tope hasta Detener; cont. 72 Modo IA eliminado (127 comandos) + bloqueadores de ataques corregidos; cont. 73 WPS fuera de la UI; cont. 74 auto-medición con margen de 20 s**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -8113,3 +8113,108 @@ probar M1-M4/M8 contra AP con WPS activo.
 - WPS-only verificado en código: `afterAttackPlan` (src/attack-policy.js:25) devuelve `wps-only`; `simpleAttack` con `r.pin` muestra el PIN parcial y retorna (src/app.js:4975-4990); el panel `aicWpsPinLoop` muestra el PIN pero sólo `r.success` (PSK M8) cuenta como éxito. Correcto: PIN parcial no es éxito y WPS-only no lanza cazador.
 - Renombrado del env del retry genérico: `AIC_WPS_M2D_RETRIES` → `AIC_WPS_INCONCLUSIVE_RETRIES` (usb_raw.rs:2178/2214, aic_fw.rs:3364/3443); la variable interna también. Config `wps.inconclusiveRetries` y los tests no cambian; el E2E live usa el mismo valor 3.
 - Tests/build tras renombro: aic_fw 64, rt3070_wps 24, Tauri 124/8 + 8 ignored, lint 4/4 + audit 91/89/130, vite build, release builds 0 warnings, clippy 0 warnings. No commit/installer; cambios locales. No PSK real/no simulado.
+
+## 2026-12-22 (cont.244) - 1.0.135 worker: resends/refresh/retry inteligente; verificación verde; E2E pendiente por UAC
+
+- Cambios en driver_re/usb_tx/src/aic_fw.rs (sobre 1.0.134): select_wps_assoc_ie + AIC_WPS_IE_STD=1 (opt-in) para IE AssocReq mínimo estándar; por defecto sigue el IE completo (el que asoció OTA en sagemcomDEF0). WpsLink.assoc_ie guarda el IE elegido y se reutiliza en assocspoof/refresh. Reintento de Auth/Assoc raw hasta 3 (
+aw_auth/raw_assoc try=N ...). Reenvío EAPOL-Start periódico (cada 1 s) cuando no hay Identity/Start/M1 (ya en árbol previo) + refresco AssocReq cada 3 s en no-stale sin actividad EAP + reenvío M1 cada 2 s en no-stale cuando m1 && !m2. 
+etry_inconclusive ahora recibe predicado: no reintenta el mismo PIN cuando el AP no inició EAP (sin identity/m1/m2/eap_fail/cfg_error), evitando quemar el timeout por PIN en barridos (caso Q003). Tests: wps_select_assoc_ie_default_full_vs_std_opt_in + ajuste de tests de retry.
+- Verificación (22/12/2026): 
+pm run lint OK (91 invokes / 89 onclicks / 130 handlers, 4/4 tests policy). 
+px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed / 8 ignored. cargo clippy --release --lib -- -D warnings 0 warnings. cargo build --release (src-tauri) 0 warnings. cargo build --release --bin aic_fw 0 warnings (exe driver_re/usb_tx/target/release/aic_fw.exe 832000 B, 22/12/2026 10:56). Manifests bumped a 1.0.135.
+- Evidencia de corrida real del usuario (instalada 1.0.133/1.0.134, NO este exe): C:\Users\Public\aic_deauth_app.log 22/12/2026 09:02-09:04 contra Q0030207711424 (CA:C9:A3:31:98:EA, 2427 MHz, SSID hex 5130303330323037373131343234): assoc_ok=true status_code=Some(0), SM_CONNECT_FW cfm=0 IND status=1; pero identity=false m1=false m2=false data_ap=0 -> loop=aborted "sin M1 (timeout esperando Identity/ventana EAP) (tras 3 reintentos)". Con el fix 1.0.135 ese caso ya no reintentaría 3x el mismo PIN (ahorra ~45s) y además reenviaría EAPOL-Start/AssocReq/M1 durante la ventana.
+- E2E en vivo con el nuevo ic_fw.exe NO ejecutado en esta sesión: requiere UAC para rebind AIC a WinUSB (sesión actual no admin; ConsentPromptBehaviorAdmin=5). Comando listo (aceptando UAC): powershell -ExecutionPolicy Bypass -File driver_re\usb_tx\aic_deauth.ps1 -Mode wpsprobe -Bssid 44:D4:54:BC:DE:F6 -Freq 2412 -SsidHex 736167656d636f6d44454630 -Pin 12345670 -WpsMaxAttempts 1 -WpsDelayMs 200 -WpsStepTimeoutMs 20000 -LogPath C:\Users\Public\aic_wpsprobe_135_def0.log -ResultPath C:\Users\Public\aic_wpsprobe_135_def0.result -Exe D:\PROJECTS\UIFIPILL\driver_re\usb_tx\target\release\aic_fw.exe (PIN de prueba sagemcom, cont.232; objetivo: ver si hay M2/M4/M6/M8 o sigue M2D). Para PBC real en La Fory hay que pulsar WPS en el AP y usar -Pin pbc.
+- Sin commit/push/release NSIS. No se declara PSK obtenido (no hay M8 real).
+
+## 2026-12-22 (cont.245) - E2E live 1.0.135: assoc OK try 2, sin EAP; restauración manual
+
+- Corrida al aire con el exe 1.0.135 reconstruido (11:53) y
+  `aic_deauth.ps1 -Mode wpsprobe` (auto-elevado, rebind WinUSB→restore vendor):
+  sagemcomDEF0 44:D4:54:BC:DE:F6 2412, PIN 12345670, max 1, delay 200,
+  timeout 20000. Log `C:\Users\Public\aic_wpsprobe_135_def0.log`,
+  `.result`/`.result.out`.
+- Resultado: `assoc=Some(0)` en `try=2` (try=1 sin respuesta; el reintento de
+  Auth/Assoc hasta 3 funcionó), `identity=false m1=false m2=false ... attempts=1
+  loop=single pin_ok=none`. El log muestra `estart_resend`/`assoc_refresh`
+  (los reenvíos de 1.0.135), pero el AP no devolvió EAP en esa ventana: no
+  M2/M4/M6/M8/PSK. No se declara éxito/PSK.
+- Restauración: el script reportó `result=2` / `CRITICAL: vendor no restaurado:
+  WinUSB / oem412.inf` (el `pnputil /restart-device` dijo «dispositivo no
+  conectado» durante el switch). Se repuso a mano con
+  `aic_restore_vendor.ps1` → `OK vendor restored: aicusbwifi / oem410.inf`.
+  El AIC quedó en vendor; el siguiente run re-hace el rebind.
+- Lectura: assoc raw y los reintentos de 1.0.135 funcionan; el AP no respondió
+  a EAP-Start/AssocReq en esta ventana (cont.239 sí recibía WSC_Start/M2D), así
+  que el bloqueo sigue siendo el registrador/WPS del AP, no el RX/TX. No hay
+  evidencia de que los resends nuevos regresen el EAP; probar con AP-side PIN/
+  PBC activo o otra ventana/red. El runner de 3 intentos frescos sirve para
+  confirmar intermitencia.
+- Tests/build sin cambios: aic_fw 67, lib 125/8, cargo test 125+2,
+  rt3070_wps 25, clippy --lib 0, builds 0 warnings. Sin commit/push/NSIS.
+
+## 2026-12-22 (cont.246) - Fix hang/assoc: worker rebuild + restart tras rebind WinUSB
+
+- Diagnóstico de 12:44/12:46 (sin salida en la primera línea del worker) y
+  12:48 (assoc falla 3/3, status None): el script reutilizaba el AIC ya en
+  WinUSB sin reiniciar/re-enumerar, heredando el estado de una ejecución
+  matada (worker colgado). El exe 11:53 también estaba obsoleto en el
+  comportamiento (resends sin throttle/early exit); se reconstruyó limpio
+  (12:43, 832000 B) y el 12:48 sí corrió el worker nuevo.
+- Fix: `aic_deauth.ps1` ahora reinicia/re-enumera el AIC después de asegurar
+  WinUSB, también cuando reutilizaba el binding (bloque fuera del `else`);
+  si el restart no confirma, loguea WARN y sigue. Worker reconstruido 12:43.
+- Correa fix4 12:56 con el fix: assoc OK try=1, identity/m1=true, el AP responde
+  WSC_Start/M2D cfg_error=0, sin hang; restore result=0. El auto retry 12:59
+  (`auto:1234:567`) colgó otra vez en la primera línea del worker tras varias
+  ejecuciones (device state); se detuvo y se restauró vendor. El fix4 limpio
+  confirma restart/assoc; el M2D/registrador del AP sigue y el auto retry
+  necesita corrida limpia/replug o AP-side PIN/PBC. Logs `..._fix3/4/retry.log`.
+- Sin cambios de tests/build: aic_fw 67, lib 125/8, cargo test 125+2,
+  rt3070_wps 25, clippy --lib 0, builds 0 warnings. Sin commit/push/NSIS.
+
+## 2026-12-22 (cont.247) - Ataque real sagemcom/La Fory: M2D, sin PSK
+
+- SagemcomDEF0 con PIN conocido vía halves `auto:1234:567` (test 12345670),
+  max 1, timeout 20 s: assoc OK try=1, identity/M1, AP responde M2D
+  cfg_error=0; 2 reintentos; aborta `sin M1 (timeout esperando Identity/
+  ventana EAP)`; no M4/M6/M8/PSK. Log `..._real_def0b.log`, script result=0,
+  worker loop=aborted.
+- La Fory 2.4 `.13` PBC (`D8:A7:56:31:BF:13`, SSID "La Fory 3H"):
+  assoc OK try=1, identity/M1, M2D cfg_error=0; no M4/M6/M8/PSK. Log
+  `..._real_fory.log`, script result=0.
+- Conclusión: el registrador AP no procesa la credencial en esa ventana
+  (M2D, no WrongPin); no es AIC/RX/TX ni fallo de PIN. Fuerza bruta no
+  arregla M2D y puede bloquear el AP. Siguiente real: PIN real (si distinto
+  de 12345670) o PBC pulsado justo al arrancar; si sigue M2D, AP-side/otro AP.
+- UI: no hay PSK que mostrar. Plan (pendiente OK): comando/estado backend con
+  el último resultado WPS real + panel/modal en la pestaña WPS (SSID/BSSID/PIN/
+  PSK, copia, estado "sin PSK" honesto), sin simular. No commit/push/NSIS.
+
+## 2026-12-22 (cont.248) - Pixie offline en worker/CLI/UI (implementado)
+
+- Core `wps_proto::pixie_recover_pin` + `psk_from_pixie_half`/`check_pixie_half`:
+  recupera el PIN 8 dígitos desde AuthKey/PKE/PKR/E-Hash1/2/E-S1/E-S2
+  (equivalente a pixiewps; 10k + 1k + fallback checksum). Test
+  `pixie_recovers_pin_from_m1_m2_m3_m5_m7` (M1-M8 sintéticos, PIN 12345670)
+  OK.
+- Worker `aic_fw.exe pixie <pke> <pkr> <ehash1> <ehash2> <authkey> <es1> <es2>`
+  (hex, separadores :/-/espacios) -> `PIXIE_PIN=` / `PIXIE_NONE=no_match`.
+- Tauri `aic_wps_pixie` (usb_raw.rs, sync, sin AIC/Npcap) + UI
+  `aicWpsPixie()`/botón "Pixie offline" (index.html/app.js); pide los 7 valores
+  y muestra el PIN/resultado; no loguea secrets.
+- Tests/build: aic_fw 68, rt3070_wps 26, app 125/8 + cargo test 125+2,
+  lint 92 invokes/90 onclicks/131 handlers, vite OK, release builds 0 warnings,
+  clippy --lib -D warnings 0.
+- Live ejecutada 15:29-15:30: M2D cfg_error=0 en el intento 1; 2 reintentos;
+  abortó 'sin M1 (timeout esperando Identity/ventana EAP)'; result=0; vendor
+  restaurado; sin PSK. El modo Pixie es offline de 7 valores; la extracción de
+  M5/M7/AuthKey/KEK (small-DH) no está implementada. No hay PSK real.
+- Sin commit/push/instalador/bump. Docs actualizadas.
+
+## 2026-12-22 (cont.249) - Release 1.0.136: bump, commit/push, siguiente
+
+- Bump manifests a 1.0.136 (package.json, tauri.conf.json, Cargo.toml, Cargo.lock).
+- Commit/push: este commit (E0-46 F5 Pixie offline + 1.0.135 WPS fixes + script restart + docs); ver `git log`. Árbol limpio tras el commit.
+- Verificación: aic_fw 68, rt3070_wps 26, app 125/8 + cargo test 125+2, lint 92/90/131, vite OK, release builds 0 warnings, clippy --lib 0; worker clippy -D warnings 32 previos (sin nuevos).
+- Live Pixie-capable build 15:29-15:30: M2D cfg_error=0, 2 reintentos, abortó 'sin M1 (timeout esperando Identity/ventana EAP)', result=0, vendor restaurado; sin PSK. Pixie offline 7 valores; extracción M5/M7/AuthKey/KEK (small-DH) pendiente (siguiente).
+- No PSK real.

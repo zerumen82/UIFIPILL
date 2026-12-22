@@ -2153,6 +2153,62 @@ fn wps_stop_reason(out: &str) -> Option<String> {
 /// asociado; cada intento es M1–M8 real. Éxito SOLO con PSK real de M8; parada
 /// ante ConfigError=15 (lockout), cancelación, tope o fallo de transporte (sin
 /// marcar el PIN como incorrecto). Límites en `config/uifipill.json` (`wps`).
+#[derive(serde::Serialize)]
+pub struct AicWpsPixieResult {
+    pub success: bool,
+    pub pin: Option<String>,
+    pub message: String,
+    pub output: String,
+}
+
+/// Pixie offline: recibe los 7 valores hex (PKE PKR E-Hash1 E-Hash2 AuthKey
+/// E-S1 E-S2) y ejecuta el worker `pixie` (pixiewps-equivalent) sin AIC/Npcap.
+#[command]
+pub fn aic_wps_pixie(inputs: String) -> AicWpsPixieResult {
+    let fail = |msg: String| AicWpsPixieResult {
+        success: false,
+        pin: None,
+        message: msg,
+        output: String::new(),
+    };
+    let parts: Vec<&str> = inputs
+        .split(|c: char| c == '|' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.len() != 7 {
+        return fail("❌ Pixie necesita 7 valores hex: PKE PKR E-Hash1 E-Hash2 AuthKey E-S1 E-S2 (separados por espacio o |).".into());
+    }
+    let exe = match usb_tx_exe("aic_fw.exe") {
+        Ok(e) => e,
+        Err(e) => return fail(e),
+    };
+    let output = match std::process::Command::new(&exe)
+        .arg("pixie")
+        .args(parts)
+        .output()
+    {
+        Ok(o) => o,
+        Err(e) => return fail(format!("❌ No se pudo ejecutar aic_fw.exe: {e}")),
+    };
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    let pin = text
+        .lines()
+        .find_map(|l| l.strip_prefix("PIXIE_PIN="))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let message = if let Some(pin) = &pin {
+        format!("✅ Pixie: PIN={pin} (offline desde captura/AuthKey).")
+    } else {
+        "❌ Pixie: sin coincidencia (AP no vulnerable, inputs incompletos o AuthKey ausente).".to_string()
+    };
+    AicWpsPixieResult {
+        success: pin.is_some(),
+        pin,
+        message,
+        output: text,
+    }
+}
+
 #[command]
 pub async fn aic_wps_pin_loop(
     app: tauri::AppHandle,

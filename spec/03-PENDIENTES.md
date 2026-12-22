@@ -1,7 +1,7 @@
 # spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
-> historia. Última revisión: 2026-12-16.
+> historia. Última revisión: 2026-12-22.
 > Convención: «cerrada» = el texto de la fila dice CERRADA/CERRADO aunque la
 > fila no lleve tachado (el tachado histórico no es uniforme; v1.0.92).
 
@@ -91,3 +91,66 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
 - Pendientes/decisión: (a) AP-side activar/enrolamiento PIN o PIN real; (b) La Fory .14 5GHz con PIN real; (c) Reaver requiere Npcap TX (#85) o WSL2/usbipd RX/TX RT3070 (no en path actual); (d) Pixie requiere M1/M2 y no está implementado; (e) brute-force acotado sólo con AP que concede y PIN en rango; full sweep no práctico.
 - Verificado: WPS-only `afterAttackPlan`/`simpleAttack` no lanza cazador; el panel muestra PIN pero sólo PSK M8 es éxito; el env del retry genérico se renombra a `AIC_WPS_INCONCLUSIVE_RETRIES` (config `wps.inconclusiveRetries` 3).
 - Tests/build: aic_fw 64, rt3070_wps 24, Tauri 124/8, lint 4/4 + audit 91/89/130, vite build, release builds 0 warnings, clippy 0 warnings. No commit/installer; cambios locales. No PSK real/no simulado.
+
+## 2026-12-22 - 1.0.135 worker: resends/refresh/retry (local, sin commit/instalador)
+
+- Cambios (working tree, no commiteados) en `driver_re/usb_tx/src/aic_fw.rs`:
+  IE AssocReq mínimo estándar opt-in `AIC_WPS_IE_STD=1`/flag (default full, el
+  que asoció OTA); `WpsLink.assoc_ie` reutilizado en refresh/assocspoof;
+  Auth/Assoc raw hasta 3 intentos (`try=N`); reenvío EAPOL-Start cada 1 s sin
+  Identity/Start/M1; refresh AssocReq cada 3 s en no-stale sin actividad EAP;
+  reenvío M1 cada 2 s con `m1 && !m2`; `retry_inconclusive` con predicado: no
+  reintenta el mismo PIN sin identity/m1/m2/eap_fail/cfg_error (evita quemar
+  ~45 s en barridos tipo Q003).
+- Verificación 22/12: lint OK (91 invokes / 89 onclicks / 130 handlers, 4/4
+  policy); `npx vite build` OK; `cargo test --bin aic_fw` **67 passed**;
+  `cargo test --lib` **125 passed / 8 ignored**; `cargo test` completo 125 lib +
+  2 integración; `cargo test --bin rt3070_wps` 25 passed; `cargo clippy
+  --release --lib -- -D warnings` 0 warnings; `cargo build --release`
+  (src-tauri y `--bin aic_fw`) 0 warnings (`aic_fw.exe` 832000 B, 22/12 11:53).
+  Ojo: `cargo clippy --release --bin aic_fw -- -D warnings` falla en 32 lints
+  previos del worker/`wps_proto` (no introducidos por 1.0.135); el build sí es
+  limpio.
+- E2E live 22/12 con el exe nuevo (1.0.135, 11:53): `aic_deauth.ps1 -Mode
+  wpsprobe` sagemcomDEF0 2412, PIN 12345670, max 1, delay 200, timeout 20000.
+  Resultado: assoc OK en try=2 (try=1 sin respuesta; reintentos Auth/Assoc hasta
+  3 OK), `identity/m1/m2=false`, no M2/M4/M6/M8/PSK; el log muestra los
+  resends/refresh de 1.0.135. El AP no respondió a EAP en esa ventana
+  (cont.239 sí WSC_Start/M2D); bloqueo = registrador/WPS del AP, no RX/TX.
+  El script reportó result=2 por no restaurar vendor (restart-device «dispositivo
+  no conectado»); se repuso a mano con `aic_restore_vendor.ps1` (OK
+  aicusbwifi/oem410.inf). Siguiente: AP-side PIN/PBC o otra ventana; runner de
+  3 intentos frescos para intermitencia. Sin commit/push/NSIS.
+- Fix hang/assoc 22/12 (cont.246): el script reutilizaba WinUSB sin restart
+  tras una ejecución matada (worker colgado / assoc 3/3 fail). Ahora reinicia/
+  re-enumera el AIC tras asegurar WinUSB, incluso en reuse; worker reconstruido
+  12:43. Fix4 verificado 12:56 (assoc OK try=1, M2D cfg_error=0, restore 0);
+  el auto retry 12:59 colgó por device state y se restauró; AIC en vendor.
+- D-04 sigue **ABIERTA**: assoc OK, M2D (cfg_error 0) antes de M4 en sagemcomDEF0;
+  _Plus/La Fory .13 no asocian; no PSK real. Siguiente: aceptar UAC y correr el
+  wpsprobe con el exe 1.0.135 (o AP-side PIN/PBC real); si sigue M2D, probar
+  5 GHz/_Plus o PIN real.
+- Ruido de diff: `memory.md`/`package.json`/`tauri.conf.json` traen
+  normalización CRLF→LF (8k líneas en memory.md) además del contenido; decidir
+  antes de committear (revertir saltos o añadir `.gitattributes`).
+
+## 2026-12-22 - Pixie offline implementado (core/CLI/UI; live M2D/UAC)
+
+- `wps_proto::pixie_recover_pin` (AuthKey/PKE/PKR/E-Hash1/2/E-S1/E-S2; 10k+1k
+  + fallback) + test sintético PIN 12345670 OK. Worker `aic_fw.exe pixie`
+  (hex) -> `PIXIE_PIN`/`PIXIE_NONE`; Tauri `aic_wps_pixie` (offline, sin
+  AIC/Npcap) + UI botón "Pixie offline". aic_fw 68, rt3070_wps 26, app
+  125/8 + cargo test 125+2, lint 92/90/131, vite OK, release 0 warnings,
+  clippy --lib 0.
+- Live ejecutada 15:29-15:30: M2D cfg_error=0, 2 reintentos, abortó
+  'sin M1 (timeout esperando Identity/ventana EAP)'; result=0; vendor
+  restaurado; sin PSK. El modo Pixie es offline de 7 valores; la extracción
+  de M5/M7/AuthKey/KEK (small-DH) no está implementada. No PSK real.
+  Sin commit/push/instalador/bump.
+
+## 2026-12-22 - Release 1.0.136: commit/push y siguiente (frame/small-DH)
+
+- Bump manifests 1.0.136; commit/push (este commit; ver git log); árbol limpio.
+- Pixie offline core/CLI/UI; live M2D/sin PSK; modo offline 7 valores.
+- Continúa: extracción M5/M7/AuthKey/KEK (small-DH) + modo frame; luego E2E
+  con AP vulnerable/small-DH.

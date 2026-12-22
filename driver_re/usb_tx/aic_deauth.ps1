@@ -130,6 +130,23 @@ try {
         } while ($svc -notmatch 'WinUSB' -and (Get-Date) -lt $deadline)
         if ($svc -notmatch 'WinUSB') { throw "WinUSB no quedo bindeado: $svc" }
         Log "WinUSB bound: $svc"
+
+        # 1.0.135: tras el rebind a WinUSB, reiniciar el device y esperar
+        # re-enumeracion. Tras restore/rebind previos el open del worker podia
+        # quedar colgado sin ninguna linea de log (medido 22/12). Si el restart
+        # falla o no confirma, se sigue: el worker puede abrir igual.
+        $null = & pnputil /restart-device $InstanceId 2>&1 | ForEach-Object { Log "restart: $_" }
+        $restartDeadline = (Get-Date).AddSeconds(20)
+        do {
+            Start-Sleep -Milliseconds 500
+            $svc = Get-Prop $InstanceId 'DEVPKEY_Device_Service'
+            $present = Get-PnpDevice -InstanceId $InstanceId -PresentOnly -ErrorAction SilentlyContinue
+        } while ((-not $present -or $svc -notmatch 'WinUSB') -and (Get-Date) -lt $restartDeadline)
+        if ($svc -match 'WinUSB' -and $present) {
+            Log "WinUSB re-enumerado tras restart: $svc"
+        } else {
+            Log "WARN: restart/re-enum no confirmado ($svc / present=$($null -ne $present)); se sigue"
+        }
     }
 
     $env:AIC_NOHALT='1'
