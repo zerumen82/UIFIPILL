@@ -199,6 +199,7 @@ pub fn run() {
             usb_raw::aic_mon_capture,
             usb_raw::aic_wps_scan,
             usb_raw::aic_wps_probe,
+            usb_raw::aic_wps_registrar_probe,
             usb_raw::aic_wps_pixie,
             usb_raw::aic_wps_pin_loop,
             usb_raw::aic_wps_cancel,

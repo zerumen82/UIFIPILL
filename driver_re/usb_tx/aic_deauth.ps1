@@ -173,6 +173,14 @@ try {
         }
         if ($ProgressPath) { $env:AIC_WPS_PROGRESS_FILE = $ProgressPath }
         if ($CancelPath) { $env:AIC_WPS_CANCEL_FILE = $CancelPath }
+    } elseif ($Mode -eq 'wpsreg') {
+        # E0-46 F6: AIC registrador (Pixie live) known-PIN. Args: BSSID freq SSIDHEX PIN [step_timeout_ms].
+        # El worker aic_fw.exe aic_wps_registrar asocia por el enlace asociado/stale y
+        # corre M1-M7 como registrador; M4/M6 usan el PIN para R-Hash1/2.
+        $args = @('aic_wps_registrar', $Bssid, "$Freq", $SsidHex, $Pin)
+        if ($WpsStepTimeoutMs -gt 0) { $args += "$WpsStepTimeoutMs" }
+        if ($ProgressPath) { $env:AIC_WPS_PROGRESS_FILE = $ProgressPath }
+        if ($CancelPath) { $env:AIC_WPS_CANCEL_FILE = $CancelPath }
     } elseif ($Mode -eq 'staprobe') {
         # Sonda vif monitor (cont.176): auth/assoc raw. Args: BSSID freq [ssid_hex]
         $args = @('aic_sta_probe', $Bssid, "$Freq", $SsidHex)
@@ -192,10 +200,11 @@ try {
         if (-not $Client) { throw "Mode kick requiere -Client MAC" }
         $args = @('aic_kick_flood', $Bssid, "$Freq", $Client, "$FloodSecs", "$Reason", "$TailSecs")
     }
-    if ($Mode -eq 'wpsprobe') {
+    if ($Mode -in @('wpsprobe', 'wpsreg')) {
         # Nunca escribir el PIN en claro en el log (se devuelve a la UI).
         $shown = if ($Pin -match '^\d{7,8}$') { '********' } else { $Pin }
-        Log "running: aic_fw.exe aic_wps_probe (BSSID=$Bssid Freq=$Freq SsidHex=$SsidHex Pin=$shown max=$WpsMaxAttempts delay=$WpsDelayMs timeout=$WpsStepTimeoutMs)"
+        $modeExe = if ($Mode -eq 'wpsprobe') { 'aic_wps_probe' } else { 'aic_wps_registrar' }
+        Log "running: aic_fw.exe $modeExe (BSSID=$Bssid Freq=$Freq SsidHex=$SsidHex Pin=$shown step_timeout=$WpsStepTimeoutMs)"
     } else {
         Log "running: aic_fw.exe $($args -join ' ')"
     }

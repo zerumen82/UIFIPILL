@@ -6582,6 +6582,38 @@ window.aicWpsProbe = async function () {
     window._aicLastCaptureEnd = Date.now();
   }
 };
+window.aicWpsRegistrar = async function () {
+  const out = $('aic-wps-result');
+  const set = (m) => { if (out) out.textContent = m; };
+  const bssid = (($('aic-bssid') || {}).value || '').trim() || (typeof getSelectedBssid === 'function' ? (getSelectedBssid() || '') : '');
+  const ssid = (($('aic-ssid') || {}).value || '').trim() || (typeof targetSsid === 'function' ? (targetSsid() || '') : '');
+  const freq = parseInt(($('aic-freq') || {}).value, 10) || window.channelToFreqMhz(selectedChannel()) || 0;
+  const pin = (($('aic-wps-pin') || {}).value || '').trim();
+  const macRe = /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/;
+  if (!macRe.test(bssid)) { set('❌ BSSID inválido.'); return false; }
+  if (!ssid) { set('❌ SSID obligatorio (red oculta: escríbelo).'); return false; }
+  if (!freq) { set('❌ Indica la frecuencia (MHz) o selecciona una red del escaneo.'); return false; }
+  if (!/^\d{8}$/.test(pin)) { set('❌ PIN de 8 digitos para Pixie live (el modo registrador no calcula checksum; usa 8).'); return false; }
+  if (window._aicBusy) { set('⚠️ Captura AIC en curso; no se lanza otra en paralelo.'); return false; }
+  set('Pixie live (registrador): M1-M7 + extracción/AuthKey; known-PIN para R-Hash1/2. Acepta UAC; la antena se restaura sola.');
+  log('[wps] pixie live registrar known-PIN: ' + bssid + ' ' + freq + 'MHz PIN ' + pin.replace(/\d/g, '*'), 'warn');
+  window._aicBusy = true;
+  try {
+    const r = await window.__invoke('aic_wps_registrar_probe', { bssid, freq, ssid, pin });
+    const msg = (r && r.message) || 'sin mensaje';
+    set(((r && r.success) ? '✅ ' : '⚠️ ') + msg);
+    log('[wps] ' + msg, (r && r.success) ? 'ok' : 'warn');
+    if (r && r.output) log(r.output, 'output');
+    return !!(r && r.success);
+  } catch (e) {
+    set('❌ ' + e);
+    log('[wps] pixie live: ' + e, 'error');
+    return false;
+  } finally {
+    window._aicBusy = false;
+    window._aicLastCaptureEnd = Date.now();
+  }
+};
 // E0-46 F4: bucle WPS PIN por mitades (P1 0000-9999 / P2 000-999). Reutiliza
 // el enlace asociado y recorre M1-M8 por PIN; limites en config/uifipill.json
 // (wps.pinDelayMs, wps.stepTimeoutMs, wps.maxAttempts). El PIN va enmascarado

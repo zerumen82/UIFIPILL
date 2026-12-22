@@ -164,3 +164,15 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
   `aic_wps_registrar_probe` + UI; luego E2E con AP vulnerable/PIN conocido.
   `build_m4/build_m6` usan el PIN para R-Hash1/2 (known-PIN/test); PIN
   desconocido requiere captura pasiva + AuthKey, sin simulacion.
+
+## 2026-12-22 - Release 1.0.138: bump/commit/push y wiring live
+
+- Bump manifests 1.0.138; commit/push (este commit; ver git log); árbol limpio.
+- Wiring: `aic_wps_registrar` (asociación minimal/associated +
+  `wps_registrar_attempt`), `-Mode wpsreg`, `aic_wps_registrar_probe`/`lib.rs`,
+  UI `aicWpsRegistrar`/botón. build/clippy 0, driver 70/28, lint 93/91/132,
+  vite OK.
+- Continúa: asociación completa en el branch registrar (el actual es
+  minimal/associated); validación live known-PIN. `build_m4/build_m6` usan el
+  PIN para R-Hash1/2 (known-PIN/test); PIN desconocido requiere captura pasiva
+  + AuthKey, sin simulacion.

@@ -8237,3 +8237,19 @@ px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed
   R-Hash1/2 (known-PIN/test); PIN desconocido necesita captura pasiva +
   AuthKey del mismo intercambio, sin simulacion. Live sigue M2D/sin PSK.
 - No PSK real. Sin instalador/NSIS.
+
+## 2026-12-22 (cont.251) - Release 1.0.138: bump, commit/push y wiring live
+
+- Bump manifests a 1.0.138 (package.json, tauri.conf.json, Cargo.toml, Cargo.lock).
+- Wiring: `aic_fw` modo `aic_wps_registrar` (asociación minimal/associated +
+  `wps_registrar_attempt` + `AIC_WPS_REG_RESULT`/`pixie_ok`); `aic_deauth.ps1`
+  `-Mode wpsreg`; `usb_raw` `parse_wps_reg_result`/`aic_wps_registrar_probe` +
+  `lib.rs`; UI `aicWpsRegistrar`/botón «Pixie live (registrador)».
+- Tests/build: app 125/8 + cargo test 125+2, release/clippy 0 warnings,
+  aic_fw 70, rt3070_wps 28, build 0, lint 93/91/132, vite OK.
+- Commit/push: este commit (wiring live + bump/docs); ver `git log`. Árbol
+  limpio tras el commit.
+- Pendiente: asociación completa en el branch registrar (el actual es
+  minimal/associated); validación live known-PIN; PIN desconocido necesita
+  captura pasiva + AuthKey del mismo intercambio, sin simulacion. Live sigue
+  M2D/sin PSK. Sin instalador/NSIS.

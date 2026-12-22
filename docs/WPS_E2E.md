@@ -55,3 +55,13 @@
   script/Tauri/UI; `build_m4/build_m6` usan el PIN para R-Hash1/2
   (known-PIN/test); PIN desconocido requiere captura pasiva + AuthKey,
   sin simulacion. Live sigue M2D/sin PSK.
+
+## Release 1.0.138 (22/12)
+
+- Bump manifests; commit/push (este commit; ver git log). Wiring live:
+  `aic_wps_registrar` (asociación minimal/associated + `wps_registrar_attempt`),
+  `-Mode wpsreg`, `aic_wps_registrar_probe`/`lib.rs`, UI
+  `aicWpsRegistrar`/botón. build/clippy 0, driver 70/28, lint 93/91/132,
+  vite OK. Pendiente: asociación completa en el branch registrar (el actual
+  es minimal/associated); validación live known-PIN; PIN desconocido requiere
+  captura pasiva + AuthKey, sin simulacion. Live sigue M2D/sin PSK.

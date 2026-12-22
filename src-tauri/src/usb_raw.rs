@@ -1789,6 +1789,65 @@ pub(crate) fn parse_wps_probe_result(out: &str) -> Option<WpsProbeSummary> {
     })
 }
 
+/// Resumen de la línea `AIC_WPS_REG_RESULT` del modo registrador (F6).
+#[derive(Default)]
+pub(crate) struct WpsRegSummary {
+    m1: bool,
+    m2: bool,
+    m3: bool,
+    m4: bool,
+    m5: bool,
+    m6: bool,
+    m7: bool,
+    pixie_pin: String,
+    pixie_none: String,
+    inconclusive: Option<String>,
+    cancelled: bool,
+    arg_error: bool,
+}
+
+/// Interpreta la línea `AIC_WPS_REG_RESULT`; no inventa: cada booleano sale
+/// del token real. El `inconclusive` puede llevar espacios, así que se parte
+/// por `inconclusive=` y se corta en ` cancelled=`.
+pub(crate) fn parse_wps_reg_result(out: &str) -> Option<WpsRegSummary> {
+    let line = out.lines().find(|l| l.contains("AIC_WPS_REG_RESULT"))?;
+    let (head, tail) = line.split_once("inconclusive=").unwrap_or((line, ""));
+    let toks: Vec<&str> = head.split_whitespace().collect();
+    let get = |k: &str| toks.iter().find_map(|t| t.strip_prefix(k));
+    let flag = |k: &str| get(k).map(|v| v == "true").unwrap_or(false);
+    let inconclusive = if tail.is_empty() {
+        None
+    } else {
+        let rest = tail.split(" cancelled=").next().unwrap_or(tail).trim();
+        let r = rest
+            .strip_prefix("Some(\"")
+            .and_then(|v| v.strip_suffix(')'))
+            .or_else(|| rest.strip_prefix("Some(").and_then(|v| v.strip_suffix(')')))
+            .unwrap_or(rest)
+            .trim()
+            .trim_matches('"');
+        if r.is_empty() || r == "None" {
+            None
+        } else {
+            Some(r.to_string())
+        }
+    };
+    Some(WpsRegSummary {
+        m1: flag("m1="),
+        m2: flag("m2="),
+        m3: flag("m3="),
+        m4: flag("m4="),
+        m5: flag("m5="),
+        m6: flag("m6="),
+        m7: flag("m7="),
+        pixie_pin: get("pixie_pin=").unwrap_or("none").to_string(),
+        pixie_none: get("pixie_none=").unwrap_or("").to_string(),
+        inconclusive,
+        cancelled: flag("cancelled="),
+        arg_error: get("error=").is_some(),
+    })
+}
+
 /// Credencial real parseada de `AIC_WPS_CRED` (solo si M8 la entregó).
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct AicWpsCredential {
@@ -2020,6 +2079,133 @@ pub async fn aic_wps_probe(
         restored_vendor,
         message,
         output: combined,
+    }
+}
+
+/// E0-46 F6: AIC registrador (Pixie live) known-PIN. El worker corre M1-M7
+/// como registrador y extrae PKE/PKR/E-Hash1/2/AuthKey/E-S1/E-S2; el PIN
+/// conocido se usa para R-Hash1/2 en M4/M6. éxito SOLO con pixie_pin real
+/// (no simulado). M2D/sin M3-M7 o sin pixie se reporta honesto.
+#[command]
+pub async fn aic_wps_registrar_probe(
+    bssid: String,
+    freq: u16,
+    ssid: String,
+    pin: String,
+) -> AicWpsProbeResult {
+    let fail = |msg: String| AicWpsProbeResult {
+        success: false, pin_first_half_ok: false, associated: false,
+        m2: false, m3: false, m4: false, m5: false, m6: false,
+        m7: false, m8: false, eap_success: false, setup_locked: false,
+        cfg_error: None, credential: None,
+        restored_vendor: false, message: msg, output: String::new(),
+    };
+    let bssid = bssid.trim().to_lowercase();
+    if !is_mac(&bssid) { return fail("❌ BSSID inválido".into()); }
+    if !(2412..=5865).contains(&freq) { return fail("❌ Frecuencia fuera de 2,4/5 GHz (2412–5865 MHz)".into()); }
+    let ssid = ssid.trim().to_string();
+    if ssid.is_empty() || ssid.len() > 32 { return fail("❌ SSID vacío o > 32 bytes".into()); }
+    let pin_trim = pin.trim().to_string();
+    let pin_digits: String = pin_trim.chars().filter(|c| c.is_ascii_digit()).collect();
+    if pin_digits.len() != 8 {
+        return fail("El modo registrador/Pixie live necesita un PIN de 8 digitos (con 7 se calcula el checksum en el worker)".into());
+    }
+    let root = match usb_tx_root() {
+        Some(d) => d,
+        None => return fail("❌ Binarios usb_tx no encontrados (aic_fw.exe). Compila driver_re/usb_tx.".into()),
+    };
+    let exe = match usb_tx_exe("aic_fw.exe") { Ok(e) => e, Err(e) => return fail(e) };
+    let script = [
+        root.join("aic_deauth.ps1"),
+        root.join("..").join("driver_re").join("usb_tx").join("aic_deauth.ps1"),
+    ].into_iter().find(|p| p.exists())
+      .or_else(|| std::env::var("CARGO_MANIFEST_DIR").ok().and_then(|m|
+            std::path::Path::new(&m).parent().map(|w| w.join("driver_re").join("usb_tx").join("aic_deauth.ps1")))
+          .filter(|p| p.exists()))
+      .map(|p| p.to_string_lossy().into_owned())
+      .unwrap_or_else(|| root.join("aic_deauth.ps1").to_string_lossy().into_owned());
+    if !std::path::Path::new(&script).exists() {
+        return fail(format!("❌ aic_deauth.ps1 no encontrado (buscado en {})", root.display()));
+    }
+    let usb_inf = {
+        let cands = [
+            root.join("aic_winusb_pkg").join("aic8800_winusb.inf"),
+            root.join("aic8800_winusb.inf"),
+        ];
+        cands.iter().find(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    let ssid_hex: String = ssid.as_bytes().iter().map(|b| format!("{b:02X}")).collect();
+    let log = "C:\\Users\\Public\\aic_deauth_app.log";
+    let result_file = "C:\\Users\\Public\\aic_deauth_app.result";
+
+    let q = |s: &str| s.replace('\'', "''");
+    let inner = format!(
+        "& '{}' -Mode wpsreg -Bssid '{}' -Freq {} -SsidHex '{}' -Pin '{}' \
+         -Exe '{}' -UsbInf '{}' -LogPath '{}' -ResultPath '{}'",
+        q(&script), q(&bssid), freq, q(&ssid_hex), q(&pin_digits),
+        q(&exe), q(&usb_inf), q(log), q(result_file),
+    );
+
+    let _guard = aic_lock().lock().await;
+    let _ = std::fs::remove_file(result_file);
+    let _ = std::fs::remove_file(format!("{result_file}.out"));
+    let _ = std::fs::remove_file(format!("{result_file}.code"));
+    let spawn = tauri::async_runtime::spawn_blocking(move || {
+        crate::process_util::hidden_command("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &inner])
+            .output()
+    }).await;
+    let _output = match spawn {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => return fail(format!("❌ No se pudo lanzar elevación (UAC): {e}")),
+        Err(_) => return fail("join error".into()),
+    };
+    let result_code = read_result_text(result_file)
+        .and_then(|s| s.strip_prefix("result=").map(|v| v.to_string()))
+        .and_then(|v| v.parse::<i32>().ok());
+    let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
+    let log_text = std::fs::read_to_string(log).unwrap_or_default();
+    let combined = if output.is_empty() { log_text.clone() } else { format!("{output}\n--- log ---\n{log_text}") };
+    let mut restored_vendor = log_text.contains("Vendor restored:");
+    let result_code = match result_code {
+        Some(c) => c,
+        None => return fail(format!("❌ El script elevado no produjo resultado (¿UAC cancelado?). Log: {log}")),
+    };
+    if !restored_vendor && result_code == 2 && retry_vendor_restore_once().await {
+        restored_vendor = true;
+    }
+    let Some(sum) = parse_wps_reg_result(&combined) else {
+        return fail(format!("❌ Sin línea AIC_WPS_REG_RESULT (result={result_code}). Log: {log}\n{combined}"));
+    };
+    if sum.arg_error {
+        return AicWpsProbeResult {
+            success: false, pin_first_half_ok: false, associated: false,
+            m2: sum.m2, m3: sum.m3, m4: sum.m4, m5: sum.m5, m6: sum.m6,
+            m7: sum.m7, m8: false, eap_success: false, setup_locked: false,
+            cfg_error: None, credential: None, restored_vendor,
+            message: "❌ El worker rechazó los argumentos (PIN/SSID)".into(),
+            output: combined,
+        };
+    }
+    let success = sum.pixie_pin != "none";
+    let reason = sum.inconclusive.clone().unwrap_or_else(|| sum.pixie_none.clone());
+    let message = if success {
+        format!("✅ Pixie live: PIN {}", sum.pixie_pin)
+    } else if sum.cancelled {
+        "⚠️ Pixie live cancelado por el usuario.".to_string()
+    } else if sum.m1 && !sum.m2 {
+        "⚠️ Pixie live: M1 recibido, pero el AP no envió M2 (no respondió al registrador).".to_string()
+    } else {
+        format!("⚠️ Pixie live: sin PSK ({})", if reason.is_empty() { "sin M7/M3-M7".to_string() } else { reason })
+    };
+    AicWpsProbeResult {
+        success,
+        pin_first_half_ok: false,
+        associated: false,
+        m2: sum.m2, m3: sum.m3, m4: sum.m4, m5: sum.m5, m6: sum.m6,
+        m7: sum.m7, m8: false, eap_success: false, setup_locked: false,
+        cfg_error: None, credential: None, restored_vendor,
+        message, output: combined,
     }
 }
 
