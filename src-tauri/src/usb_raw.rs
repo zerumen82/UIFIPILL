@@ -2053,6 +2053,8 @@ pub(crate) struct WpsProgressLine {
     pub outcome: String,
     pub m4: bool,
     pub m6: bool,
+    /// 0 = primer intento del PIN; >0 = reintento del mismo PIN tras inconcluso.
+    pub retry: u64,
 }
 
 /// Interpreta UNA línea del fichero de progreso del worker (`attempt=… max=…
@@ -2072,6 +2074,7 @@ pub(crate) fn parse_wps_progress_line(line: &str) -> Option<WpsProgressLine> {
         return None;
     }
     let outcome = get("outcome=").unwrap_or("inconcluso").to_string();
+    let retry = get("retry=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
     let flag = |k: &str| get(k).map(|v| v == "true").unwrap_or(false);
     Some(WpsProgressLine {
         attempt,
@@ -2080,17 +2083,23 @@ pub(crate) fn parse_wps_progress_line(line: &str) -> Option<WpsProgressLine> {
         outcome,
         m4: flag("m4="),
         m6: flag("m6="),
+        retry,
     })
 }
 
 pub(crate) fn wps_progress_message(p: &WpsProgressLine) -> String {
+    let inconclusive = if p.retry > 0 {
+        format!("inconcluso (timeout/transporte): reintento {} del mismo PIN; no se marca como incorrecto", p.retry)
+    } else {
+        "inconcluso (timeout/transporte): no se marca el PIN como incorrecto; se reintenta el mismo PIN".to_string()
+    };
     let base = match p.outcome.as_str() {
         "primera_mitad_rechazada" => "primera mitad rechazada en M4; pasa a la siguiente P1",
         "segunda_mitad_rechazada" => "primera mitad M4 aceptada; segunda rechazada en M6; siguiente P2 de la misma P1",
         "credencial" => "M8 con credencial recibida; validando PSK real",
         "bloqueado" => "el AP bloqueó WPS (ConfigError=15/login); bucle detenido",
         "cancelado" => "cancelado por el usuario; sin PSK",
-        _ => "inconcluso (timeout/transporte): no se trata como PIN incorrecto; bucle detenido",
+        _ => inconclusive.as_str(),
     };
     if p.max > 0 {
         format!("WPS PIN intento {}/{} (PIN {}): {}.", p.attempt, p.max, p.pin, base)
@@ -2332,13 +2341,23 @@ pub async fn aic_wps_pin_loop(
         format!("⚠️ Espacio PIN agotado (P1 0000–9999 / P2 000–999) sin PSK real tras {} intento(s).", attempts)
     } else if !sum.associated || status == "unassociated" {
         "⚠️ Asociación 802.11 NO completada: sin enlace no hay EAPOL ni bucle PIN. Bloqueo medido: AIC monitor TX sin ACK de hardware (el AP ignora AssocReq) y AIC SM_CONNECT aborta pre-auth (IND status=1 / sin IND); Reaver.exe en Windows no es alternativa porque Npcap #85 bloquea la inyección TX. Vía a probar en campo: rt3070_wps (USB crudo RT3070, radio sana, sin FIRMWARE(8)) o WSL2+reaver con USB passthrough real. No se simula.".to_string()
-    } else if stop_reason.as_deref().is_some_and(|r| r.contains("M2D"))
-        || combined.contains("AIC_WPS_PROBE m2d")
-    {
-        let detail = stop_reason.clone().unwrap_or_else(|| "M2D".into());
-        format!("⚠️ El AP respondió M2D ({}). El registrador WPS NO está en sesión activa: el router no concede enrolamiento PIN ahora. No es un fallo del PIN ni del código. Activa WPS en el router (botón WPS o «WPS PIN» en su UI) y vuelve a intentar dentro de la ventana (~2 min).", detail)
     } else if let Some(reason) = stop_reason {
-        format!("⚠️ Bucle detenido sin PSK ({}). No se marca el PIN como incorrecto ni se simula éxito.", reason)
+        let reason_low = reason.to_lowercase();
+        let m2d_seen = combined.contains("AIC_WPS_PROBE m2d");
+        if reason_low.contains("m2d") {
+            format!("⚠️ El AP respondió M2D ({}). El registrador WPS NO está en sesión activa: el router no concede enrolamiento PIN ahora. No es un fallo del PIN ni del código. Activa WPS en el router (botón WPS o «WPS PIN» en su UI) y vuelve a intentar dentro de la ventana (~2 min).", reason)
+        } else if reason_low.contains("sin m1") || reason_low.contains("identity") {
+            let extra = if m2d_seen {
+                " El primer intento sí recibió M2D del AP; después dejó de responder al inicio WPS."
+            } else {
+                ""
+            };
+            format!("⚠️ El AP no respondió al inicio WPS (sin EAP-Request/Identity, así que no se llegó a enviar M1) ({}). Suele indicar WPS desactivado, fuera de la ventana de enrolamiento o que el AP ignora la sesión; no es un fallo del PIN ni del código.{} Comprueba que WPS esté activo (botón o «WPS PIN» en su UI) y reintenta dentro de la ventana (~2 min).", reason, extra)
+        } else if m2d_seen && !reason_low.contains("asociacion") {
+            format!("⚠️ El AP respondió M2D durante el intento ({}). El registrador WPS NO está en sesión activa: el router no concede enrolamiento PIN ahora. No es un fallo del PIN ni del código. Activa WPS en el router (botón WPS o «WPS PIN» en su UI) y vuelve a intentar dentro de la ventana (~2 min).", reason)
+        } else {
+            format!("⚠️ Bucle detenido sin PSK ({}). No se marca el PIN como incorrecto ni se simula éxito.", reason)
+        }
     } else if sum.eap_fail {
         "⚠️ EAP failure del AP durante el intento; sin PSK real no hay éxito.".into()
     } else {
@@ -2956,6 +2975,27 @@ mod tests {
         assert!(parse_wps_credential("AIC_WPS_CRED ssid_hex=5 psk_hex=736563726574313233").is_none());
         assert!(parse_wps_credential("AIC_WPS_CRED ssid_hex=54657374 psk_hex=zz").is_none());
         assert!(parse_wps_credential("AIC_WPS_CRED ssid_hex=54657374 psk_hex=").is_none());
+    }
+
+    #[test]
+    fn wps_progress_inconclusive_is_retry_not_stopped() {
+        let first = parse_wps_progress_line("attempt=1 max=100 pin=******** outcome=inconcluso m4=false m6=false")
+            .expect("linea");
+        assert_eq!(first.retry, 0);
+        let m = wps_progress_message(&first);
+        assert!(m.contains("no se marca el PIN como incorrecto"), "{m}");
+        assert!(m.contains("se reintenta el mismo PIN"), "{m}");
+        assert!(!m.contains("bucle detenido"), "{m}");
+
+        let retry = parse_wps_progress_line("attempt=1 max=100 pin=******** outcome=inconcluso m4=false m6=false retry=2")
+            .expect("linea");
+        assert_eq!(retry.retry, 2);
+        let m = wps_progress_message(&retry);
+        assert!(m.contains("reintento 2 del mismo PIN"), "{m}");
+        assert!(!m.contains("bucle detenido"), "{m}");
+
+        // Un PIN crudo con digitos sigue rechazandose (siempre enmascarado).
+        assert!(parse_wps_progress_line("attempt=1 max=100 pin=12345678 outcome=inconcluso").is_none());
     }
 }
 
