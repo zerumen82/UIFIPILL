@@ -30,8 +30,9 @@ Una historia está HECHA solo si **todo** esto es verde y referenciado en
 - [ ] `npm run lint` sin errores.
 - [ ] `npx vite build` OK (dist/ regenerado).
 - [ ] `cd src-tauri && cargo build --release` con **0 warnings**.
-- [ ] `cargo test --lib` completo verde (referencia actual: **77 passed /
-      9 ignored**; los `hw_*` exigen hardware y se ignoran sin hardware).
+- [ ] `cargo test --lib` completo verde (referencia actual: **126 passed /
+      8 ignored**; worker: `aic_fw` 70, `rt3070_wps` 28; los `hw_*` exigen
+      hardware y se ignoran sin hardware).
       Nota: `cargo test` completo (no `--lib`) también pasa: incluye
       `tests/pcap_convert_headless.rs` (2 tests de conversión pcap→22000).
 - [ ] Evidencia real del comportamiento (ej.: frames RX contados, `TXDONE`,

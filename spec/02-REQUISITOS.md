@@ -544,8 +544,9 @@ Estado: **APROBADA / IMPLEMENTADA 2026-12-07**. Verificacion en `memory.md`
     . Límites en `config/uifipill.json`
     (`wps.pinDelayMs` / `stepTimeoutMs` / `maxAttempts`). El worker informa
     `unassociated`, cancelado o lockout. No hay E2E.
-  **Pixie:** no implementada. Hace falta M1/M2 real sobre un enlace asociado;
-  no se simula. Nada de éxito sin PSK real parseada.
+  **Pixie:** (actualización 22/12: implementado offline en 1.0.136, ver más
+  abajo) el 16/12 no estaba implementada. Hace falta M1/M2 real sobre un enlace
+  asociado; no se simula. Nada de éxito sin PSK real parseada.
 
    **Plan siguiente (criterio del proyecto, 2026-12-16; documentado, pendiente de ejecutar):**
    - **Criterio:** priorizar antenas softmac que ya funcionaron en Linux para WPS (RT3070 primaria, RT73 secundaria). AIC8800D80 queda en segundo plano por ser fullmac (MLME en firmware, SM_CONNECT aborta). No se toma Npcap/reaver.exe como camino principal mientras la inyeccion dependa de Npcap #85.
@@ -581,4 +582,32 @@ t3070_vendor_scan.pcap) demuestra que netr28ux escribe TODO con SINGLE_WRITE 16-
   - **Ruta C (AIC, diferida):** solo si A se agota; requiere que SM_CONNECT asocie o un modo TX monitor con ACK real. No es reaver clasico.
    - **Puertas de evidencia (orden):** (1) TX radiada visible al aire; (2) Auth/Assoc real (AssocResp status=0) contra AP; (3) EAPOL-Start/Identity/M1-M3 observado; (4) M1-M8 completo con PSK real parseada de M8. Cada puerta se registra en memory.md con captura/log.
    - **No hacer:** no declarar exito por TXDONE/ACK firmware; no simular Pixie; no kick FIRMWARE(8) en RT3070/AIC (RT73 solo excepcion ya documentada).
+
+   **Actualización 2026-12-22 (cont.208-252, 1.0.135-1.0.139):**
+   - **Asociación 802.11 raw CONFIRMADA OTA (AIC8800D80):** vif monitor +
+     `TXU_CNTRL_MGMT` + `staid=0xFF` + AssocReq con IE WPS completo + RSN y
+     `AIC_SM_NO_SCAN` → `assoc_ok=true` (cont.208-215/239/242); el scan rompe
+     el assoc. `SM_CONNECT` (F2/F3) sigue sin emitir Auth/Assoc (IND status=1,
+     cont.153/154) y no es el camino usado.
+   - **Live enrollee/registrador:** sagemcomDEF0 2.4 (PIN de prueba 12345670)
+     asocia y envía WSC_Start/M1, pero el AP responde M2D (cfg_error 0) y no
+     concede M4/M6/M8/PSK; _Plus 2.4/5G y La Fory .13 no asocian. Sin PSK real.
+   - **1.0.135:** resends EAPOL-Start/M1, refresh AssocReq, reintentos Auth/
+     Assoc y `retry_inconclusive` sin reintentar el PIN sin EAP. **1.0.136:**
+     Pixie offline (`wps_proto::pixie_recover_pin`, worker `pixie`, Tauri
+     `aic_wps_pixie`, UI; test sintético M1-M8/PIN 12345670 OK; live sin PSK;
+     extracción M5/M7/AuthKey/KEK small-DH pendiente). **1.0.137:**
+     `RegistrarSession` (rol registrador M2/M4/M6/M8 y M1/M3/M5/M7; test
+     loopback/Pixie) + `wps_registrar_attempt`. **1.0.138:** wiring
+     `aic_wps_registrar`, `-Mode wpsreg`, Tauri `aic_wps_registrar_probe` y UI
+     `aicWpsRegistrar`. **1.0.139:** setup de asociación completo en el branch
+     registrar (RSN IE real de beacon/probe con fallback genérico, vif STA +
+     `MM_SET_CHANNEL`, raw Auth/Assoc hasta 3 intentos, `SM_CONNECT_FW`,
+     `WpsLink` con `sta`/`rsn_ie`/`assoc_ie`. Validación live 22/12: asocia
+     (intento 2, `status=Some(0)`) con RSN genérico; el AP registrador no
+     envía M1–M7/PSK; `assoc=Some(0)` parseado y reportado.
+   - **Evidencia:** `memory.md` cont.208-253; detalle en `docs/WPS_E2E.md`.
+     Verificación 22/12: lint 93/91/132, vite OK, cargo test 126 lib + 2
+     integración (8 ignored), aic_fw 70, rt3070_wps 28, release/clippy 0
+     warnings. Sin instalador nuevo; D-04 abierta (bloqueo AP-side).
 

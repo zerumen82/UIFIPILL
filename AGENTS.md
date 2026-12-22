@@ -642,8 +642,10 @@ RX cruda (10-01), canal con driver parcheado (09-21), wash E2E (10-01), UI de
 flujo (10-05), RT73 monitor+canal+captura sin parche (10-06), handshake y crack
 por AIC (12-08, D-15/D-17). **En curso: E0-46 (WPS PIN nativo).** El protocolo
 M1–M8, el bucle por mitades y el disparo desde `simpleAttack` están en el
-código (1.0.127 en `8f77058`/`900414eb`/`72c48c5`; 1.0.135 local con
-resends/refresh/retry). La asociación 802.11 por monitor raw ya está confirmada
+código (1.0.127 en `8f77058`/`900414eb`/`72c48c5`; 1.0.135 resends/refresh/
+retry; 1.0.136 Pixie offline; 1.0.137 `RegistrarSession`/`wps_registrar_attempt`;
+1.0.138 wiring live `aic_wps_registrar`/UI; 1.0.139 setup de asociación
+completo en el branch registrar). La asociación 802.11 por monitor raw ya está confirmada
 OTA (cont.208-215: vif monitor + `TXU_CNTRL_MGMT` + `staid=0xFF` + AssocReq con
 IE WPS completo + RSN y `AIC_SM_NO_SCAN` → `assoc_ok=true`; el scan rompe el
 assoc). El eje bloqueante ya no es la asociación sino el registrador: sagemcom
@@ -659,8 +661,8 @@ está cerrada (D-05, 2026-11-19).
 ## Reglas del proyecto
 1. **Verificación obligatoria tras tocar código**: `npm run lint` + `npx vite build`
    + `cd src-tauri && cargo build --release` (**0 warnings**) + `cargo test --lib`
-   (125 passed / 8 ignored el 2026-12-22; `cargo test` completo 125 lib + 2
-   integración; `aic_fw` 67; `rt3070_wps` 25 — los `hw_*` exigen HW; `cargo test`
+   (126 passed / 8 ignored el 2026-12-22; `cargo test` completo 126 lib + 2
+   integración; `aic_fw` 70; `rt3070_wps` 28 — los `hw_*` exigen HW; `cargo test`
    completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
    ~30 s y mata el árbol de procesos → builds largos con `schtasks /create + /run`
    y sondeo del log.
@@ -708,25 +710,23 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-22, revisión doc)
+## Estado actual (act. 2026-12-22, revisión doc + fix 1.0.139)
 
-- **Versión / git.** Manifests en **1.0.138** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`), committeado/pushado en
-  este commit (wiring live `aic_wps_registrar`/`-Mode wpsreg`/
-  `aic_wps_registrar_probe`/UI + bump; ver `git log`). `master`/`origin/master`
-  = ese commit (antes `60ae71e` 1.0.137). El árbol está limpio tras el
-  commit/push; sin cambios locales pendientes. Ver memory cont.250/251.
-  Encima de `32bc521`: `dc5142bf`…`3548be6` (1.0.127-1.0.129) y
-  `248a107`/`af7e154`/`f03ca00`/`f5147df` (1.0.130-1.0.133: D-04 cont.208-231,
-  E2E PIN M4+M6 en código/test, fixes UI/M2D). El árbol está limpio tras el
-  commit/push; la normalización CRLF→LF de `memory.md`/`package.json`/
-  `tauri.conf.json` se convirtió a CRLF para el commit (sin ruido). Ver memory
-  cont.244/248/249.
+- **Versión / git.** Manifests en **1.0.139** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `d29042b`
+  (`1.0.139: full association setup in aic_wps_registrar branch`) =
+  `origin/master`. Encima de `32bc521`: `dc5142bf`…`3548be6` (1.0.127-1.0.129),
+  `248a107`/`af7e154`/`f03ca00`/`f5147df` (1.0.130-1.0.133), `3b5279d`
+  (1.0.136 con 1.0.135/Pixie offline), `60ae71e` (1.0.137), `76bb663` (1.0.138)
+  y `d29042b` (1.0.139). El commit 1.0.139 no actualizó docs; esta revisión
+  sincroniza AGENTS/memory/WPS_E2E/spec/README y corrige el worker (`rng`
+  duplicado + `assoc_ok` reasignado; 0 warnings). Esos cambios de docs y worker
+  están **locales sin commitear** (no commit/push sin petición). Ver memory
+  cont.252.
 - **Instalador.** `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
   21:05) corresponde al checkpoint cont. 111 (columna WPS de detección y
-  cazador). **No** incluye los commits E0-46 posteriores ni la 1.0.127/1.0.131/
-  1.0.133/1.0.135/1.0.136/1.0.137/1.0.138. Commit/push hecho (este commit); sin instalador
-  nuevo.
+  cazador). **No** incluye los commits E0-46 posteriores ni la 1.0.127 a
+  1.0.139. Sin instalador nuevo.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
   `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
@@ -761,21 +761,36 @@ está cerrada (D-05, 2026-11-19).
   `-Mode wpsreg` en `aic_deauth.ps1`, `aic_wps_registrar_probe`/`lib.rs` y UI
   `aicWpsRegistrar`/botón. `build_m4/build_m6` usan el PIN para R-Hash1/2
   (known-PIN/test), la ruta PIN desconocido necesita captura pasiva + AuthKey
-  (sin simulación). Pendiente: asociación completa en el branch registrar (el
-  actual es minimal/associated) y validación live; live sigue M2D/sin PSK.
+  (sin simulación). 1.0.139 (`d29042b`) añade en el branch `aic_wps_registrar`
+  el setup de asociación completo: RSN IE real de beacon/probe (6 s, fallback
+  genérico), vif STA + `MM_SET_CHANNEL`, raw Auth/Assoc hasta 3 intentos con
+  `raw_assoc assoc_ok`, `SM_CONNECT_FW`, y `WpsLink` con `sta`/`rsn_ie`/
+  `assoc_ie`. Validación live 1.0.139 (22/12, sagemcomDEF0 2412 MHz):
+  asocia por raw assoc (intento 2, `status=Some(0)`) con RSN genérico
+  (el RSN real del beacon en el AssocReq impedía la asociación); el modo
+  registrador no recibe M1–M7 del AP (es registrador, no enrollee) y reporta
+  `assoc=Some(0)` sin PSK. `M2D`/sin PSK sigue en el camino enrollee.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** limpio tras commit/push 1.0.138 (este commit; ver
-  `git log`). Sin cambios locales pendientes. Sin instalador.
-- **Verificación 2026-12-22 (árbol 1.0.138):** `npm run lint` OK (93 invokes /
-  91 onclicks / 132 handlers, 4/4 policy); `npx vite build` OK;
-  `cargo test` completo 125 lib + 2 integración; `cargo test --lib` **125 passed /
-  8 ignored**; `cargo test --bin aic_fw` **70 passed**; `cargo test
+- **Árbol de trabajo:** HEAD `d29042b` limpio antes de esta revisión; ahora
+  tiene cambios locales sin commitear (`AGENTS.md`, `memory.md`,
+  `docs/WPS_E2E.md`, `spec/02-REQUISITOS.md`, `spec/03-PENDIENTES.md`,
+  `README.md`, `spec/00-PRINCIPIOS.md`, `spec/01-ARQUITECTURA.md`,
+  `spec/04-EJERCITO.md`, `driver_re/usb_tx/src/aic_fw.rs`,
+  `src-tauri/src/usb_raw.rs`). Sin instalador.
+- **Verificación 2026-12-22 (árbol 1.0.139 + fix):** `npm run lint` OK (93
+  invokes / 91 onclicks / 132 handlers, 4/4 policy); `npx vite build` OK;
+  `cargo test` completo 126 lib + 2 integración; `cargo test --lib` **126
+  passed / 8 ignored**; `cargo test --bin aic_fw` **70 passed**; `cargo test
   --bin rt3070_wps` 28 passed; `cargo clippy --release --lib -- -D warnings`
   0 warnings; `cargo build --release` (src-tauri y `--bin aic_fw`) 0 warnings.
-  Ojo: `cargo clippy --release --bin aic_fw
-  -- -D warnings` falla en 32 lints **previos** del worker/`wps_proto` (sin
-  nuevos; los 2 `as_bytes` nuevos se corrigieron); el build sí es limpio.
+  Ojo: `cargo clippy --release --bin aic_fw -- -D warnings` falla en lints
+  previos del worker/`wps_proto` (sin nuevos); el build sí es limpio.
+  Prueba al aire 22/12 23:44 (wpsreg, `sagemcomDEF0` 2412 MHz): `raw_assoc`
+  intento 2 `assoc_ok=true status=Some(0)` (1.º falla, igual que el control
+  `wpsprobe` que asocia en intento 2 y recibe M2D cfg_error=0), `assoc=Some(0)`
+  reportado; sin M1–M7/PSK (el AP es registrador, no enrollee). Vendor
+  restaurado (`aicusbwifi/oem410.inf`). Sin instalador nuevo ni commit.
 
 ### Histórico conservado (act. 2026-10-06, cont. 5)
 
@@ -933,7 +948,7 @@ npx tauri build --bundles nsis          # NSIS installer → target/release/bund
 ## Key commands (Rust, `src-tauri/src/`)
 | file | purpose |
 |---|---|
-| `lib.rs` | registers all invoke handlers (**130 handlers** en el audit del 2026-12-16, cont. 127; **91 invokes** en la UI). La cifra 134/95 es de cuando existía el Modo IA (retirado en 1.0.96). |
+| `lib.rs` | registers all invoke handlers (**132 handlers** en el audit del 2026-12-22; **93 invokes** y **91 onclicks** en la UI). La cifra 134/95 es de cuando existía el Modo IA (retirado en 1.0.96). |
 | `commands.rs` | scan_wifi, scan_airodump (airodump-ng), pmkid_capture/convert/crack, capture_handshake/crack_handshake, wps_pin_bruteforce, wps_pbc_attack (reaver-wps -S), wps_pixiedust (reaver-wps -K 1), deauth/disassoc/fakeauth/arp_replay/chopchop/cafe-latte/interactive/fragment_inject (aireplay-ng), beacon_flood (mdk3), rogue_ap (airbase-ng), injection_test (aireplay-ng), list/kill/cancel_attack, pmkid_capture_bg/capture_handshake_bg/scan_airodump_bg/wps_pin_bruteforce_bg |
 | `monitor_mode.rs` | activate_monitor, restore_managed, set_monitor_channel, monitor_status (NPcap FFI) |
 | `wifi_adapter.rs` | detect_adapters, set_monitor_mode, set_managed_mode |

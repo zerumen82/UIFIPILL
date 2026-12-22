@@ -8,10 +8,11 @@
 - Manejo de M2D/M3-M8, confirmación de PIN por M4+M6 y extracción de PSK solo desde credencial M8 real.
 - Reintentos de M8 con el PIN confirmado y reintentos ante Inconclusive con progreso EAP (M2D/timeout), sin marcar PIN como incorrecto por fallos transitorios; sin Identity/M1/M2/EAP-fail/config_error no se repite el mismo PIN (1.0.135).
 - Reenvío periódico de EAPOL-Start (cada 1 s) durante la espera de EAP-Request/Identity cuando el AP aún no ha iniciado EAP (sin Identity/Start/M1): cubre el estado HELD tras un M2D y APs que ignoran los primeros inicios.
-- 1.0.135 (worker, no commiteado en este árbol): refresco de AssocReq WPS cada 3 s mientras no haya actividad EAP; reenvío de M1 cada 2 s si el AP no responde M2; reintentos de Auth/Assoc raw (hasta 3) con log 	ry=; no reintenta el mismo PIN cuando el AP no inició EAP (sin Identity/M1/M2/EAP-fail/config_error), evitando quemar timeout en barridos; AIC_WPS_IE_STD=1 (opt-in) fuerza IE AssocReq mínimo estándar (default sigue full).
+- 1.0.135 (worker, commiteado en `3b5279d`/1.0.136): refresco de AssocReq WPS cada 3 s mientras no haya actividad EAP; reenvío de M1 cada 2 s si el AP no responde M2; reintentos de Auth/Assoc raw (hasta 3) con log 	ry=; no reintenta el mismo PIN cuando el AP no inició EAP (sin Identity/M1/M2/EAP-fail/config_error), evitando quemar timeout en barridos; AIC_WPS_IE_STD=1 (opt-in) fuerza IE AssocReq mínimo estándar (default sigue full).
 - Mensajes de resultado accionables (M2D = registrador no activo en ese momento; no es fallo del PIN ni del código; sin respuesta al inicio WPS/Identity se distingue de M2D).
 - UI de ataque: el flujo WPS solo (auto/WPS) ya no lanza `ReferenceError` tras el intento y muestra el motivo real (asociación, M2D, timeout de Identity, bloqueo o PSK).
 - Progreso del bucle: los intentos inconclusos con reintento indican «reintento N del mismo PIN; no se marca como incorrecto» en vez de «bucle detenido».
+- Registrador nativo live (1.0.137-1.0.139): `RegistrarSession`/`wps_registrar_attempt`, modo `aic_wps_registrar`, script `-Mode wpsreg`, Tauri `aic_wps_registrar_probe` y UI `aicWpsRegistrar`; 1.0.139 añade setup de asociación completo (RSN IE de beacon/probe, vif STA + canal, raw Auth/Assoc hasta 3 intentos, `SM_CONNECT_FW`, `WpsLink` con `rsn_ie`/`assoc_ie`). Pendiente validación live; live previo sigue M2D/sin PSK.
 - Pixie offline (22/12): `wps_proto::pixie_recover_pin` recupera el PIN desde AuthKey/PKE/PKR/E-Hash1/2/E-S1/E-S2 (10k+1k+fallback); worker `pixie`/Tauri `aic_wps_pixie`/UI botón; test sintético M1-M8/PIN 12345670 OK. No es PSK y los APs actuales no dan M3/M5/M7/AuthKey.
 
 ## Qué falta para obtener PSK
@@ -65,3 +66,32 @@
   vite OK. Pendiente: asociación completa en el branch registrar (el actual
   es minimal/associated); validación live known-PIN; PIN desconocido requiere
   captura pasiva + AuthKey, sin simulacion. Live sigue M2D/sin PSK.
+
+## Release 1.0.139 (22/12)
+
+- Commit `d29042b`: bump manifests + setup de asociación completo en el
+  branch `aic_wps_registrar` de `aic_fw.rs` (RSN IE real de beacon/probe con
+  fallback genérico, vif STA + `MM_SET_CHANNEL`, raw Auth/Assoc hasta 3
+  intentos con `raw_assoc assoc_ok`, `SM_CONNECT_FW` en vif STA, `WpsLink`
+  con `sta`/`rsn_ie`/`assoc_ie`). Pendiente validación live; live previo
+  sigue M2D/sin PSK.
+- Revisión 22/12 (memory cont.252): docs sincronizadas a 1.0.139; fix worker
+  `aic_fw.rs` (`let mut rng` duplicado + warning `assoc_ok`; log start con
+  `sta` real). Verificación local: lint 93/91/132, vite OK, cargo test 125
+  lib + 2 integración (8 ignored), aic_fw 70, rt3070_wps 28, clippy --lib 0,
+  release builds 0 warnings. Sin instalador nuevo; sin commit/push.
+- Validación live 22/12 (memory cont.253, `sagemcomDEF0` 2412 MHz, PIN
+  12345670): 1.0.139 inicial `raw_assoc assoc_ok=true` pero reportaba
+  `assoc=None` y `rsn=generica`; con canal antes del RSN + `ME_MONITOR` +
+  RSN real en el AssocReq falló 3/3 (0 AssocResp). Control `wpsprobe`:
+  `rsn=generica`, asocia en intento 2 (`status=Some(0)`) y el AP responde M2D
+  (cfg_error=0). Fix `aic_wps_registrar`: mismo orden probado que `wps_probe`
+  (RSN scan antes de fijar canal, `MM_SET_CHANNEL`, `ME_MONITOR`, raw
+  Auth/Assoc con RSN genérico siempre), código de AssocResp capturado y
+  pasado a `rep.assoc_status`; `WpsRegSummary.assoc`/`parse_wps_reg_result`
+  parsean `assoc=Some(n)` y `associated` refleja `Some(0)`; test unitario
+  (cargo test --lib 126). Live final 23:44: `raw_assoc try=2 assoc_ok=true
+  status=Some(0)`, `AIC_WPS_REG_RESULT assoc=Some(0) m1..m7=false
+  pixie_none=sin_m7 inconclusive=Some("sin M7")`, result=0, vendor
+  restaurado (`aicusbwifi/oem410.inf`). Sin PSK: el AP es registrador (no
+  enrollee), no envía M1–M7. Sin commit/push ni instalador nuevo.

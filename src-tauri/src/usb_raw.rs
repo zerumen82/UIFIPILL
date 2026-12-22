@@ -1792,6 +1792,7 @@ pub(crate) fn parse_wps_probe_result(out: &str) -> Option<WpsProbeSummary> {
 /// Resumen de la línea `AIC_WPS_REG_RESULT` del modo registrador (F6).
 #[derive(Default)]
 pub(crate) struct WpsRegSummary {
+    assoc: Option<u16>,
     m1: bool,
     m2: bool,
     m3: bool,
@@ -1833,6 +1834,8 @@ pub(crate) fn parse_wps_reg_result(out: &str) -> Option<WpsRegSummary> {
         }
     };
     Some(WpsRegSummary {
+        assoc: get("assoc=")
+            .and_then(|v| v.strip_prefix("Some(")?.strip_suffix(')')?.parse::<u16>().ok()),
         m1: flag("m1="),
         m2: flag("m2="),
         m3: flag("m3="),
@@ -2194,14 +2197,17 @@ pub async fn aic_wps_registrar_probe(
     } else if sum.cancelled {
         "⚠️ Pixie live cancelado por el usuario.".to_string()
     } else if sum.m1 && !sum.m2 {
-        "⚠️ Pixie live: M1 recibido, pero el AP no envió M2 (no respondió al registrador).".to_string()
+        "⚠️ Pixie live: M1 recibido, pero no se construyó M2 (ver inconcluso).".to_string()
+    } else if !sum.m1 {
+        format!("⚠️ Pixie live: sin M1/M3-M7 del objetivo; el modo registrador espera un enrollee WPS ({})",
+            if reason.is_empty() { "sin M7/M3-M7".to_string() } else { reason })
     } else {
         format!("⚠️ Pixie live: sin PSK ({})", if reason.is_empty() { "sin M7/M3-M7".to_string() } else { reason })
     };
     AicWpsProbeResult {
         success,
         pin_first_half_ok: false,
-        associated: false,
+        associated: sum.assoc == Some(0),
         m2: sum.m2, m3: sum.m3, m4: sum.m4, m5: sum.m5, m6: sum.m6,
         m7: sum.m7, m8: false, eap_success: false, setup_locked: false,
         cfg_error: None, credential: None, restored_vendor,
@@ -3217,6 +3223,24 @@ mod tests {
         assert!(parse_wps_credential("AIC_WPS_CRED ssid_hex=5 psk_hex=736563726574313233").is_none());
         assert!(parse_wps_credential("AIC_WPS_CRED ssid_hex=54657374 psk_hex=zz").is_none());
         assert!(parse_wps_credential("AIC_WPS_CRED ssid_hex=54657374 psk_hex=").is_none());
+    }
+
+    #[test]
+    fn wps_reg_result_parses_assoc_and_pixie_tokens() {
+        // Salida real del worker 22/12 (assoc ya corregido a Some(0)).
+        let ok = "AIC_WPS_REG_RESULT assoc=Some(0) m1=false m2=false m3=false m4=false m5=false m6=false m7=false pixie_pin=none pixie_none=sin_m7 inconclusive=Some(\"sin M7\") cancelled=false";
+        let s = parse_wps_reg_result(ok).expect("resultado");
+        assert_eq!(s.assoc, Some(0));
+        assert!(!s.m1 && !s.m7 && !s.arg_error);
+        assert_eq!(s.inconclusive.as_deref(), Some("sin M7"));
+
+        let noassoc = "AIC_WPS_REG_RESULT assoc=None m1=false m2=false m3=false m4=false m5=false m6=false m7=false pixie_pin=none pixie_none=sin_m7 inconclusive=Some(\"sin M7\") cancelled=false";
+        let s = parse_wps_reg_result(noassoc).expect("resultado");
+        assert_eq!(s.assoc, None);
+
+        let bad = "AIC_WPS_REG_RESULT error=arg_inv pin=123 ssid_len=0";
+        assert!(parse_wps_reg_result(bad).expect("resultado").arg_error);
+        assert!(parse_wps_reg_result("ruido sin resultado").is_none());
     }
 
     #[test]

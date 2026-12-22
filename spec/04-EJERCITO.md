@@ -36,7 +36,7 @@ petición → coordinator lee spec/ + memory.md
 - Commits, borrados, resets, force-push: **solo con petición explícita**.
 - Después de cada sesión: entrada en `memory.md` §1 con fecha + evidencia.
 
-## Estado del ejército (2026-10-06)
+## Estado del ejército (histórico 2026-10-06; estado vigente en `../AGENTS.md` §Estado actual)
 
 - Especificación creada hoy (00-04) — el proyecto queda puesto en orden SDD.
 - Primeras historias activas de la épica E0: **E0-11** (sniff sostenido) y

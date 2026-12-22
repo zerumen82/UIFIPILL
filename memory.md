@@ -7788,11 +7788,11 @@ MM_GET_MAC_ADDR en init_mlme_k, scan 39ch vendor-faithful).
 ic_deauth.ps1 -Mode smprobe -Bssid D8:A7:56:31:BF:13 -Freq 2412 -SsidHex 4c6120466f7279203348 -LogPath C:\Users\Public\aic_smprobe_cont157.log
 
 **Resultado (log C:\Users\Public\aic_smprobe_cont157.log):**
-- bring-up OK: ADD_IF status=0 inst_nbr=0; MAC real  0:1d:43:10:0e:69; scan vio
+- bring-up OK: ADD_IF status=0 inst_nbr=0; MAC real 00:1d:43:10:0e:69; scan vio
   objetivo La Fory 3H (d8:a7:56:31:bf:13, 2412) en pass=2 (total 53 resultados,
   target_seen=true).
 - preconnect scan omitido (ya visto); RSN real capturado (24 B,
-   100000fac020200000fac04000fac020100000fac020000).
+  0100000fac020200000fac04000fac020100000fac020000).
 - MM_SET_CHANNEL 2412 CFM status=0.
 - SM_CONNECT_REQ len=320 ie_len=22 rsn=generico (flags WPA_WPA2_IN_USE=8) →
   SM_CONNECT_CFM status=0 (t=5284 ms).
@@ -7832,7 +7832,7 @@ Auth, o USBPcap de una conexión vendor exitosa completa.
 **Comando (elevado):** ic_deauth.ps1 -Mode wpsprobe -Bssid D8:A7:56:31:BF:13 -Freq 2412 -SsidHex 4c6120466f7279203348 -Pin 12345670 -LogPath C:\Users\Public\aic_wpsprobe_cont158.log
 
 **Resultado:**
-- Bring-up alineado OK (misma secuencia CFM que cont.158). STA única, MAC real  0:1d:43:10:0e:69.
+- Bring-up alineado OK (misma secuencia CFM que cont.158). STA única, MAC real 00:1d:43:10:0e:69.
 - Scan 39ch: objetivo visto al primer resultado (	arget_seen=true done=false), RSN real capturado; SM_CONNECT_REQ con 
 sn=real, ie_len=92 (RSN+WPS IE), flags vendor.
 - SM_CONNECT_CFM status=0 → SM_CONNECT_IND status=Some(1) ap_idx=0 aid=0 plen=852.
@@ -7953,11 +7953,11 @@ lo fuerza). Knob de prueba AIC_SM_NO_SCAN=1 o flag C:\Users\Public\aic_sm_noscan
 **Vendor pcap (C:\Users\Public\aic_boot.pcap) parseado correcto (formato IPC 16B, OUT id@8 / IN id@4):**
 rec 5310 SM_CONNECT_REQ (bf:14 5180 "La Fory 3H", flags=8 listen=3 vif=0 RSN 22B) →
 rec 5312 SM_CONNECT_CFM status=0 → rec 5454 SM_CONNECT_IND **status=0 ap_idx=0 aid=0 req_ie=117 rsp_ie=130** →
-rec 5456/5462 EAPOL 888e con MAC  0:1d:43:10:0e:69 ↔ bf:14. Asociación real. No hay
+rec 5456/5462 EAPOL 888e con MAC 00:1d:43:10:0e:69 ↔ bf:14. Asociación real. No hay
 MM_SET_VIF_STATE/ME_SET_CONTROL_PORT/MM_SET_CHANNEL entre scan y connect; el scan estaba en vuelo.
 
 **Evidencia OTA (cont.170, RT73 NPF_WIFI_{1E41CEDA-AD3D-44B8-A06F-183880C7F52C} DLT127, ch1, 90s, 3703 pkts):**
-se ven frames de nuestra MAC  0:1d:43:10:0e:69: ProbeReq (broadcast) y ProbeResp dirigidas a nuestra MAC
+se ven frames de nuestra MAC 00:1d:43:10:0e:69: ProbeReq (broadcast) y ProbeResp dirigidas a nuestra MAC
 desde d8:a7:56:31:bf:13 y 44:d4:54:bc:de:f6. **CERO frames Auth/AssocReq/AssocResp/Deauth** de/a nuestra MAC.
 413 frames del BSSID objetivo en total, 0 auth/assoc/deauth. => la radio TX/RX funciona (probe intercambio),
 pero el firmware NO emite Auth tras SM_CONNECT_REQ; por eso IND status=1 sin IEs.
@@ -7976,7 +7976,7 @@ o comparar el param SM_CONNECT_REQ byte a byte decodificado con offsets de struc
   	x auth enviado (USB OK) pero uth_resp=0 mgmt_to_us=0 assoc_resp=0 data_ap=0
   (C:\Users\Public\aic_staprobe_cont172.log, ...cont173.log). La vif STA no entrega RX mgmt al host.
 - **OTA cont.173** (C:\Users\Public\rt73_air_cont173_staprobe.pcap, RT73 DLT127 ch1, 70 s, 4802 pkts):
-  solo ProbeReq/ProbeResp de  0:1d:43:10:0e:69; **0 Auth/Assoc/Deauth** en aire. O sea el Auth crudo
+  solo ProbeReq/ProbeResp de 00:1d:43:10:0e:69; **0 Auth/Assoc/Deauth** en aire. O sea el Auth crudo
   tampoco se irradió (USB write OK pero sin frame en aire). El scan TX del firmware sí se ve en aire.
 
 **Implicación:** D-04 no es solo SM_CONNECT; el TX mgmt (auth) que enviamos por la vía raw también no sale al aire
@@ -7989,7 +7989,7 @@ en este estado/vía. Siguiente depuración: comparar esta ruta TX con la ruta TX
 - cont.174: staprobe en modo MONITOR (AIC_STA_MON=1) con TXU_CNTRL_MGMT_ROBUST => **0 frames nuestra MAC en aire** (igual que STA).
 - cont.176: staprobe en modo MONITOR con TXU_CNTRL_MGMT (no ROBUST) => **ÉXITO en aire**:
   log C:\Users\Public\aic_staprobe_cont176.log: uth_resp=48 mgmt_to_us=48 assoc_resp=5 mgmt2=5 data_ap=51.
-  OTA C:\Users\Public\rt73_air_cont176_auth_mgmt.pcap: Auth TX de  0:1d:43:10:0e:69->bf:13 y AuthResp del AP,
+  OTA C:\Users\Public\rt73_air_cont176_auth_mgmt.pcap: Auth TX de 00:1d:43:10:0e:69->bf:13 y AuthResp del AP,
   AssocReq TX y AssocResp del AP, luego data frames. Asociación real por raw TX (sin SM_CONNECT).
 
 **Causa raíz D-04 (parcial, confirmada):** el fallo no era RF ni el AP. Era la ruta TX: TXU_CNTRL_MGMT_ROBUST
@@ -8253,3 +8253,73 @@ px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed
   minimal/associated); validación live known-PIN; PIN desconocido necesita
   captura pasiva + AuthKey del mismo intercambio, sin simulacion. Live sigue
   M2D/sin PSK. Sin instalador/NSIS.
+## 2026-12-22 (cont.252) - Revisión docs 1.0.139 + fix warnings worker (local)
+
+- Detectado el commit `d29042b` (bump 1.0.139, "full association setup in
+  aic_wps_registrar branch") sin actualizar docs: AGENTS/memory/WPS_E2E/
+  spec/README seguían en 1.0.138; spec/02 E0-46 congelada en 2026-12-18
+  (decía Pixie no implementada / asociación no resuelta) y contadores viejos
+  en spec/00 (77/9), spec/01 y AGENTS (130 handlers / 91 invokes).
+- Fix worker `driver_re/usb_tx/src/aic_fw.rs` (rama 1.0.139): eliminado
+  `let mut rng` duplicado y `assoc_ok` reasignado sin lectura inicial (2
+  warnings de build); log `AIC_WPS_REG start` imprime la `sta` real usada.
+- Docs sincronizadas a 1.0.139: AGENTS.md (versión/estado/contadores),
+  docs/WPS_E2E.md (1.0.135 ya commiteada + sección 1.0.139), spec/02 E0-46
+  (Pixie offline 1.0.136, RegistrarSession 1.0.137, wiring 1.0.138, setup
+  asociación 1.0.139), spec/03 (D-04 al día + entrada 1.0.139), README.md
+  (badge/estado WPS/instalador), spec/00 (125/8), spec/01 (132/93/91),
+  spec/04 (estado marcado histórico). Reparados 7 bytes NUL corruptos en
+  memory.md (`00:1d:43:10:0e:69` en entradas antiguas).
+- Verificación 22/12 (local, sin commit/push): `npm run lint` OK (93 invokes /
+  91 onclicks / 132 handlers, 4/4 policy); `npx vite build` OK; `cargo test`
+  completo 125 lib + 2 integración (8 ignored); `cargo test --bin aic_fw` 70;
+  `cargo test --bin rt3070_wps` 28; `cargo clippy --release --lib -- -D
+  warnings` 0; `cargo build --release` (src-tauri y `--bin aic_fw`) 0 warnings.
+- Sin prueba al aire ni PSK real: 1.0.139 (setup asociación en branch
+  registrar) queda pendiente de validación live; live previo sigue M2D/sin PSK.
+  Sin instalador/NSIS. Cambios locales sin commitear.
+
+## 2026-12-22 (cont.253) - Validacion live 1.0.139 + fix asociacion registrador (local)
+
+- Prueba al aire 1.0.139 (`sagemcomDEF0` 44:D4:54:BC:DE:F6 2412 MHz, SSID
+  hex 736167656d636f6d44454630, PIN 12345670, `-Mode wpsreg`): 1.0.139
+  inicial (`aic_wpsreg_139_def0.log`) asocio por raw assoc (`raw_assoc
+  assoc_ok=true`) pero no reportaba el codigo (`assoc=None`) y `rsn=generica`;
+  el AP no envio M1-M7 (es registrador, no enrollee), sin PSK. El script
+  restauro vendor (`aicusbwifi/oem410.inf`).
+- Diagnostico/regresiones medidas: mover el canal antes del RSN y usar
+  `ME_MONITOR` + RSN real del beacon (24 B, pairwise CCMP+TKIP) en el
+  AssocReq hizo fallar la asociacion 3/3 (`auth_resp=27..39`, sin
+  AssocResp). Control `wpsprobe` (`aic_wpsprobe_139control_def0.log`):
+  `rsn=generica`, `MM_SET_CHANNEL`, `NO_SCAN`, `ME_MONITOR`, asocia en
+  intento 2 (`raw_assoc try=2 assoc_ok=true status_code=Some(0)
+  assoc_resp=3`), envia M1 397 B y el AP responde M2D cfg_error=0
+  (sin PSK); vendor restaurado.
+- Fix `driver_re/usb_tx/src/aic_fw.rs` rama `aic_wps_registrar`: mismo orden
+  probado que `wps_probe` (RSN scan antes de fijar canal; `MM_SET_CHANNEL`;
+  IEs con RSN generico CCMP/PSK siempre en el AssocReq; `ME_MONITOR` antes
+  del raw Auth/Assoc), captura de `try_status` del AssocResp y
+  `rep.assoc_status = assoc_status_final`; log de diagnostico
+  `raw_assoc try/generico/assoc_ok/status/auth_resp/mgmt_to_us`. Sin captura
+  de 6 s tras fijar canal.
+- Fix `src-tauri/src/usb_raw.rs`: `WpsRegSummary.assoc`, parseo de
+  `assoc=Some(n)` en `parse_wps_reg_result`, `associated = sum.assoc ==
+  Some(0)`, mensajes honestos (sin M1/M3-M7 del objetivo vs M1 sin M2) y test
+  `wps_reg_result_parses_assoc_and_pixie_tokens` (cargo test --lib 126).
+- Live final (`aic_wpsreg_139e_def0.log`, 23:44-23:46): `rsn=generica`,
+  `MM_SET_CHANNEL` OK, `ME_MONITOR` OK, `raw_assoc try=2 assoc_ok=true
+  status=Some(0) auth_resp=39`, `SM_CONNECT_FW OK id=6145`,
+  `AIC_WPS_REG_RESULT assoc=Some(0) m1..m7=false pixie_pin=none
+  pixie_none=sin_m7 inconclusive=Some("sin M7")`, result=0, vendor
+  restaurado (`aicusbwifi/oem410.inf`), device Net OK. Sin PSK (AP
+  registrador no responde como enrollee; M2D/sin PSK sigue en la via
+  enrollee).
+- Verificacion 22/12: `npm run lint` OK (93 invokes / 91 onclicks / 132
+  handlers, 4/4 policy); `npx vite build` OK; `cargo test --lib` **126
+  passed / 8 ignored** (cargo test completo 126 lib + 2 integracion); `cargo
+  test --bin aic_fw` **70**; `cargo test --bin rt3070_wps` 28; `cargo
+  clippy --release --lib -- -D warnings` 0; `cargo build --release`
+  (src-tauri y `--bin aic_fw`) 0 warnings. Docs actualizadas (AGENTS, spec/00,
+  spec/02, spec/03, docs/WPS_E2E, memory). Sin commit/push ni instalador
+  nuevo (UIFIPILL_1.0.126_x64-setup.exe sigue siendo el ultimo).
+
