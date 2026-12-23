@@ -67,6 +67,14 @@ mod tests {
         assert_eq!(num("wps.stepTimeoutMs", 0), 15000);
         assert_eq!(num("wps.maxAttempts", 0), 100);
         assert_eq!(num("wps.inconclusiveRetries", 0), 3);
+        // 1.0.141: ventana corta de respuesta EAP inicial (gate de Auto).
+        assert_eq!(num("wps.responseTimeoutMs", 0), 6000);
+        // Pixie por semilla PRNG.
+        assert_eq!(num("wps.pixieSeedCount", 0), 3600);
+        assert_eq!(num("wps.pixieSeedWindowSecs", 0), 3600);
+        assert_eq!(text("wps.pixiePrng", ""), "sha256");
+        assert_eq!(parse().unwrap()["wps"]["pixieAuto"], serde_json::json!(true));
+        assert_eq!(parse().unwrap()["wps"]["pbcFirst"], serde_json::json!(true));
         assert_eq!(text("wps.noExiste", "fallback"), "fallback");
     }
 }

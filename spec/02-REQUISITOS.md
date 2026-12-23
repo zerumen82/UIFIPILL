@@ -611,3 +611,24 @@ t3070_vendor_scan.pcap) demuestra que netr28ux escribe TODO con SINGLE_WRITE 16-
      integración (8 ignored), aic_fw 70, rt3070_wps 28, release/clippy 0
      warnings. Sin instalador nuevo; D-04 abierta (bloqueo AP-side).
 
+
+   **Actualización 2026-12-23 (flujo automático WPS, local):**
+   - M2D del AP ya no se reintenta: WSC_ACK y fin del intento; el bucle
+     aborta con razón `M2D …` y Auto continúa con el handshake. Gate de
+     respuesta EAP (`wps.responseTimeoutMs`, default 6000) corta con
+     `sin_respuesta_eap` si el AP no muestra Identity/WSC_Start/M2/M2D.
+   - El mismo PIN solo se reintenta con progreso real (M2/M4/M6/M8).
+   - Auto lanza WPS solo si la red tiene WPS activo, no bloqueado y métodos
+     usables (PIN/PBC o sin medir); ConfigMethods 0x0000 sigue al handshake.
+   - Se retira de la UI el botón/comando manual «Pixie offline» (el core
+     `pixie_recover_pin` y el worker `pixie` siguen). No cambia D-04: el
+     bloqueo sigue siendo AP-side (M2D sin M4/M6/M8/PSK).
+   - Pixie a full (23/12, pedido del usuario): `wps_proto` gana la busqueda
+     de semilla del PRNG del AP (`PixiePrng` sha256/mt con MT19937 real,
+     `pixie_recover_from_seeds`, `RegistrarSession::set_pin` y
+     `pixie_recover_pin_from_seeds`); `aic_fw` corre la busqueda tras M3
+     (`AIC_WPS_PIXIE_SEEDS`, config `wps.pixieSeedCount`/`pixieSeedWindowSecs`/
+     `pixiePrng`), el CLI acepta `pin=pixie`, `aic_wps_registrar_probe` acepta
+     PIN vacio y Auto lanza la fase Pixie tras el WPS enrollee. Tests
+     sinteticos de M1+M3 -> semilla -> PIN -> M4-M7. Sin AP vulnerable no se
+     puede validar al aire; no se simula PSK.

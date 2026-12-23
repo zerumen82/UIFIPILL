@@ -13,7 +13,49 @@
 - UI de ataque: el flujo WPS solo (auto/WPS) ya no lanza `ReferenceError` tras el intento y muestra el motivo real (asociación, M2D, timeout de Identity, bloqueo o PSK).
 - Progreso del bucle: los intentos inconclusos con reintento indican «reintento N del mismo PIN; no se marca como incorrecto» en vez de «bucle detenido».
 - Registrador nativo live (1.0.137-1.0.139): `RegistrarSession`/`wps_registrar_attempt`, modo `aic_wps_registrar`, script `-Mode wpsreg`, Tauri `aic_wps_registrar_probe` y UI `aicWpsRegistrar`; 1.0.139 añade setup de asociación completo (RSN IE de beacon/probe, vif STA + canal, raw Auth/Assoc hasta 3 intentos, `SM_CONNECT_FW`, `WpsLink` con `rsn_ie`/`assoc_ie`). Pendiente validación live; live previo sigue M2D/sin PSK.
-- Pixie offline (22/12): `wps_proto::pixie_recover_pin` recupera el PIN desde AuthKey/PKE/PKR/E-Hash1/2/E-S1/E-S2 (10k+1k+fallback); worker `pixie`/Tauri `aic_wps_pixie`/UI botón; test sintético M1-M8/PIN 12345670 OK. No es PSK y los APs actuales no dan M3/M5/M7/AuthKey.
+- Pixie offline (22/12): `wps_proto::pixie_recover_pin` recupera el PIN desde AuthKey/PKE/PKR/E-Hash1/2/E-S1/E-S2 (10k+1k+fallback); worker `pixie` y test sintético M1-M8/PIN 12345670 OK. El botón UI y el comando Tauri `aic_wps_pixie` se retiraron el 23/12 (era una entrada manual de 7 valores); el core y el worker siguen disponibles. No es PSK y los APs actuales no dan M3/M5/M7/AuthKey.
+
+## 2026-12-23 - Flujo automático (local, sin commit)
+
+- M2D ya no se reintenta: el worker contesta WSC_ACK y el intento termina
+  con razón `M2D …`; el bucle aborta y en Auto se cae al handshake.
+- Gate de respuesta EAP: si el AP no muestra Identity/WSC_Start/M2/M2D en
+  `wps.responseTimeoutMs` (6000; env `AIC_WPS_RESPONSE_TIMEOUT_MS`) desde el
+  EAPOL-Start, se corta con `sin_respuesta_eap`. `stepTimeoutMs` sigue
+  aplicando una vez hay flujo EAP.
+- El mismo PIN solo se reintenta con progreso real (M2/M4/M6/M8).
+- Auto lanza WPS solo si la red tiene WPS activo, no bloqueado y métodos
+  usables (PIN/PBC o sin medir); ConfigMethods 0x0000 sigue al handshake.
+- Retirados el botón y comando manual «Pixie offline» de la UI. Verificación:
+  lint 92/90/131, vite OK, cargo test 126 lib + 2 integración, aic_fw 77,
+  clippy lib 0, release 0 warnings.
+- Medido al aire 23/12 (La Fory 3H 2412, build nueva): assoc try=1
+  status=Some(0); M2D → WSC_ACK y `AIC_WPS_LOOP_STOP attempts=1 reason=M2D`
+  en ~2 ms (sin los 3 reintentos previos); vendor restaurado, result=0.
+- Decisión 23/12: Pixie sigue automático dentro de cada intento con
+  material (M4/M6 enrollee; M1/M3/M5/M7 registrador); el disparo del modo
+  registrador («Pixie live») queda manual como diagnóstico y no se
+  automatiza en Auto (medido sin M1–M7 contra APs registradores).
+- Revisión posterior 23/12 (pedido del usuario: Pixie a full): implementada
+  la búsqueda de semilla del PRNG del AP (`pixie_recover_from_seeds`, modelos
+  sha256/mt) y `RegistrarSession::set_pin`; el worker corre la búsqueda tras
+  M3 (`AIC_WPS_PIXIE_SEEDS`) y Auto lanza la fase Pixie tras el WPS enrollee.
+  `aic_wps_registrar_probe` acepta PIN vacío/«pixie». Sin AP vulnerable no se
+  puede validar al aire; no se simula PSK.
+
+## 2026-12-23 - Revisión de integración UI/automatización (cont.257)
+
+- La fase Pixie se ejecuta también en el modo solo WPS y se salta si el bucle
+  se canceló o ya hay PIN; `wps.pixieAuto` (default true) la habilita.
+- Detener funciona durante la fase: mismo fichero de cancelación que el bucle,
+  botón activo mientras corre y búsqueda por trozos de 500 semillas
+  (`AIC_WPS_REG pixie_progress`).
+- Retirado `aic-wps-own` (elemento inexistente) de la sonda y del bucle.
+- PBC primero (`wps.pbcFirst`, default true): la sonda PBC se intenta antes
+  del bucle PIN cuando el AP anuncia PBC (o no se midieron métodos); si
+  obtiene PIN/PSK no se lanza el bucle. Desactivable por config.
+- Verificación: lint 92/90/131, vite OK, 126/8 lib, aic_fw 80, clippy 0,
+  release 0 warnings.
 
 ## Qué falta para obtener PSK
 - El registrador WPS del AP debe estar en sesión activa (PBC o PIN) en la ventana de intento. Si responde M2D, no concede enrolamiento en ese momento.

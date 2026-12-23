@@ -8351,3 +8351,134 @@ px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed
   release (src-tauri y aic_fw) 0 warnings. Version **1.0.140** en
   manifests y locks (package-lock sincronizado 1.0.126→1.0.140).
 
+
+## 2026-12-23 (cont.255) - Flujo automatico WPS: M2D/sin respuesta se detienen; sin Pixie offline en UI
+
+- Peticion del usuario: el WPS debe ser automatico y lanzarse solo cuando
+  corresponde, sin instrucciones manuales de boton ni de Pixie offline.
+- `aic_fw.rs` (`wps_pin_attempt`): M2D valido -> WSC_ACK y fin del intento
+  (`inconclusive = "M2D del AP (cfg_error=N): registrador WPS sin sesion
+  activa; WSC_ACK enviado; sin M2 (se detiene sin reintentar)"`). Eliminado
+  el bucle de reset de sesion cada 10 s tras M2D (nonce/UUID nuevos +
+  EAPOL-Start) que solo gastaba timeout. Nuevo gate `ap_eap_seen`: si el AP
+  no muestra Identity/WSC_Start/M2/M2D/EAP-fail en `responseTimeoutMs` desde
+  el EAPOL-Start, se corta con `sin_respuesta_eap: ...` (env
+  `AIC_WPS_RESPONSE_TIMEOUT_MS`, default 6000, clamp 1000..stepTimeout).
+  `wps_should_retry_inconclusive` sustituye al predicado amplio: solo
+  reintenta el mismo PIN con progreso real (M2/M4/M6/M8).
+- `usb_raw.rs`: lee `wps.responseTimeoutMs` y lo pasa al worker en
+  `aic_wps_probe` y `aic_wps_pin_loop`; mensajes de sonda/bucle distinguen
+  M2D, sin respuesta EAP y timeout; `wps_progress_message` ya no promete
+  reintento. Config `wps.responseTimeoutMs: 6000` en `config/uifipill.json`
+  (+ test en `app_config.rs`).
+- UI: retirados el boton «Pixie offline» (`index.html`) y `aicWpsPixie`
+  (`app.js`); el comando Tauri `aic_wps_pixie` y su registro en `lib.rs`
+  tambien se retiraron (el core `wps_proto::pixie_recover_pin` y el worker
+  `aic_fw pixie` siguen). `simpleAttack` en Auto solo lanza WPS si la red
+  tiene WPS activo, no bloqueado y con PIN/PBC (o metodos sin medir); con
+  solo PBC sonda `pin:'pbc'`; si el WPS no responde continua al handshake.
+  Comentarios/logs obsoletos de D-04 y WPS retirado corregidos.
+- Verificacion: `npm run lint` OK (92 invokes / 90 onclicks / 131 handlers,
+  4/4 policy); `npx vite build` OK; `cargo test --lib` **126 passed / 8
+  ignored**; `cargo test` completo 126 lib + 2 integracion; `cargo test --bin
+  aic_fw` **77** (nuevos `auto_gate_does_not_retry_m2d_or_silent_ap`,
+  `response_timeout_config_and_clamps`); `cargo clippy --release --lib -- -D
+  warnings` 0; release (src-tauri y aic_fw) 0 warnings.
+- Medido al aire 23/12 con el aic_fw nuevo (La Fory 3H D8:A7:56:31:BF:13 2412,
+  UAC aceptado; logs `C:\Users\Public\aic_wpsprobe_auto_fory_pbc.log` y
+  `aic_wpsloop_auto_fory.log`): `raw_assoc try=1 assoc_ok=true
+  status_code=Some(0)`; M2D cfg_error=0 -> WSC_ACK 60 B txdone -> intento
+  cerrado 1-2 ms despues (`attempts=1 m2d=true`) sin los 3 reintentos
+  anteriores; en bucle `AIC_WPS_LOOP_STOP loop=aborted attempts=1 reason=M2D
+  del AP (cfg_error=0) ... (se detiene sin reintentar)`. Vendor restaurado
+  (`aicusbwifi/oem410.inf`) y `result=0` en ambas. Sin instalador ni
+  commit/push.
+- Decision 23/12 (usuario): Pixie se queda como esta. Es automatico dentro
+  de cada intento cuando hay material (M4/M6 -> mitades en enrollee;
+  M1/M3/M5/M7 -> `pixie_recover_pin` en registrador) y el boton «Pixie live
+  (registrador)» sigue como disparador manual de diagnostico. NO se
+  automatiza el registrador en Auto: medido sin M1-M7 contra los APs
+  probados (son registradores) y sumaria 60-90 s sin PSK esperada.
+- Revision posterior 23/12 (usuario pide Pixie a full e integrado): se
+  implementa la busqueda de semilla PRNG y la fase Pixie en Auto. Ver cont.256.
+
+## 2026-12-23 (cont.256) - Pixie a full: busqueda de semilla PRNG + integracion en Auto
+
+- Revision: `pixie_recover_pin` solo era la fase final (mitades con E-S1/E-S2
+  conocidos). El Pixie real (pixiewps) recupera del PRNG debil del AP su
+  clave privada DH y sus nonces; sin ese paso no hay PIN que descubrir contra
+  un AP de terceros.
+- wps_proto.rs: `PixiePrng` (Sha256Ctr, Mt19937 con MT19937 real),
+  `dh_order()` (q=(p-1)/2), `pixie_prng_stream` (32 B privada + 16 E-S1 +
+  16 E-S2), `PixieSeedHit`, `pixie_recover_from_seeds` (semilla -> privada ->
+  `g^priv mod p` vs PKE -> AuthKey/E-S -> mitades contra E-Hash1/2),
+  `RegistrarSession::set_pin` y `pixie_recover_pin_from_seeds`.
+- Tests nuevos (aic_fw 80): `pixie_seed_search_recovers_pin_from_weak_prng`,
+  `pixie_seed_search_mt19937_model`, `registrar_seed_search_recovers_unknown_pin`
+  (M1+M3 -> semilla -> PIN 12345670 -> M4-M7 con el PIN recuperado).
+- aic_fw.rs: `wps_registrar_attempt` corre la busqueda tras M3 si
+  `AIC_WPS_PIXIE_SEEDS`>0 (modelo `AIC_WPS_PIXIE_MODEL`, inicio
+  `AIC_WPS_PIXIE_SEED_START`); el CLI acepta `pin=pixie` (placeholder).
+- usb_raw.rs: `aic_wps_registrar_probe` acepta PIN vacio/«pixie» y pasa la
+  ventana desde config (`wps.pixieSeedCount` 3600, `pixieSeedWindowSecs`
+  3600, `pixiePrng` sha256); mensaje distingue `pixie_seed=`.
+- app.js: Auto lanza la fase Pixie (registrador) tras el WPS enrollee; el
+  boton manual acepta PIN vacio. index.html: texto del panel.
+- Limite honesto: la recuperacion real por semilla no se puede validar sin
+  un AP vulnerable (PRNG debil) actuando como enrollee; los APs medidos son
+  registradores y no mandan M1/M3 al registrador. No se simula PSK.
+- Verificacion: `npm run lint` 92/90/131 (4/4), `npx vite build` OK,
+  `cargo test --lib` 126/8, `cargo test --bin aic_fw` 80, `cargo clippy
+  --release --lib -- -D warnings` 0, release (src-tauri y aic_fw) 0 warnings.
+  Sin commit/push ni instalador nuevo.
+
+## 2026-12-23 (cont.257) - Revision de integracion UI/automatizacion de la fase Pixie
+
+- Orden del flujo Auto: la fase Pixie (registrador + busqueda de semilla) se
+  ejecuta ahora tambien en el modo solo WPS antes de cerrar el flujo, y se
+  salta si el usuario cancelo el bucle (`wpsRes.cancelled`), si ya hay PIN
+  (`wpsRes.pin`) o si `wps.pixieAuto` es false (config, default true).
+- Detener operativo durante la fase Pixie: la UI marca `_aicWpsLoopBusy` y
+  habilita el boton mientras corre; `aic_wps_registrar_probe` usa el mismo
+  fichero de cancelacion (`-CancelPath`) que el bucle, y el worker busca por
+  trozos de 500 semillas comprobando `wps_cancel_requested()` y logueando
+  `AIC_WPS_REG pixie_progress`.
+- Auditoria profunda posterior: la busqueda no respetaba el deadline del
+  intento (solo cancelacion), con lo que podia comerse el intercambio WPS.
+  Corregido: el bucle de trozos comprueba `Instant::now() < deadline` y
+  loguea `AIC_WPS_REG pixie_budget agotado` si queda rango sin probar.
+- Limpieza UI: eliminado `aic-wps-own` (elemento inexistente en index.html)
+  de `aicWpsProbe` y `aicWpsPinLoop`; la sonda conserva la validacion
+  7-8 digitos o pbc.
+- Verificacion: `npm run lint` 92/90/131 (4/4), `npx vite build` OK,
+  `cargo test --lib` 126/8, `cargo test --bin aic_fw` 80, `cargo clippy
+  --release --lib -- -D warnings` 0, release (src-tauri y aic_fw) 0 warnings.
+  Sin prueba al aire nueva (requiere AP vulnerable/enrollee) ni instalador.
+
+## 2026-12-23 (cont.258) - PBC primero en el flujo WPS automatico
+
+- Pedido del usuario tras el analisis: probar la ventana PBC antes del bucle PIN
+  cuando el AP anuncia PBC (o no se midieron metodos). Config `wps.pbcFirst`
+  (default true) en config/uifipill.json; sin hardcode.
+- app.js simpleAttack: 1) sonda PBC (`aic_wps_probe pin:'pbc'`); si obtiene
+  PIN/PSK se usa y no se lanza el bucle; 2) si no, bucle PIN por mitades (solo
+  si hay metodos PIN o no medidos). Con solo PBC el resultado PBC es el final.
+  El modo solo WPS sigue el mismo orden.
+- Riesgo documentado: algunos APs penalizan intentos PBC fallidos con bloqueo
+  temporal; se puede desactivar con `wps.pbcFirst=false`.
+- Verificacion: lint 92/90/131 (4/4), vite build OK, app_config test OK.
+
+## 2026-12-23 (cont.259) - Release 1.0.141: bump/commit/push
+
+- Bump 1.0.140 -> 1.0.141 en package.json, package-lock.json,
+  src-tauri/Cargo.toml, src-tauri/Cargo.lock (solo el paquete uifipill) y
+  src-tauri/tauri.conf.json.
+- Contenido: flujo automatico WPS (M2D y falta de respuesta EAP se detienen
+  sin reintentar; gate `wps.responseTimeoutMs`), recuperacion de PIN offline
+  en enrollee, Pixie por semilla integrado en el registrador y en Auto,
+  PBC primero (`wps.pbcFirst`), retirada de la UI/comando manual de Pixie
+  offline, mensajes honestos y docs sincronizadas.
+- Verificacion antes de commit: lint 92/90/131 (4/4), vite OK, cargo test
+  --lib 126/8, cargo test --bin aic_fw 80, clippy --lib 0, release
+  (src-tauri y aic_fw) 0 warnings.
+- Sin instalador 1.0.141 (el 1.0.140 sigue instalado).

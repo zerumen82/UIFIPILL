@@ -9,8 +9,17 @@
 > `brute_second_half` (R-Hash1/R-Hash2 de M4/M6) y en `aic_fw.rs` se sigue con
 > M5/M7 cuando el PIN es desconocido (`brute_force_recovers_pin_from_m4_m6`).
 > Límite medido: sagemcomDEF0 y La Fory responden M2D porque su registrador no
-> tiene sesión WPS abierta (botón/PIN del panel). Verde: `cargo test --bin
-> aic_fw` 74, `cargo test --lib` 126/8, clippy lib 0, release 0 warnings.
+> tiene sesión WPS abierta (botón/PIN del panel).
+> **Actualización 23/12 (flujo automático, local sin commitear):** M2D ya no se
+> reintenta: tras WSC_ACK el intento termina con razón `M2D …` y el bucle
+> aborta; nuevo gate de respuesta EAP (`wps.responseTimeoutMs` 6000, env
+> `AIC_WPS_RESPONSE_TIMEOUT_MS`) corta con `sin_respuesta_eap` si el AP no
+> muestra Identity/WSC_Start/M2/M2D en la ventana; `retry_inconclusive` solo
+> repite con progreso real (M2/M4/M6/M8); se retiró el bucle de reset de 10 s
+> tras M2D y el botón/comando manual «Pixie offline» de la UI (el core
+> `pixie_recover_pin` y el worker `pixie` siguen). Verde: `cargo test --bin
+> aic_fw` 77, `cargo test --lib` 126/8, clippy lib 0, release 0 warnings,
+> lint 92 invokes / 90 onclicks / 131 handlers.
 
 > **NOTA 2026-12-18 (estado real: 1.0.127 + sonda SM_CONNECT al aire; sustituye el estado de árbol de la nota 2026-12-17):**
 > `master` = `origin/master` = `72c48c5` (pusheado), árbol de trabajo **limpio**.
@@ -674,7 +683,7 @@ está cerrada (D-05, 2026-11-19).
 1. **Verificación obligatoria tras tocar código**: `npm run lint` + `npx vite build`
    + `cd src-tauri && cargo build --release` (**0 warnings**) + `cargo test --lib`
    (126 passed / 8 ignored el 2026-12-22; `cargo test` completo 126 lib + 2
-   integración; `aic_fw` 70; `rt3070_wps` 28 — los `hw_*` exigen HW; `cargo test`
+   integración; `aic_fw` 77 passed; `rt3070_wps` 28 — los `hw_*` exigen HW; `cargo test`
    completo incluye 2 tests de conversión pcap→22000 y también pasa). Entorno: el runner corta a
    ~30 s y mata el árbol de procesos → builds largos con `schtasks /create + /run`
    y sondeo del log.
@@ -722,23 +731,17 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-22, revisión doc + fix 1.0.139)
+## Estado actual (act. 2026-12-23, 1.0.141: flujo automático WPS + Pixie integrado)
 
-- **Versión / git.** Manifests en **1.0.139** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `d29042b`
-  (`1.0.139: full association setup in aic_wps_registrar branch`) =
-  `origin/master`. Encima de `32bc521`: `dc5142bf`…`3548be6` (1.0.127-1.0.129),
-  `248a107`/`af7e154`/`f03ca00`/`f5147df` (1.0.130-1.0.133), `3b5279d`
-  (1.0.136 con 1.0.135/Pixie offline), `60ae71e` (1.0.137), `76bb663` (1.0.138)
-  y `d29042b` (1.0.139). El commit 1.0.139 no actualizó docs; esta revisión
-  sincroniza AGENTS/memory/WPS_E2E/spec/README y corrige el worker (`rng`
-  duplicado + `assoc_ok` reasignado; 0 warnings). Esos cambios de docs y worker
-  están **locales sin commitear** (no commit/push sin petición). Ver memory
-  cont.252.
-- **Instalador.** `UIFIPILL_1.0.126_x64-setup.exe` (72.774.514 B, 2026-12-13
-  21:05) corresponde al checkpoint cont. 111 (columna WPS de detección y
-  cazador). **No** incluye los commits E0-46 posteriores ni la 1.0.127 a
-  1.0.139. Sin instalador nuevo.
+- **Versión / git.** Manifests en **1.0.141** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); base `e4be0bc`
+  (1.0.140) = `origin/master` antes de este commit. Este commit 1.0.141
+  incluye el flujo automático WPS (M2D/sin respuesta sin reintento, gate de
+  respuesta EAP), la búsqueda de semilla Pixie integrada, PBC primero y la
+  retirada de la UI manual de Pixie offline. Ver memory cont.255-259.
+- **Instalador.** `UIFIPILL_1.0.140_x64-setup.exe` (72.876.452 B, 2026-12-23
+  02:11) corresponde a `e4be0bc` y está instalado. **No** incluye la 1.0.141:
+  no hay instalador de esta versión hasta reconstruirlo.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
   `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
@@ -782,27 +785,58 @@ está cerrada (D-05, 2026-11-19).
   (el RSN real del beacon en el AssocReq impedía la asociación); el modo
   registrador no recibe M1–M7 del AP (es registrador, no enrollee) y reporta
   `assoc=Some(0)` sin PSK. `M2D`/sin PSK sigue en el camino enrollee.
+  **Flujo automático (23/12, local):** en `aic_fw.rs` el M2D válido se contesta
+  con WSC_ACK y termina el intento (`inconclusive = "M2D …"`), sin el bucle de
+  reset de 10 s; nuevo gate de respuesta EAP (`wps.responseTimeoutMs` 6000,
+  env `AIC_WPS_RESPONSE_TIMEOUT_MS`, clampeado al stepTimeout) corta con
+  `sin_respuesta_eap` si el AP no muestra Identity/WSC_Start/M2/M2D; el
+  reintento del mismo PIN (`wps_should_retry_inconclusive`) solo procede con
+  M2/M4/M6/M8. `usb_raw.rs` pasa la ventana al worker en `aic_wps_probe` y
+  `aic_wps_pin_loop` y traduce M2D/sin respuesta; en Auto, si el WPS no
+  responde se cae al handshake en ~6 s. `simpleAttack` solo lanza WPS en Auto
+  si `wps_known && !wps_locked` y ConfigMethods anuncian PIN/PBC (o no se
+  midieron); con solo PBC sonda `pin:'pbc'`. Retirado el botón y comando
+  manual «Pixie offline» de la UI (`aicWpsPixie`/`aic_wps_pixie`); el core
+  `pixie_recover_pin` y el worker `pixie` siguen. Decisión 23/12: Pixie corre
+  automático dentro de cada intento con material (M4/M6 enrollee; M1/M3/M5/M7
+  registrador) y el botón «Pixie live (registrador)» sigue como disparador
+  manual; el registrador NO se automatiza en Auto (medido sin M1–M7 contra
+  APs registradores, sumaría 60–90 s sin PSK).
+  **Revisión posterior 23/12 (Pixie a full, pedido del usuario):** se añade la
+  búsqueda de semilla del PRNG del AP en `wps_proto` (`PixiePrng` sha256/mt,
+  `pixie_recover_from_seeds`, `RegistrarSession::set_pin`/
+  `pixie_recover_pin_from_seeds`) y Auto lanza la fase Pixie (registrador)
+  tras el WPS enrollee; `aic_wps_registrar_probe` acepta PIN vacío. Límite:
+  sin un AP vulnerable/enrollee no se puede validar al aire (los medidos son
+  registradores). Ver memory cont.256.
+  **Revisión de integración 23/12 (cont.257):** la fase Pixie corre también en
+  modo solo WPS y se salta si se canceló o ya hay PIN; `wps.pixieAuto`
+  (default true) la controla; Detener funciona durante la fase (mismo fichero
+  de cancelación, búsqueda por trozos con `pixie_progress`); retirado el
+  `aic-wps-own` inexistente. **PBC primero (cont.258):** si el AP anuncia PBC
+  (o no se midieron métodos), Auto y solo-WPS sondan PBC antes del bucle PIN
+  (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD `d29042b` limpio antes de esta revisión; ahora
-  tiene cambios locales sin commitear (`AGENTS.md`, `memory.md`,
-  `docs/WPS_E2E.md`, `spec/02-REQUISITOS.md`, `spec/03-PENDIENTES.md`,
-  `README.md`, `spec/00-PRINCIPIOS.md`, `spec/01-ARQUITECTURA.md`,
-  `spec/04-EJERCITO.md`, `driver_re/usb_tx/src/aic_fw.rs`,
-  `src-tauri/src/usb_raw.rs`). Sin instalador.
-- **Verificación 2026-12-22 (árbol 1.0.139 + fix):** `npm run lint` OK (93
-  invokes / 91 onclicks / 132 handlers, 4/4 policy); `npx vite build` OK;
-  `cargo test` completo 126 lib + 2 integración; `cargo test --lib` **126
-  passed / 8 ignored**; `cargo test --bin aic_fw` **70 passed**; `cargo test
-  --bin rt3070_wps` 28 passed; `cargo clippy --release --lib -- -D warnings`
-  0 warnings; `cargo build --release` (src-tauri y `--bin aic_fw`) 0 warnings.
-  Ojo: `cargo clippy --release --bin aic_fw -- -D warnings` falla en lints
-  previos del worker/`wps_proto` (sin nuevos); el build sí es limpio.
-  Prueba al aire 22/12 23:44 (wpsreg, `sagemcomDEF0` 2412 MHz): `raw_assoc`
-  intento 2 `assoc_ok=true status=Some(0)` (1.º falla, igual que el control
-  `wpsprobe` que asocia en intento 2 y recibe M2D cfg_error=0), `assoc=Some(0)`
-  reportado; sin M1–M7/PSK (el AP es registrador, no enrollee). Vendor
-  restaurado (`aicusbwifi/oem410.inf`). Sin instalador nuevo ni commit.
+- **Árbol de trabajo:** HEAD `e4be0bc`; cambios locales sin commitear del flujo
+  automático WPS: `driver_re/usb_tx/src/aic_fw.rs`, `src-tauri/src/usb_raw.rs`,
+  `src-tauri/src/app_config.rs`, `src-tauri/src/lib.rs`, `src/app.js`,
+  `index.html`, `config/uifipill.json` y docs. Sin instalador nuevo.
+- **Verificación 2026-12-23 (árbol 1.0.140 + flujo automático):** `npm run lint`
+  OK (92 invokes / 90 onclicks / 131 handlers, 4/4 policy; se retiró el invoke
+  `aic_wps_pixie` y el onclick `aicWpsPixie`); `npx vite build` OK; `cargo test`
+  completo 126 lib + 2 integración; `cargo test --lib` **126 passed / 8
+  ignored**; `cargo test --bin aic_fw` **77 passed**; `cargo clippy --release
+  --lib -- -D warnings` 0 warnings; `cargo build --release` (src-tauri y `--bin
+  aic_fw`) 0 warnings. Ojo: `cargo clippy --release --bin aic_fw -- -D warnings`
+  sigue fallando en lints previos del worker/`wps_proto` (sin nuevos); el build
+  sí es limpio. Medido al aire 23/12 con la build nueva (La Fory 3H
+  D8:A7:56:31:BF:13 2412, UAC): assoc try=1 status=Some(0), M2D -> WSC_ACK
+  (txdone) y `AIC_WPS_LOOP_STOP loop=aborted attempts=1 reason=M2D del AP
+  (cfg_error=0) … (se detiene sin reintentar)` 2 ms después, sin los 3
+  reintentos previos; vendor restaurado y `result=0` en sonda y bucle.
+  Logs `C:\Users\Public\aic_wpsprobe_auto_fory_pbc.log` y
+  `aic_wpsloop_auto_fory.log`.
 
 ### Histórico conservado (act. 2026-10-06, cont. 5)
 

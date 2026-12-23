@@ -204,3 +204,41 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
 - D-04 sigue abierta: bloqueo AP-side (M2D cfg_error=0, sin M4/M6/M8/PSK);
   la asociación raw del modo registrador está validada al aire. Sin
   instalador nuevo ni commit/push.
+
+## 2026-12-23 - Flujo automatico WPS + retirada de Pixie offline manual (local, sin commit/push)
+
+- M2D ya no se reintenta: WSC_ACK y fin del intento (`inconclusive = "M2D
+  ..."`); se elimino el bucle de reset de sesion de 10 s tras M2D. Gate de
+  respuesta EAP (`wps.responseTimeoutMs: 6000`, env
+  `AIC_WPS_RESPONSE_TIMEOUT_MS`) corta con `sin_respuesta_eap` si el AP no
+  muestra Identity/WSC_Start/M2/M2D. `wps_should_retry_inconclusive` solo
+  repite el PIN con M2/M4/M6/M8.
+- `usb_raw.rs` pasa la ventana en `aic_wps_probe`/`aic_wps_pin_loop` y
+  distingue M2D/sin respuesta en los mensajes; `app_config.rs` testea la clave.
+- UI: retirado boton «Pixie offline» y `aicWpsPixie`; comando Tauri
+  `aic_wps_pixie` y registro en `lib.rs` eliminados (core
+  `pixie_recover_pin` y worker `pixie` siguen). Auto lanza WPS solo con WPS
+  activo, no bloqueado y metodos usables; ConfigMethods 0x0000 -> handshake.
+- Verificacion: lint 92/90/131 (4/4), vite OK, cargo test 126 lib + 2
+  integracion (8 ignored), aic_fw 77, clippy --lib 0, release 0 warnings.
+- D-04 sigue abierta: bloqueo AP-side (M2D sin M4/M6/M8/PSK). Medido al aire
+  23/12 (La Fory 3H 2412, build nueva): assoc try=1 status=Some(0), M2D ->
+  WSC_ACK y `AIC_WPS_LOOP_STOP ... attempts=1 reason=M2D ...` en ~2 ms, sin
+  los 3 reintentos previos; vendor restaurado, result=0. Sin instalador nuevo.
+- Decision 23/12 (usuario): Pixie automatico dentro de cada intento (M4/M6
+  enrollee; M1/M3/M5/M7 registrador) y boton «Pixie live (registrador)»
+  manual de diagnostico; el registrador NO se automatiza en Auto (medido sin
+  M1-M7 contra APs registradores, sumaria 60-90 s sin PSK).
+- Revision posterior 23/12: el usuario pidio Pixie a full y totalmente
+  integrado. Se anade la busqueda de semilla PRNG en wps_proto (modelos
+  sha256/mt, `pixie_recover_from_seeds`, `RegistrarSession::set_pin`/
+  `pixie_recover_pin_from_seeds`) y Auto lanza la fase Pixie tras el WPS
+  enrollee; `aic_wps_registrar_probe` acepta PIN vacio. Limite: sin AP
+  vulnerable/enrollee no se puede validar al aire. Ver memory cont.256.
+- Revision de integracion 23/12 (cont.257): fase Pixie tambien en modo solo
+  WPS, saltada si se cancelo o ya hay PIN; `wps.pixieAuto` (default true);
+  Detener operativo durante la fase (mismo fichero de cancelacion, busqueda
+  por trozos con `pixie_progress`); retirado `aic-wps-own` inexistente.
+- PBC primero 23/12 (cont.258): con PBC anunciado (o metodos sin medir) se
+  sondea PBC antes del bucle PIN en Auto y solo-WPS; `wps.pbcFirst` (default
+  true). Riesgo: APs que bloquean tras PBC fallido -> desactivar por config.

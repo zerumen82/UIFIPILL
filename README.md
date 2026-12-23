@@ -7,11 +7,11 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)](#requisitos)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2-orange?logo=tauri)](#arquitectura)
 [![Frontend](https://img.shields.io/badge/frontend-Vanilla%20JS-F7DF1E?logo=javascript)](#arquitectura)
-[![Version](https://img.shields.io/badge/version-1.0.139-0a7)](#instalación)
+[![Version](https://img.shields.io/badge/version-1.0.141-0a7)](#instalación)
 [![License](https://img.shields.io/badge/license-unspecified-lightgrey)](#licencia-y-política)
 [![Scope](https://img.shields.io/badge/scope-authorized)](#política-de-uso)
 
-**Scan · modo monitor · captura PMKID/handshake · crack hashcat · WPS nativo (asociación raw OTA + Pixie offline; PSK pendiente del AP) · keygen · deauth AIC8800D80 (WinUSB reversible)**
+**Scan · modo monitor · captura PMKID/handshake · crack hashcat · WPS nativo (asociación raw OTA; PSK pendiente del AP) · keygen · deauth AIC8800D80 (WinUSB reversible)**
 **Sin éxitos simulados · restauración reversible del driver**
 
 [Funciones](#funciones) · [Qué está medido](#qué-está-confirmado-al-aire-medido) · [Deauth AIC8800D80](#deauth-en-5-ghz-con-aic8800d80) · [Build](#build) · [Instalación](#instalación) · [Arquitectura](#arquitectura) · [Política](#política-de-uso) · [Spec SDD](#documentación)
@@ -68,7 +68,7 @@ flowchart LR
 | **Captura** | pasiva Npcap; `native_capture`; **PMKID + handshake EAPOL**; auto-convierte `.22000` |
 | **Crack** | hashcat `-m 22000`, **conversor `.22000` nativo en Rust** (MIC real + ESSID); éxito = `.cracked` |
 | **Ataques** | deauth/disassoc/fakeauth/arp-replay/chopchop/cafe-latte/fragment-inject; beacon-flood; rogue-AP; injection-test |
-| **WPS** | wash detecta (RT73 y scan AIC). Reaver/bully no pueden inyectar en Windows (Npcap #85). E0-46 nativo en código: bucle PIN por mitades + PBC + Pixie offline (1.0.136) + registrador `aic_wps_registrar`/UI (1.0.138) + setup de asociación completo (1.0.139). Asociación 802.11 raw confirmada OTA (cont.208-215) y validada en el modo registrador 1.0.139 (raw assoc intento 2, status 0 con RSN genérico, cont.253); el AP responde M2D (cfg_error 0) y no concede M4/M6/M8: sin PSK real todavía. Éxito solo con PSK real de M8 |
+| **WPS** | wash detecta (RT73 y scan AIC). Reaver/bully no pueden inyectar en Windows (Npcap #85). E0-46 nativo en código: bucle PIN por mitades + PBC + Pixie offline (1.0.136) + recuperación offline de PIN desde M4/M6 (1.0.140; sin botón manual de Pixie offline desde 23/12) + registrador `aic_wps_registrar`/UI (1.0.138) + setup de asociación completo (1.0.139). Asociación 802.11 raw confirmada OTA (cont.208-215) y validada en el modo registrador 1.0.139 (raw assoc intento 2, status 0 con RSN genérico, cont.253); el AP responde M2D (cfg_error 0) y no concede M4/M6/M8: sin PSK real todavía. En Auto el WPS solo se lanza si la red lo anuncia activo con métodos usables y se corta sin reintentos ante M2D o falta de respuesta EAP (continúa el handshake). Éxito solo con PSK real de M8 |
 | **Keygen** | routers Comtrend + Thomson |
 | **USB crudo RT3070** | WinUSB: init (sin kick `FIRMWARE(8)`), scan hopping, sniff/captura, preflight canal, restore. TX/deauth: hitos medidos 2026-09/10; re-medición 2026-12 de esta unidad sin TX radiante (ver tabla y D-04) |
 | **AIC8800D80** | fullmac `txdesc_api` + EP1; **TX 5 GHz**; **spoofing de SA**; **deauth 2,4/5 GHz**; rebind reversible `aicusbwifi/oem410.inf` ↔ WinUSB |
@@ -183,9 +183,9 @@ monitor confirmada al aire (cont.208-215) con M1/M2D del AP, y en el modo
 registrador 1.0.139 la asociación raw asocia en el intento 2 (status 0,
 `assoc=Some(0)`, cont.253), pero el registrador WPS no concede M4/M6/M8
 (M2D, cfg_error 0) y `SM_CONNECT` sigue
-sin emitir Auth/Assoc (IND status=1). WPS nativo y Pixie offline están en
-código (1.0.136-1.0.139), sin PSK real todavía; la detección WPS sí funciona.
-Ver `AGENTS.md` + `memory.md` cont. 208-252.
+sin emitir Auth/Assoc (IND status=1). WPS nativo está en
+código (1.0.136-1.0.140), sin PSK real todavía; la detección WPS sí funciona.
+Ver `AGENTS.md` + `memory.md` cont. 208-255.
 
 ---
 
@@ -214,16 +214,17 @@ no fake · local-first · **bitácora `memory.md`** · verificación tras tocar 
 Instalador **NSIS** generado en `src-tauri/target/release/bundle/nsis/`:
 
 ```
-UIFIPILL_1.0.126_x64-setup.exe
+UIFIPILL_1.0.140_x64-setup.exe
 ```
 
 Instala `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,
 `aic_fw.exe`, `aic_deauth.ps1`, paquete WinUSB AIC, Npcap runtime, DLLs). NSIS **aplana**
 recursos en `<inst>\_up_\...` (cubierto por `install_dirs` / `resolve_bin_abs` /
-`usb_tx_root`). Ese exe es el del **2026-12-13 21:05** (cont. 111: columna WPS
-y cazador). Los commits E0-46 posteriores (1.0.127 a 1.0.139, incluidos Pixie
-offline, registrador WPS y setup de asociación) **no** están incluidos en ese
-instalador; no hay instalador nuevo de la 1.0.139.
+`usb_tx_root`). Ese exe (2026-12-23 02:11, 72.876.452 B) corresponde al commit
+`e4be0bc` (1.0.140) y está instalado. La versión actual del código es
+**1.0.141** (flujo automático WPS con parada honesta ante M2D/sin respuesta,
+Pixie por semilla integrado y PBC primero), **sin instalador**: se construye
+con `npx tauri build --bundles nsis`.
 
 ---
 
