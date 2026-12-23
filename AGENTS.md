@@ -1,5 +1,17 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-23 (versión 1.0.140 — M2D→WSC_ACK al aire + recuperación offline de PIN):**
+> Enrollee WPS: corregido `parse_eapol_eap` (HT Control con Order) y añadido
+> `M2D → WSC_ACK` (opcode de control real, no EAP-Success). Medido al aire
+> contra La Fory 3H (PBC): el AP manda M2D y el worker lo ACKea
+> (`wsc_ack_sent len=60 tx=cfm(txdone=true)`); las tramas data restantes eran
+> tráfico de grupo cifrado. Nuevo en `wps_proto.rs`: `brute_first_half` /
+> `brute_second_half` (R-Hash1/R-Hash2 de M4/M6) y en `aic_fw.rs` se sigue con
+> M5/M7 cuando el PIN es desconocido (`brute_force_recovers_pin_from_m4_m6`).
+> Límite medido: sagemcomDEF0 y La Fory responden M2D porque su registrador no
+> tiene sesión WPS abierta (botón/PIN del panel). Verde: `cargo test --bin
+> aic_fw` 74, `cargo test --lib` 126/8, clippy lib 0, release 0 warnings.
+
 > **NOTA 2026-12-18 (estado real: 1.0.127 + sonda SM_CONNECT al aire; sustituye el estado de árbol de la nota 2026-12-17):**
 > `master` = `origin/master` = `72c48c5` (pusheado), árbol de trabajo **limpio**.
 > Versión en manifests **1.0.127** (`72c48c5`). Encima de `32bc521`:

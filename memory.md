@@ -8323,3 +8323,31 @@ px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed
   spec/02, spec/03, docs/WPS_E2E, memory). Sin commit/push ni instalador
   nuevo (UIFIPILL_1.0.126_x64-setup.exe sigue siendo el ultimo).
 
+## 2026-12-23 (cont.254) - 1.0.140: M2D→WSC_ACK al aire + recuperacion offline de PIN (M4/M6)
+
+- Diagnostico: el AP mandaba tramas data que no se parseaban. Se anadio
+  `AIC_WPS_PROBE data_ap fc/len/prot/snap_at/head` y `parse_eapol_eap` ahora
+  descuenta el HT Control cuando la trama lleva Order (igual que
+  `eapol_key`).
+- Medido al aire (La Fory 3H, PBC, 2412, `aic_wpsprobe_dbg_fory_pbc.log`):
+  raw_assoc try=1 OK, Identity + WSC_Start, M1 397 B y el AP respondio
+  **M2D 4 veces**; el worker respondio **WSC_ACK** (`m2d cfg_error=0
+  enrollee_nonce_ok=true wsc_ack_sent len=60 tx=cfm(txdone=true status=1)`).
+  Las tramas `data_ap` restantes eran trafico de grupo cifrado (prot=1), no
+  EAPOL.
+- `wps_proto.rs` (via enrollee): `brute_first_half` (10.000 mitades desde
+  R-Hash1 del M4) y `brute_second_half` (checksum con P1 + fallback 4
+  digitos desde R-Hash2/R-S2 del M6), campo `p1_found`. Test
+  `brute_force_recovers_pin_from_m4_m6`: con PIN falso recupera 1234/5670 y
+  completa M7-M8 hasta la PSK.
+- `aic_fw.rs`: `FirstHalfMismatch` en M4 → P1 offline y sigue con M5;
+  `SecondHalfMismatch` en M6 → P2 offline y M7. Ya no hace falta conocer el
+  PIN una vez el AP manda M2.
+- Limite honesto medido: sagemcomDEF0 y La Fory responden M2D porque su
+  registrador no tiene sesion WPS abierta (boton WPS / PIN del panel). Sin
+  M2 no hay material atacable; no es un fallo del worker.
+- Verificacion: `cargo test --bin aic_fw` **74**; `cargo test --lib` **126
+  passed / 8 ignored**; `cargo clippy --release --lib -- -D warnings` 0;
+  release (src-tauri y aic_fw) 0 warnings. Version **1.0.140** en
+  manifests y locks (package-lock sincronizado 1.0.126→1.0.140).
+
