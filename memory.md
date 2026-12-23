@@ -8481,4 +8481,23 @@ px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed
 - Verificacion antes de commit: lint 92/90/131 (4/4), vite OK, cargo test
   --lib 126/8, cargo test --bin aic_fw 80, clippy --lib 0, release
   (src-tauri y aic_fw) 0 warnings.
-- Sin instalador 1.0.141 (el 1.0.140 sigue instalado).
+- Instalador 1.0.141 generado e instalado (`/S`, currentUser) el 23/12:
+  `src-tauri/target/release/bundle/nsis/UIFIPILL_1.0.141_x64-setup.exe`
+  (72.867.032 B); `uifipill.exe` ProductVersion 1.0.141 en
+  `%LOCALAPPDATA%\UIFIPILL`, registro «UIFIPILL 1.0.141», `aic_fw.exe`
+  instalado idéntico SHA256 al del repo (63966DE1...A03E).
+
+## 2026-12-23 (cont.260) - Bateria de variantes EAPOL al aire (La Fory 3H, PBC)
+
+- 5 variantes en un solo UAC (`wps_variants_fory.ps1`, logs
+  `C:\Users\Public\aic_wpsvar_v*.log`), asociacion raw OK en todas
+  (status_code=Some(0)):
+  - v0_base (monitor vif, MGMT+staid FF): estart txdone, Identity, M1 TX,
+    M2D cfg_error=0, WSC_ACK txdone.
+  - v1_sta (vif STA, MGMT+staid FF): identico: Identity, M1 TX, M2D + ACK.
+  - v2_plain (monitor, sin MGMT, staid 0): estart=sin-cfm (el chip no acepta
+    la cola data sin el flag MGMT); sin EAP/Identity.
+  - v3_sta_plain y v4_sta_plain_fixed: igual, sin-cfm y sin EAP.
+- Conclusion medida: la vif (monitor o STA) no cambia nada; el flag MGMT es
+  lo que permite TX. Ninguna variante obtiene M2: el AP responde M2D
+  (registrador sin sesion WPS). No hay mejora que dependa de nosotros.

@@ -2066,10 +2066,12 @@ pub async fn aic_wps_probe(
     } else if sum.eap_fail {
         "❌ El AP terminó el EAP con failure (WPS rechazado o intento bloqueado).".into()
     } else if !sum.m2 {
-        if combined.contains("AIC_WPS_PROBE m2d") || combined.contains("M2D") {
-            "⚠️ El AP respondió M2D (registrador WPS sin sesión activa ahora; no concede PIN). El WSC_ACK se envió automáticamente y la sonda se detuvo sin reintentar; sin M2 no hay M4/M6. No es fallo del PIN ni del código.".into()
-        } else if combined.contains("sin_respuesta_eap") {
+        // Orden: `sin_respuesta_eap` antes que M2D; su explicación parentética
+        // menciona «M2D» y antes se confundía con una respuesta M2D real.
+        if combined.contains("sin_respuesta_eap") {
             "⚠️ Asociado, pero el AP no respondió al inicio WPS dentro de la ventana de respuesta (sin EAP-Request/Identity/WSC_Start/M2/M2D → no hubo M1→M2). No es fallo del PIN ni del código.".into()
+        } else if combined.contains("AIC_WPS_PROBE m2d") {
+            "⚠️ El AP respondió M2D (registrador WPS sin sesión activa ahora; no concede PIN). El WSC_ACK se envió automáticamente y la sonda se detuvo sin reintentar; sin M2 no hay M4/M6. No es fallo del PIN ni del código.".into()
         } else {
             "⚠️ Asociado, pero el AP no respondió al inicio WPS (sin EAP-Request/Identity → no hubo M1→M2). No es fallo del PIN ni del código.".into()
         }
@@ -2590,10 +2592,11 @@ pub async fn aic_wps_pin_loop(
     } else if let Some(reason) = stop_reason {
         let reason_low = reason.to_lowercase();
         let m2d_seen = combined.contains("AIC_WPS_PROBE m2d");
-        if reason_low.contains("m2d") {
-            format!("⚠️ El AP respondió M2D ({}): registrador WPS sin sesión activa ahora; no concede PIN. El WSC_ACK se envió automáticamente y el intento se detuvo sin reintentar; sin M2 no hay M4/M6. No es fallo del PIN ni del código.", reason)
-        } else if reason_low.contains("sin_respuesta_eap") || reason_low.contains("sin respuesta eap") {
+        // Orden: `sin_respuesta_eap` antes que M2D (su explicación menciona «M2D»).
+        if reason_low.contains("sin_respuesta_eap") || reason_low.contains("sin respuesta eap") {
             format!("⚠️ El AP no respondió al inicio WPS dentro de la ventana de respuesta (sin EAP-Request/Identity/WSC_Start/M2/M2D → no hubo M1→M2) ({}). Asociación 802.11 correcta; no es fallo del PIN ni del código.", reason)
+        } else if reason_low.contains("m2d") {
+            format!("⚠️ El AP respondió M2D ({}): registrador WPS sin sesión activa ahora; no concede PIN. El WSC_ACK se envió automáticamente y el intento se detuvo sin reintentar; sin M2 no hay M4/M6. No es fallo del PIN ni del código.", reason)
         } else if reason_low.contains("sin m1") || reason_low.contains("identity") {
             let extra = if m2d_seen {
                 " El primer intento sí recibió M2D del AP; después dejó de responder al inicio WPS."
