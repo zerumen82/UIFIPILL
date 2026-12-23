@@ -246,9 +246,26 @@ fn parse_airodump_csv(text: &str) -> Vec<LinuxClient> {
     out
 }
 
+/// Intenta adjuntar la antena a WSL si `usbipd` la detecta y devuelve `true`
+/// si quedó visible como interfaz en `iw dev`.
+fn try_attach_antenna(busid: &str) -> bool {
+    // Reusa el prefijo real de attach: si aparece interfaz, $iface queda
+    // definido y se hace echo "IFACE:..."; si no, SIN_ANTENA + exit 2.
+    let script = format!("{}echo \"IFACE:$iface\"", attach_and_iface(busid));
+    match run_script(&script) {
+        Ok(out) => out.contains("IFACE:") && !out.contains("SIN_ANTENA") && !out.contains("IFACE:\n"),
+        Err(_) => false,
+    }
+}
+
 #[command]
 pub fn linux_engine_status() -> LinuxStatus {
     let d = distro();
+    let busid = match antenna_busid() {
+        Ok(b) => b,
+        Err(e) => return LinuxStatus { ready: false, distro: d, kernel: String::new(), interfaces: vec![], message: format!("❌ {e}") },
+    };
+    let attached = try_attach_antenna(&busid);
     match run_script("uname -r; iw dev 2>/dev/null | awk '/Interface/ {print \"IF:\" $2}'") {
         Ok(out) => {
             let kernel = out.lines().next().unwrap_or("").trim().to_string();
@@ -259,11 +276,17 @@ pub fn linux_engine_status() -> LinuxStatus {
                 .collect();
             let ready = !kernel.is_empty();
             let message = if ready {
+                let antena = if attached {
+                    "antena adjunta (usbip)".to_string()
+                } else {
+                    "antena no detectada en usbipd".to_string()
+                };
                 format!(
-                    "Motor Linux listo: {} · kernel {} · interfaces: {}",
+                    "Motor Linux listo: {} · kernel {} · {} · interfaces: {}",
                     d,
                     kernel,
-                    if interfaces.is_empty() { "ninguna (antena no pasada)".to_string() } else { interfaces.join(", ") }
+                    antena,
+                    if interfaces.is_empty() { "ninguna".to_string() } else { interfaces.join(", ") }
                 )
             } else {
                 format!("Motor Linux no disponible: {}", first_lines(&out, 4))
