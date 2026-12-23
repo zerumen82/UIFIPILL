@@ -2355,7 +2355,7 @@ pub(crate) fn wps_progress_message(p: &WpsProgressLine) -> String {
     }
 }
 
-fn wps_temp_paths() -> (std::path::PathBuf, std::path::PathBuf) {
+pub(crate) fn wps_temp_paths() -> (std::path::PathBuf, std::path::PathBuf) {
     let tmp = std::env::temp_dir();
     let pid = std::process::id();
     (

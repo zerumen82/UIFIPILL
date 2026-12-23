@@ -8599,3 +8599,17 @@ px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed
   Si devuelve PSK se declara crackeada; si PIN, objetivo parcial.
 - Verificacion: lint 97/95/136 (4/4), vite OK, cargo test --lib 131/8,
   clippy --lib 0. Sin commit/push.
+
+## 2026-12-23 (cont.267) - Integracion Linux total: detach, clientes y Detener
+
+- Todos los scripts Linux terminan con `usbip detach -p 0`: la antena vuelve
+  a Windows de forma determinista al acabar cada operacion.
+- Clientes de Linux (airodump) fusionados en `_clientCounts` (route linux):
+  se pintan en la columna de clientes de la tabla, no solo en el log.
+- Detener tambien cancela reaver: el worker Linux corre en background y se
+  mata al aparecer el fichero de cancelacion del bucle WPS
+  (`wps_temp_paths` ahora `pub(crate)`; ruta Windows->WSL con test
+  `windows_path_translates_to_wsl`). La UI habilita el boton durante la fase
+  manual y automatica y reporta «reaver cancelado».
+- Verificacion: lint 97/95/136 (4/4), vite OK, cargo test --lib **132/8**,
+  clippy --lib 0. Instalador 1.0.142 reconstruido con estos cambios.

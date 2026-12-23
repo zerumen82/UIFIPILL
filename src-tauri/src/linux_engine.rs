@@ -115,6 +115,9 @@ fn attach_and_iface(busid: &str) -> String {
 
 const SET_MONITOR: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type monitor 2>/dev/null; ip link set \"$iface\" up; ";
 const SET_MANAGED: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type managed 2>/dev/null; ip link set \"$iface\" up; ";
+/// Devuelve la antena a Windows al terminar la operación (determinista, en vez
+/// de esperar a que WSL se apague sola por inactividad).
+const DETACH: &str = "usbip detach -p 0 2>/dev/null || true; ";
 
 fn first_lines(text: &str, n: usize) -> String {
     text.lines().take(n).collect::<Vec<_>>().join(" | ")
@@ -276,7 +279,7 @@ fn scan_networks_blocking() -> LinuxResult {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
-    let script = format!("{}{}iw dev \"$iface\" scan 2>&1", attach_and_iface(&busid), SET_MANAGED);
+    let script = format!("{}{}iw dev \"$iface\" scan 2>&1; {}", attach_and_iface(&busid), SET_MANAGED, DETACH);
     match run_script(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
@@ -317,9 +320,10 @@ fn wps_scan_blocking(seconds: u64) -> LinuxResult {
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
     let script = format!(
-        "{}{}timeout {secs} wash -i \"$iface\" 2>&1",
+        "{}{}timeout {secs} wash -i \"$iface\" 2>&1; {}",
         attach_and_iface(&busid),
-        SET_MONITOR
+        SET_MONITOR,
+        DETACH
     );
     match run_script(&script) {
         Ok(out) => {
@@ -364,9 +368,10 @@ fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
     };
     let ch_arg = if channel == 0 { String::new() } else { format!("-c {channel} ") };
     let script = format!(
-        "{}{}rm -f /tmp/uifipill_cli-01.csv; timeout {secs} airodump-ng {ch_arg}-i \"$iface\" --output-format csv -w /tmp/uifipill_cli >/dev/null 2>&1; cat /tmp/uifipill_cli-01.csv 2>/dev/null",
+        "{}{}rm -f /tmp/uifipill_cli-01.csv; timeout {secs} airodump-ng {ch_arg}-i \"$iface\" --output-format csv -w /tmp/uifipill_cli >/dev/null 2>&1; cat /tmp/uifipill_cli-01.csv 2>/dev/null; {}",
         attach_and_iface(&busid),
-        SET_MONITOR
+        SET_MONITOR,
+        DETACH
     );
     match run_script(&script) {
         Ok(out) => {
@@ -441,6 +446,16 @@ fn parse_reaver_output(text: &str) -> (Option<String>, Option<String>) {
     (pin, psk)
 }
 
+fn win_path_to_wsl(p: &str) -> String {
+    let b = p.as_bytes();
+    if b.len() >= 3 && b[1] == b':' {
+        let drive = (b[0] as char).to_ascii_lowercase();
+        let rest = p[2..].replace('\\', "/");
+        return format!("/mnt/{drive}{rest}");
+    }
+    p.replace('\\', "/")
+}
+
 fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool, seconds: u64) -> LinuxReaverResult {
     let bssid = bssid.trim().to_lowercase();
     if !valid_mac(&bssid) {
@@ -458,22 +473,36 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
         Ok(b) => b,
         Err(e) => return LinuxReaverResult { message: format!("❌ {e}"), ..Default::default() },
     };
+    // Detener (misma bandera que el bucle WPS): el reaver corre en background
+    // y se mata si aparece el fichero de cancelación.
+    let (_, cancel_file) = crate::usb_raw::wps_temp_paths();
+    let _ = std::fs::remove_file(&cancel_file);
+    let cancel_wsl = win_path_to_wsl(&cancel_file.to_string_lossy());
     let script = format!(
-        "{}{}timeout {secs} reaver -i \"$iface\" -b {bssid} {ch_arg}{pixie_arg}{pin_arg}-vv 2>&1",
+        "{}{}timeout {secs} reaver -i \"$iface\" -b {bssid} {ch_arg}{pixie_arg}{pin_arg}-vv 2>&1 & rpid=$!; \
+         while kill -0 $rpid 2>/dev/null; do \
+           if [ -f '{cancel_wsl}' ]; then kill $rpid 2>/dev/null; echo REAVER_CANCELADO; break; fi; \
+           sleep 1; \
+         done; \
+         wait $rpid 2>/dev/null; {}",
         attach_and_iface(&busid),
-        SET_MONITOR
+        SET_MONITOR,
+        DETACH
     );
     match run_script(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
                 return LinuxReaverResult { message: "❌ Antena no visible en Linux (USB/IP sin adjuntar).".into(), ..Default::default() };
             }
+            let cancelled = out.contains("REAVER_CANCELADO");
             let (pin, psk) = parse_reaver_output(&out);
             let success = pin.is_some() || psk.is_some();
             let message = if let Some(k) = &psk {
                 format!("✅ PSK recuperada: {k}{}", pin.as_ref().map(|p| format!(" (PIN {p})")).unwrap_or_default())
             } else if let Some(p) = &pin {
                 format!("🔑 PIN recuperado: {p} (sin PSK de red en la salida)")
+            } else if cancelled {
+                "⏹ reaver cancelado por el usuario (Detener).".into()
             } else {
                 format!("⚠️ reaver sin PIN/PSK en {secs}s (ver salida)")
             };
@@ -580,6 +609,15 @@ DE:95:FB:BD:D8:44, 2026-12-23 10:00:00, 2026-12-23 10:01:00, -61, 120, 88:0F:A2:
         assert_eq!(psk.as_deref(), Some("mi-clave-real"));
         let (pin2, psk2) = parse_reaver_output("[!] WPS transaction failed (code: 0x02)");
         assert!(pin2.is_none() && psk2.is_none());
+    }
+
+    #[test]
+    fn windows_path_translates_to_wsl() {
+        assert_eq!(
+            win_path_to_wsl("C:\\Users\\x\\AppData\\Local\\Temp\\uifipill_wps_cancel_1.flag"),
+            "/mnt/c/Users/x/AppData/Local/Temp/uifipill_wps_cancel_1.flag"
+        );
+        assert_eq!(win_path_to_wsl("D:\\PROJECTS\\a\\b"), "/mnt/d/PROJECTS/a/b");
     }
 
     #[test]

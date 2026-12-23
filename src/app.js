@@ -5080,6 +5080,9 @@ window.simpleAttack = async function () {
         const linuxCfg = (window._appConfig && window._appConfig.linux) || {};
         if (!window._simpleStop && !wpsHadPin && !wpsCancelled && linuxCfg.autoReaver !== false && ch && ch <= 14) {
           const lsecs = linuxCfg.reaverSeconds || 90;
+          const stopBtn = $('aic-wps-stop');
+          window._aicWpsLoopBusy = true;
+          if (stopBtn) stopBtn.disabled = false;
           try {
             log('[linux] Fase Linux automática: reaver (Pixie) en WSL2, ' + lsecs + ' s…', 'info');
             const lr = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: null, pixie: true, seconds: lsecs });
@@ -5099,6 +5102,9 @@ window.simpleAttack = async function () {
             }
           } catch (e) {
             log('[linux] ' + e, 'warn');
+          } finally {
+            window._aicWpsLoopBusy = false;
+            if (stopBtn) stopBtn.disabled = true;
           }
         }
         log('[WPS] WPS nativo no obtuvo PSK; se continúa con la captura/crack normal.', 'info');
@@ -6893,7 +6899,26 @@ window.linuxClientsScan = async function () {
     const r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: secs });
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
-    ((r && r.clients) || []).slice(0, 20).forEach(c => log('[linux] cliente ' + c.mac + ' en ' + (c.bssid || '?') + ' · ' + c.frames + ' tramas · ' + c.signal + ' dBm', 'info'));
+    const cl = (r && r.clients) || [];
+    if (cl.length) {
+      // Fusiona los clientes de Linux en el mismo estado que usa la tabla
+      // (_clientCounts por BSSID), como la medición pasiva de Windows.
+      const byB = new Map();
+      cl.forEach(c => {
+        const k = String(c.bssid || '').toUpperCase();
+        if (!k || k === '00:00:00:00:00:00') return;
+        const arr = byB.get(k) || [];
+        if (!arr.includes(c.mac)) arr.push(c.mac);
+        byB.set(k, arr);
+      });
+      window._clientCounts = window._clientCounts || {};
+      const stamp = Date.now();
+      byB.forEach((macs, k) => { window._clientCounts[k] = { clients: macs, seconds: secs, route: 'linux', measuredAt: stamp }; });
+      renderRowsKeepSelection(lastNets);
+      refreshSabClients();
+      log('[linux] ' + byB.size + ' red(es) con clientes fusionadas en la tabla.', 'ok');
+    }
+    cl.slice(0, 20).forEach(c => log('[linux] cliente ' + c.mac + ' en ' + (c.bssid || '?') + ' · ' + c.frames + ' tramas · ' + c.signal + ' dBm', 'info'));
     linuxOut((r && r.output) || '');
     return !!(r && r.success);
   } catch (e) {
@@ -6912,6 +6937,9 @@ window.linuxReaverAttack = async function () {
   const secs = parseInt((($('linux-reaver-secs') || {}).value), 10) || 90;
   linuxSetStatus('reaver en curso (' + secs + ' s' + (pixie ? ', Pixie' : '') + ') contra ' + bssid + '…');
   log('[linux] reaver ' + bssid + ' canal ' + (ch || 'auto') + ' ' + secs + 's' + (pixie ? ' -K 1' : '') + (pin ? ' PIN ' + pin.replace(/\d/g, '*') : ''), 'warn');
+  const stopBtn = $('aic-wps-stop');
+  window._aicWpsLoopBusy = true;
+  if (stopBtn) stopBtn.disabled = false;
   try {
     const r = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: pin || null, pixie, seconds: secs });
     linuxSetStatus((r && r.message) || 'sin respuesta');
@@ -6924,6 +6952,9 @@ window.linuxReaverAttack = async function () {
     linuxSetStatus('Error: ' + e);
     log('[linux] ' + e, 'error');
     return false;
+  } finally {
+    window._aicWpsLoopBusy = false;
+    if (stopBtn) stopBtn.disabled = true;
   }
 };
 
