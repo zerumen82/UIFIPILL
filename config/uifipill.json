@@ -46,5 +46,12 @@
     "pixiePrng": "sha256",
     "pixieAuto": true,
     "pbcFirst": true
+  },
+  "linux": {
+    "note": "Motor Linux headless en WSL2: distro mínima importada y antena WiFi USB pasada por USB/IP (usbipd). Las operaciones adjuntan la antena si hace falta y apagan la distro al terminar. autoReaver integra reaver (Pixie) en el ataque automático tras el WPS de Windows; reaverSeconds acota esa fase.",
+    "distro": "uifipill-wps",
+    "antennaId": "148f:2573",
+    "autoReaver": true,
+    "reaverSeconds": 90
   }
 }

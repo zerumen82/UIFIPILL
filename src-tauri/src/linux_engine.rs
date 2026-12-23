@@ -1,0 +1,592 @@
+//! Motor Linux headless (WSL2, distro `uifipill-wps`) para WiFi USB real:
+//! escaneo de redes (`iw`), WPS (`wash`) y clientes (`airodump-ng`).
+//!
+//! La antena USB se pasa desde Windows con USB/IP (`usbipd` ya tiene el
+//! dispositivo compartido; el attach lo hace el cliente `usbip` dentro de
+//! WSL porque `usbipd attach` intenta cargar `vhci_hcd` como módulo y en
+//! nuestro kernel va integrado). Config en `config/uifipill.json` (`linux`).
+
+use serde::Serialize;
+use tauri::command;
+
+#[derive(Serialize)]
+pub struct LinuxStatus {
+    pub ready: bool,
+    pub distro: String,
+    pub kernel: String,
+    pub interfaces: Vec<String>,
+    pub message: String,
+}
+
+#[derive(Serialize, Clone, Default)]
+pub struct LinuxNetwork {
+    pub bssid: String,
+    pub ssid: String,
+    pub channel: u8,
+    pub freq: u16,
+    pub signal: i32,
+    pub security: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct LinuxWpsEntry {
+    pub bssid: String,
+    pub essid: String,
+    pub channel: u8,
+    pub wps_version: String,
+    pub wps_locked: bool,
+    pub vendor: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct LinuxClient {
+    pub mac: String,
+    pub bssid: String,
+    pub frames: u32,
+    pub signal: i32,
+}
+
+#[derive(Serialize, Default)]
+pub struct LinuxResult {
+    pub success: bool,
+    pub message: String,
+    pub networks: Vec<LinuxNetwork>,
+    pub wps: Vec<LinuxWpsEntry>,
+    pub clients: Vec<LinuxClient>,
+    pub output: String,
+}
+
+impl LinuxResult {
+    fn fail(msg: String) -> Self {
+        LinuxResult { success: false, message: msg, ..Default::default() }
+    }
+}
+
+fn distro() -> String {
+    crate::app_config::text("linux.distro", "uifipill-wps")
+}
+
+fn valid_busid(s: &str) -> bool {
+    s.split('-').count() >= 2 && s.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '.')
+}
+
+/// BUSID de la antena WiFi USB en `usbipd list` (por defecto RT73 148f:2573).
+fn antenna_busid() -> Result<String, String> {
+    let out = crate::process_util::hidden_command("usbipd")
+        .arg("list")
+        .output()
+        .map_err(|e| format!("usbipd no disponible: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let want = crate::app_config::text("linux.antennaId", "148f:2573");
+    text.lines()
+        .find(|l| l.contains(&want))
+        .and_then(|l| l.split_whitespace().next())
+        .filter(|b| valid_busid(b))
+        .map(|b| b.to_string())
+        .ok_or_else(|| format!("antena {want} no presente en usbipd list"))
+}
+
+fn run_script(script: &str) -> Result<String, String> {
+    let out = crate::process_util::hidden_command("wsl.exe")
+        .args(["-d", &distro(), "--", "sh", "-c", script])
+        .output()
+        .map_err(|e| format!("no se pudo lanzar WSL: {e}"))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    if !err.trim().is_empty() {
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str("[stderr] ");
+        text.push_str(&err);
+    }
+    Ok(text)
+}
+
+/// Prefijo: adjunta la antena a WSL (idempotente) y resuelve `$iface`.
+fn attach_and_iface(busid: &str) -> String {
+    format!(
+        "hostip=$(ip route | awk '/^default/ {{print $3; exit}}'); \
+         usbip attach -r \"$hostip\" -b {busid} 2>/dev/null || true; sleep 1; \
+         iface=$(iw dev | awk '/Interface/ {{print $2; exit}}'); \
+         if [ -z \"$iface\" ]; then echo SIN_ANTENA; exit 2; fi; "
+    )
+}
+
+const SET_MONITOR: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type monitor 2>/dev/null; ip link set \"$iface\" up; ";
+const SET_MANAGED: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type managed 2>/dev/null; ip link set \"$iface\" up; ";
+
+fn first_lines(text: &str, n: usize) -> String {
+    text.lines().take(n).collect::<Vec<_>>().join(" | ")
+}
+
+fn freq_to_channel(freq: u16) -> u8 {
+    match freq {
+        2412..=2472 => (((freq as u32) - 2407) / 5) as u8,
+        2484 => 14,
+        5000..=5895 => (((freq as u32) - 5000) / 5) as u8,
+        _ => 0,
+    }
+}
+
+fn parse_iw_scan(text: &str) -> Vec<LinuxNetwork> {
+    #[derive(Default)]
+    struct Cur {
+        net: LinuxNetwork,
+        rsn: bool,
+        wpa: bool,
+        privacy: bool,
+    }
+    fn flush(cur: &mut Option<Cur>, out: &mut Vec<LinuxNetwork>) {
+        if let Some(c) = cur.take() {
+            let mut net = c.net;
+            net.security = if c.rsn {
+                "WPA2".into()
+            } else if c.wpa {
+                "WPA".into()
+            } else if c.privacy {
+                "WEP".into()
+            } else {
+                "Abierta".into()
+            };
+            out.push(net);
+        }
+    }
+    let mut out = Vec::new();
+    let mut cur: Option<Cur> = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("BSS ") {
+            flush(&mut cur, &mut out);
+            let mac = rest.split('(').next().unwrap_or("").trim().to_lowercase();
+            if mac.len() == 17 && mac.contains(':') {
+                cur = Some(Cur { net: LinuxNetwork { bssid: mac, ..Default::default() }, ..Default::default() });
+            }
+            continue;
+        }
+        let Some(c) = cur.as_mut() else { continue };
+        if let Some(v) = t.strip_prefix("freq:") {
+            c.net.freq = v.trim().parse().unwrap_or(0);
+            c.net.channel = freq_to_channel(c.net.freq);
+        } else if let Some(v) = t.strip_prefix("signal:") {
+            c.net.signal = v
+                .split_whitespace()
+                .next()
+                .and_then(|x| x.parse::<f32>().ok())
+                .map(|x| x as i32)
+                .unwrap_or(0);
+        } else if let Some(v) = t.strip_prefix("SSID:") {
+            c.net.ssid = v.trim().to_string();
+        } else if t.starts_with("capability:") {
+            c.privacy = t.contains("Privacy");
+        } else if t.starts_with("RSN:") {
+            c.rsn = true;
+        } else if t.starts_with("WPA:") {
+            c.wpa = true;
+        }
+    }
+    flush(&mut cur, &mut out);
+    out
+}
+
+fn parse_wash(text: &str) -> Vec<LinuxWpsEntry> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("BSSID") || t.starts_with("---") {
+            continue;
+        }
+        let p: Vec<&str> = t.split_whitespace().collect();
+        if p.len() < 5 || p[0].len() != 17 || !p[0].contains(':') {
+            continue;
+        }
+        let (vendor, essid) = if p.len() >= 7 {
+            (p[5].to_string(), p[6..].join(" "))
+        } else {
+            (String::new(), p[5..].join(" "))
+        };
+        out.push(LinuxWpsEntry {
+            bssid: p[0].to_lowercase(),
+            essid,
+            channel: p[1].parse().unwrap_or(0),
+            wps_version: p[3].to_string(),
+            wps_locked: p[4].eq_ignore_ascii_case("yes"),
+            vendor,
+        });
+    }
+    out
+}
+
+fn parse_airodump_csv(text: &str) -> Vec<LinuxClient> {
+    let mut out = Vec::new();
+    let mut in_sta = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("Station MAC") {
+            in_sta = true;
+            continue;
+        }
+        if !in_sta {
+            continue;
+        }
+        let p: Vec<&str> = t.split(',').map(|s| s.trim()).collect();
+        if p.len() < 6 || p[0].len() != 17 {
+            continue;
+        }
+        out.push(LinuxClient {
+            mac: p[0].to_lowercase(),
+            bssid: p[5].to_lowercase(),
+            frames: p[4].parse().unwrap_or(0),
+            signal: p[3].parse().unwrap_or(0),
+        });
+    }
+    out
+}
+
+#[command]
+pub fn linux_engine_status() -> LinuxStatus {
+    let d = distro();
+    match run_script("uname -r; iw dev 2>/dev/null | awk '/Interface/ {print \"IF:\" $2}'") {
+        Ok(out) => {
+            let kernel = out.lines().next().unwrap_or("").trim().to_string();
+            let interfaces: Vec<String> = out
+                .lines()
+                .filter_map(|l| l.strip_prefix("IF:"))
+                .map(|s| s.trim().to_string())
+                .collect();
+            let ready = !kernel.is_empty();
+            let message = if ready {
+                format!(
+                    "Motor Linux listo: {} · kernel {} · interfaces: {}",
+                    d,
+                    kernel,
+                    if interfaces.is_empty() { "ninguna (antena no pasada)".to_string() } else { interfaces.join(", ") }
+                )
+            } else {
+                format!("Motor Linux no disponible: {}", first_lines(&out, 4))
+            };
+            LinuxStatus { ready, distro: d, kernel, interfaces, message }
+        }
+        Err(e) => LinuxStatus { ready: false, distro: d, kernel: String::new(), interfaces: vec![], message: e },
+    }
+}
+
+fn scan_networks_blocking() -> LinuxResult {
+    let busid = match antenna_busid() {
+        Ok(b) => b,
+        Err(e) => return LinuxResult::fail(format!("❌ {e}")),
+    };
+    let script = format!("{}{}iw dev \"$iface\" scan 2>&1", attach_and_iface(&busid), SET_MANAGED);
+    match run_script(&script) {
+        Ok(out) => {
+            if out.contains("SIN_ANTENA") {
+                return LinuxResult::fail("❌ Antena no visible en Linux (USB/IP sin adjuntar).".into());
+            }
+            let networks = parse_iw_scan(&out);
+            if networks.is_empty() {
+                return LinuxResult {
+                    success: false,
+                    message: format!("Linux: sin redes en el escaneo iw. Salida: {}", first_lines(&out, 6)),
+                    output: out,
+                    ..Default::default()
+                };
+            }
+            LinuxResult {
+                success: true,
+                message: format!("Linux (iw): {} red(es) escaneadas.", networks.len()),
+                networks,
+                output: out,
+                ..Default::default()
+            }
+        }
+        Err(e) => LinuxResult::fail(e),
+    }
+}
+
+#[command]
+pub async fn linux_scan_networks() -> LinuxResult {
+    tauri::async_runtime::spawn_blocking(scan_networks_blocking)
+        .await
+        .unwrap_or_else(|_| LinuxResult::fail("join error".into()))
+}
+
+fn wps_scan_blocking(seconds: u64) -> LinuxResult {
+    let secs = seconds.clamp(5, 120);
+    let busid = match antenna_busid() {
+        Ok(b) => b,
+        Err(e) => return LinuxResult::fail(format!("❌ {e}")),
+    };
+    let script = format!(
+        "{}{}timeout {secs} wash -i \"$iface\" 2>&1",
+        attach_and_iface(&busid),
+        SET_MONITOR
+    );
+    match run_script(&script) {
+        Ok(out) => {
+            if out.contains("SIN_ANTENA") {
+                return LinuxResult::fail("❌ Antena no visible en Linux (USB/IP sin adjuntar).".into());
+            }
+            let wps = parse_wash(&out);
+            if wps.is_empty() {
+                return LinuxResult {
+                    success: false,
+                    message: format!("Linux (wash): sin APs WPS en {secs}s. Salida: {}", first_lines(&out, 4)),
+                    output: out,
+                    ..Default::default()
+                };
+            }
+            let open = wps.iter().filter(|w| !w.wps_locked).count();
+            LinuxResult {
+                success: true,
+                message: format!("Linux (wash): {} AP(s) con WPS ({open} abierta(s)).", wps.len()),
+                wps,
+                output: out,
+                ..Default::default()
+            }
+        }
+        Err(e) => LinuxResult::fail(e),
+    }
+}
+
+#[command]
+pub async fn linux_wps_scan(seconds: Option<u64>) -> LinuxResult {
+    let secs = seconds.unwrap_or(20);
+    tauri::async_runtime::spawn_blocking(move || wps_scan_blocking(secs))
+        .await
+        .unwrap_or_else(|_| LinuxResult::fail("join error".into()))
+}
+
+fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
+    let secs = seconds.clamp(5, 120);
+    let busid = match antenna_busid() {
+        Ok(b) => b,
+        Err(e) => return LinuxResult::fail(format!("❌ {e}")),
+    };
+    let ch_arg = if channel == 0 { String::new() } else { format!("-c {channel} ") };
+    let script = format!(
+        "{}{}rm -f /tmp/uifipill_cli-01.csv; timeout {secs} airodump-ng {ch_arg}-i \"$iface\" --output-format csv -w /tmp/uifipill_cli >/dev/null 2>&1; cat /tmp/uifipill_cli-01.csv 2>/dev/null",
+        attach_and_iface(&busid),
+        SET_MONITOR
+    );
+    match run_script(&script) {
+        Ok(out) => {
+            if out.contains("SIN_ANTENA") {
+                return LinuxResult::fail("❌ Antena no visible en Linux (USB/IP sin adjuntar).".into());
+            }
+            let clients = parse_airodump_csv(&out);
+            if clients.is_empty() {
+                return LinuxResult {
+                    success: false,
+                    message: format!("Linux (airodump): sin clientes en {secs}s (canal {}).", if channel == 0 { "auto".to_string() } else { channel.to_string() }),
+                    output: out,
+                    ..Default::default()
+                };
+            }
+            let mut macs: Vec<String> = clients.iter().map(|c| c.mac.clone()).collect();
+            macs.sort();
+            macs.dedup();
+            LinuxResult {
+                success: true,
+                message: format!("Linux (airodump): {} cliente(s) únicos en {secs}s.", macs.len()),
+                clients,
+                output: out,
+                ..Default::default()
+            }
+        }
+        Err(e) => LinuxResult::fail(e),
+    }
+}
+
+#[command]
+pub async fn linux_clients_scan(channel: u8, seconds: Option<u64>) -> LinuxResult {
+    let secs = seconds.unwrap_or(20);
+    tauri::async_runtime::spawn_blocking(move || clients_scan_blocking(channel, secs))
+        .await
+        .unwrap_or_else(|_| LinuxResult::fail("join error".into()))
+}
+
+#[derive(Serialize, Default)]
+pub struct LinuxReaverResult {
+    pub success: bool,
+    pub pin: Option<String>,
+    pub psk: Option<String>,
+    pub message: String,
+    pub output: String,
+}
+
+fn valid_mac(s: &str) -> bool {
+    let parts: Vec<&str> = s.split(':').collect();
+    parts.len() == 6 && parts.iter().all(|p| p.len() == 2 && p.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Extrae PIN/PSK de la salida de reaver (líneas `WPS PIN: '...'` / `WPA PSK: '...'`).
+fn parse_reaver_output(text: &str) -> (Option<String>, Option<String>) {
+    let mut pin = None;
+    let mut psk = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(v) = t.split("WPS PIN:").nth(1) {
+            let v = v.trim().trim_matches('\'').split_whitespace().next().unwrap_or("").trim_matches('\'');
+            if v.len() >= 7 && v.chars().all(|c| c.is_ascii_digit()) {
+                pin = Some(v.to_string());
+            }
+        }
+        if let Some(v) = t.split("WPA PSK:").nth(1) {
+            let v = v.trim().trim_matches('\'').to_string();
+            if !v.is_empty() {
+                psk = Some(v);
+            }
+        }
+    }
+    (pin, psk)
+}
+
+fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool, seconds: u64) -> LinuxReaverResult {
+    let bssid = bssid.trim().to_lowercase();
+    if !valid_mac(&bssid) {
+        return LinuxReaverResult { message: "❌ BSSID inválido".into(), ..Default::default() };
+    }
+    let secs = seconds.clamp(20, 300);
+    let pin_arg = match pin.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(p) if (7..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_digit()) => format!("-p {p} "),
+        Some(p) => return LinuxReaverResult { message: format!("❌ PIN inválido: {p}"), ..Default::default() },
+        None => String::new(),
+    };
+    let pixie_arg = if pixie { "-K 1 " } else { "" };
+    let ch_arg = if channel == 0 { String::new() } else { format!("-c {channel} ") };
+    let busid = match antenna_busid() {
+        Ok(b) => b,
+        Err(e) => return LinuxReaverResult { message: format!("❌ {e}"), ..Default::default() },
+    };
+    let script = format!(
+        "{}{}timeout {secs} reaver -i \"$iface\" -b {bssid} {ch_arg}{pixie_arg}{pin_arg}-vv 2>&1",
+        attach_and_iface(&busid),
+        SET_MONITOR
+    );
+    match run_script(&script) {
+        Ok(out) => {
+            if out.contains("SIN_ANTENA") {
+                return LinuxReaverResult { message: "❌ Antena no visible en Linux (USB/IP sin adjuntar).".into(), ..Default::default() };
+            }
+            let (pin, psk) = parse_reaver_output(&out);
+            let success = pin.is_some() || psk.is_some();
+            let message = if let Some(k) = &psk {
+                format!("✅ PSK recuperada: {k}{}", pin.as_ref().map(|p| format!(" (PIN {p})")).unwrap_or_default())
+            } else if let Some(p) = &pin {
+                format!("🔑 PIN recuperado: {p} (sin PSK de red en la salida)")
+            } else {
+                format!("⚠️ reaver sin PIN/PSK en {secs}s (ver salida)")
+            };
+            LinuxReaverResult { success, pin, psk, message, output: out }
+        }
+        Err(e) => LinuxReaverResult { message: e, ..Default::default() },
+    }
+}
+
+/// Ataque WPS con reaver en Linux (acotado por `seconds`, 20-300 s). Requiere
+/// red propia/autorizada: los intentos PIN pueden activar el bloqueo del AP.
+#[command]
+pub async fn linux_reaver(
+    bssid: String,
+    channel: u8,
+    pin: Option<String>,
+    pixie: Option<bool>,
+    seconds: Option<u64>,
+) -> LinuxReaverResult {
+    let pixie = pixie.unwrap_or(true);
+    let secs = seconds.unwrap_or(90);
+    tauri::async_runtime::spawn_blocking(move || reaver_blocking(bssid, channel, pin, pixie, secs))
+        .await
+        .unwrap_or_else(|_| LinuxReaverResult { message: "join error".into(), ..Default::default() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iw_scan_parses_bss_signal_ssid_and_security() {
+        let text = "\
+BSS d8:a7:56:31:bf:13(on wlan0)
+\tfreq: 2412
+\tsignal: -58.00 dBm
+\tcapability: ESS Privacy (0x0411)
+\tRSN:
+\t\t * Version: 1
+\tSSID: La Fory 3H
+BSS 44:d4:54:bc:de:f6(on wlan0)
+\tfreq: 5180
+\tsignal: -74.00 dBm
+\tcapability: ESS (0x0401)
+\tSSID: sagemcomDEF0
+";
+        let nets = parse_iw_scan(text);
+        assert_eq!(nets.len(), 2);
+        assert_eq!(nets[0].bssid, "d8:a7:56:31:bf:13");
+        assert_eq!(nets[0].ssid, "La Fory 3H");
+        assert_eq!(nets[0].channel, 1);
+        assert_eq!(nets[0].signal, -58);
+        assert_eq!(nets[0].security, "WPA2");
+        assert_eq!(nets[1].channel, 36);
+        assert_eq!(nets[1].security, "Abierta");
+    }
+
+    #[test]
+    fn wash_parses_rows_and_skips_header() {
+        let text = "\
+BSSID               Ch  dBm  WPS  Lck  Vendor    ESSID
+--------------------------------------------------------------------------------
+44:D4:54:BC:DE:F6    1  -74  2.0  No   Broadcom  sagemcomDEF0
+D8:85:5E:4D:74:34    5  -76  2.0  Yes            DIGIFIBRA-C4zF
+";
+        let w = parse_wash(text);
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0].bssid, "44:d4:54:bc:de:f6");
+        assert_eq!(w[0].essid, "sagemcomDEF0");
+        assert_eq!(w[0].vendor, "Broadcom");
+        assert!(!w[0].wps_locked);
+        assert!(w[1].wps_locked);
+        assert_eq!(w[1].essid, "DIGIFIBRA-C4zF");
+    }
+
+    #[test]
+    fn airodump_csv_parses_station_section_only() {
+        let text = "\
+BSSID, First time seen, Last time seen, channel, Speed, Privacy
+AA:BB:CC:DD:EE:FF, 2026-12-23 10:00:00, 2026-12-23 10:01:00, 1, 54, WPA2
+
+Station MAC, First time seen, Last time seen, Power, # packets, BSSID, Probed ESSIDs
+DE:95:FB:BD:D8:44, 2026-12-23 10:00:00, 2026-12-23 10:01:00, -61, 120, 88:0F:A2:49:39:A4,
+";
+        let c = parse_airodump_csv(text);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].mac, "de:95:fb:bd:d8:44");
+        assert_eq!(c[0].bssid, "88:0f:a2:49:39:a4");
+        assert_eq!(c[0].frames, 120);
+        assert_eq!(c[0].signal, -61);
+    }
+
+    #[test]
+    fn reaver_output_parses_pin_and_psk() {
+        let text = "\
+[+] Trying pin \"12345670\"
+[+] Pin cracked in 42 seconds
+[+] WPS PIN: '12345670'
+[+] WPA PSK: 'mi-clave-real'
+[+] AP SSID: 'La Fory 3H'
+";
+        let (pin, psk) = parse_reaver_output(text);
+        assert_eq!(pin.as_deref(), Some("12345670"));
+        assert_eq!(psk.as_deref(), Some("mi-clave-real"));
+        let (pin2, psk2) = parse_reaver_output("[!] WPS transaction failed (code: 0x02)");
+        assert!(pin2.is_none() && psk2.is_none());
+    }
+
+    #[test]
+    fn busid_validation_rejects_injection() {
+        assert!(valid_busid("3-3"));
+        assert!(valid_busid("1-2.4"));
+        assert!(!valid_busid("3-3; rm -rf /"));
+        assert!(!valid_busid(""));
+    }
+}

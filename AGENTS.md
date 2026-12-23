@@ -838,6 +838,13 @@ está cerrada (D-05, 2026-11-19).
   Logs `C:\Users\Public\aic_wpsprobe_auto_fory_pbc.log` y
   `aic_wpsloop_auto_fory.log`.
 
+- **Motor Linux (WSL2) integrado (cont.263-264):** `linux_engine.rs` +
+  tarjeta UI «Motor Linux»: redes (`iw`), WPS (`wash`), clientes
+  (`airodump-ng`) y ataque `reaver` (PIN opcional, Pixie `-K 1`, 20-300 s),
+  con los resultados fusionados en la tabla y la columna WPS. Requiere la
+  distro `uifipill-wps` y el kernel WSL propio con USB (ver arriba). Versión
+  1.0.142.
+
 ### Histórico conservado (act. 2026-10-06, cont. 5)
 
 - **E0-11 (sniff sostenido) — infraestructura implementada (2026-10-06)**:
@@ -942,7 +949,11 @@ está cerrada (D-05, 2026-11-19).
   2026-12-16 está en la cabecera de esta sección, no en esta frase histórica.
   Deudas abiertas en `spec/03-PENDIENTES.md`.
 - Motor dual WSL2/VirtualHere: código completo; RF bloqueada (usbipd RX muerta
-en 3 mediciones, VirtualHere = licencia de pago). Ruta Windows nativa: TX crudo WinUSB (decisión cerrada 2026-09-25).
+en 3 mediciones, VirtualHere = licencia de pago). **23/12: se invalida lo de
+usbipd RX muerta** con un kernel WSL propio (USB/IP + rt73/rt2800 + mac80211 +
+firmware integrados): la RT73 escanea, entra en monitor e inyecta en Linux, y
+`linux_engine.rs` lo integra en la app (redes/WPS/clientes). Detalle en
+memory cont.261-263. Ruta Windows nativa: TX crudo WinUSB (decisión cerrada 2026-09-25).
 
 ## Límites hardware medidos (resumen; detalle memory §2/§5)
 - **RT3070 + Windows/Npcap**: captura pasiva SÍ (392 pkts reales), crack/keygen/

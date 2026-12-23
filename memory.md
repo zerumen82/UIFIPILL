@@ -8501,3 +8501,101 @@ px vite build OK. cargo test --bin aic_fw 67 passed. cargo test --lib 125 passed
 - Conclusion medida: la vif (monitor o STA) no cambia nada; el flag MGMT es
   lo que permite TX. Ninguna variante obtiene M2: el AP responde M2D
   (registrador sin sesion WPS). No hay mejora que dependa de nosotros.
+
+## 2026-12-23 (cont.261) - HITO: WiFi USB real en WSL2 (scan + monitor + inyeccion)
+
+- Se invalida la conclusion historica «usbipd RX muerta»: el fallo era el
+  kernel de WSL sin drivers ni firmware, no el transporte USB/IP.
+- Motor: distro Alpine 3.25.1 importada como `uifipill-wps` (rootfs 3,7 MB;
+  arranque ~1 s) y kernel WSL propio compilado desde
+  microsoft/WSL2-Linux-Kernel (tag linux-msft-wsl-6.6.84.1) con
+  USB=y, USBIP_CORE/VHCI_HCD/HOST=y, CFG80211/MAC80211=y,
+  RT2X00/RT2X00_LIB/USB=y, RT73USB=y, RT2800USB=y y firmware rt73/rt2870/
+  rt3070 embebido (EXTRA_FIRMWARE; el FW loader de WSL no ve /lib/firmware de
+  la distro). bzImage en `C:\Users\INdaHouse\wsl-kernel\bzImage-wifi-usb`
+  seleccionado por `.wslconfig`.
+- Passthrough: `usbipd bind --force --busid 3-3` + cliente `usbip attach`
+  dentro de WSL (usbipd attach falla al cargar vhci_hcd como modulo porque va
+  integrado). RT73 (148f:2573) aparece como wlan0.
+- Medido: `iw scan` ve 7+ BSS reales (La Fory 3H, Q0030207711424,
+  sagemcomDEF0, MOVISTAR_2B4A_EXT...); `iw set type monitor` OK;
+  `aireplay-ng --test` inyecta y recibe respuesta (HP-Printer 100%,
+  vodafone5270 76%, MOVISTAR_2B4A_EXT 43%). Firmware rt73 v1.7 cargado.
+- Pendiente: compilar reaver/wash en Alpine, integrar el arranque oculto en
+  la app (backend/frontend) y verificar E2E.
+
+## 2026-12-23 (cont.262) - reaver/wash en Alpine: wash OK; reaver asocia pero no pasa de Identity
+
+- reaver-wps-fork-t6x compilado en Alpine (autoconf/libpcap-dev/openssl-dev)
+  e instalado en /usr/local/sbin (reaver y wash).
+- `wash -i wlan0` (monitor): 18 APs con WPS listados con version, Lck,
+  fabricante y canal; mucho mas rapido que la ruta Windows.
+- `reaver -i wlan0 -b D8:A7:56:31:BF:13 -c 1 -vv` (La Fory 3H, 100 s):
+  autentica y asocia de verdad («Associated with ... ESSID: La Fory 3H»),
+  envia EAPOL-Start y el AP responde EAP-Request/Identity repetidamente;
+  tras varios ciclos, «Receive timeout», WSC NACK y reintento. Sin M1/M2.
+  Con `-K 1` (Pixie) identico: bucle de Identity, sin M1/M2/M3.
+- Lectura: la ruta Linux ya tiene enlace y EAP reales (el AP contesta
+  Identity, algo que la ruta cruda Windows no lograba), pero el registrador
+  no llega a abrir el intercambio WPS (mismo patron AP-side). Siguiente:
+  probar otros APs (sagemcomDEF0/Q003), variantes de reaver (-S, -d, -t) y
+  revisar el bucle de Identity (posible quirk del fork t6x).
+
+## 2026-12-23 (cont.263) - Motor Linux integrado en la app (backend + UI)
+
+- Nuevo `src-tauri/src/linux_engine.rs` con comandos `linux_engine_status`,
+  `linux_scan_networks`, `linux_wps_scan` y `linux_clients_scan`: ejecutan WSL
+  headless (distro `linux.distro` = uifipill-wps), adjuntan la antena con
+  `usbip` si hace falta y corren `iw scan` / `wash` / `airodump-ng`, parseando
+  la salida (BSS/freq/signal/SSID/RSN, filas de wash y CSV de estaciones) con
+  tests unitarios.
+- `config/uifipill.json`: seccion `linux` (distro, antennaId 148f:2573).
+- UI: tarjeta «Motor Linux (WSL2)» en el panel de ataque con botones
+  Estado/Redes/WPS/Clientes y segundos de escucha; las redes se fusionan en la
+  tabla principal (lastNets + renderRowsKeepSelection) y el WPS via
+  mergeWpsEntries; salida cruda en `<pre id="linux-out">`.
+- Verificacion: `npm run lint` 96/94/135 (4/4), `npx vite build` OK,
+  `cargo test --lib` **130 passed / 8 ignored**, `cargo clippy --release
+  --lib -- -D warnings` 0, `cargo build --release` 0 warnings.
+- Pendiente: E2E desde la app instalada (UAC + antena) y lanzar reaver desde
+  la UI. Sin commit/push ni instalador nuevo.
+
+## 2026-12-23 (cont.264) - reaver desde la UI (Linux)
+
+- linux_engine.rs: comando `linux_reaver(bssid, channel, pin?, pixie?, seconds?)`
+  que adjunta la antena, pone monitor y lanza `reaver -i $iface -b <bssid>
+  [-c ch] [-K 1] [-p pin] -vv` acotado por `timeout` (20-300 s, default 90).
+  Parseo de `WPS PIN:`/`WPA PSK:` con test (`reaver_output_parses_pin_and_psk`);
+  validacion de BSSID y PIN.
+- UI: en la tarjeta «Motor Linux» campos de PIN opcional, checkbox Pixie y
+  segundos, y boton «WPS con reaver (Linux)» (`linuxReaverAttack`), que muestra
+  estado, PIN/PSK en el log y la salida cruda en el panel.
+- Verificacion: lint 97/95/136 (4/4), vite OK, cargo test --lib **131/8**,
+  clippy --lib 0, release 0 warnings. Sin commit/push.
+
+## 2026-12-23 (cont.265) - Instalador 1.0.142 generado e instalado
+
+- Bump 1.0.141 -> 1.0.142 (package.json, package-lock.json,
+  src-tauri/Cargo.toml, src-tauri/Cargo.lock, src-tauri/tauri.conf.json) con
+  el motor Linux integrado y reaver en la UI.
+- `npx tauri build --bundles nsis`: UIFIPILL_1.0.142_x64-setup.exe
+  (72.932.466 B) en src-tauri/target/release/bundle/nsis/.
+- Instalado en silencio (/S, currentUser): exit 0; uifipill.exe
+  ProductVersion 1.0.142; registro «UIFIPILL 1.0.142»; aic_fw.exe instalado
+  identico SHA256 al del repo.
+- Pendiente: commit/push de la 1.0.142 (no pedido aun).
+
+## 2026-12-23 (cont.266) - RT3070 en Linux: arranca pero no recibe; autoReaver cableado
+
+- RT3070 (busid 3-4) adjuntada a WSL2 con usbip: rt2800usb detecta chip 3070 rev
+  0201, RF 0005, firmware rt2870 v0.36, wlan0 managed txpower 20 dBm. Pero
+  `iw scan` (2.4 y 5 GHz) da 0 BSS y sin RX: la misma sordera de esta unidad
+  medida antes en Windows. Conclusión: la antena buena para Linux sigue siendo
+  la RT73 (2.4 GHz); la RT3070 no aporta RX (ni 5 GHz) por ahora.
+- Cableado automático: en `simpleAttack` (Auto) tras la fase Pixie se lanza
+  `linux_reaver` en WSL2 (Pixie -K 1) si `linux.autoReaver` (default true),
+  la red es 2,4 GHz (RT73) y no hay PIN/cancelación. Config nueva
+  `linux.autoReaver` y `linux.reaverSeconds` (90) + tests en app_config.
+  Si devuelve PSK se declara crackeada; si PIN, objetivo parcial.
+- Verificacion: lint 97/95/136 (4/4), vite OK, cargo test --lib 131/8,
+  clippy --lib 0. Sin commit/push.

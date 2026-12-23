@@ -419,6 +419,42 @@
                       <label><input id="usbraw-restore-onclose" type="checkbox" checked> Restaurar antena (WiFi) al acabar la escucha</label>
                     </div>
                   </div>
+                  <!-- Motor Linux (WSL2): la antena USB en Linux real -->
+                  <div class="wiz-step wiz-step--green" id="linux-engine-panel">
+                    <div class="wiz-head">
+                      <span class="wiz-n wiz-n--green">LX</span>
+                      <div>
+                        <h3 class="wiz-title">Motor Linux (WSL2) &#8212; antena USB real en Linux</h3>
+                        <p class="wiz-desc">Arranca la distro mínima <code>uifipill-wps</code> (Alpine, headless), pasa la antena USB por USB/IP y ejecuta herramientas Linux reales: <code>iw</code> para redes, <code>wash</code> para WPS y <code>airodump-ng</code> para clientes. Los resultados se fusionan en la tabla de redes y en la columna WPS; la distro se apaga sola al terminar.</p>
+                      </div>
+                    </div>
+                    <div id="linux-status" class="wiz-status">Motor Linux: sin comprobar.</div>
+                    <div class="wiz-btns">
+                      <button class="atk-btn" onclick="linuxEngineStatus()">&#x1F50D; Estado motor Linux</button>
+                      <button class="atk-btn atk-btn--green" onclick="linuxScanNetworks()">&#x1F4E1; Redes (iw)</button>
+                      <button class="atk-btn atk-btn--blue" onclick="linuxWpsScan()">&#x1F511; WPS (wash)</button>
+                      <button class="atk-btn atk-btn--blue" onclick="linuxClientsScan()">&#x1F465; Clientes (airodump)</button>
+                      <button class="atk-btn atk-btn--red" onclick="linuxReaverAttack()">&#x2694; WPS con reaver (Linux)</button>
+                    </div>
+                    <div class="atk-fields" style="margin-top:8px">
+                      <div class="field-row">
+                        <label>Segundos de escucha (WPS/clientes):</label>
+                        <input id="linux-secs" type="number" min="5" max="120" value="20">
+                      </div>
+                      <div class="field-row">
+                        <label>reaver - PIN opcional (7-8 d&iacute;gitos):</label>
+                        <input id="linux-reaver-pin" type="text" maxlength="8" placeholder="vac&iacute;o = probar">
+                      </div>
+                      <div class="field-row">
+                        <label><input id="linux-reaver-pixie" type="checkbox" checked> Modo Pixie (-K 1)</label>
+                      </div>
+                      <div class="field-row">
+                        <label>Segundos de ataque reaver:</label>
+                        <input id="linux-reaver-secs" type="number" min="20" max="300" value="90">
+                      </div>
+                    </div>
+                    <pre id="linux-out" class="wiz-status" style="max-height:180px;overflow:auto;white-space:pre-wrap"></pre>
+                  </div>
 
                   <!-- E0-32: deauth AIC8800D80 por WinUSB (no RT3070, nativo Windows) -->
                   <div class="wiz-step" id="aic-deauth-panel" style="margin-top:12px;border-top:1px solid var(--border,#333);padding-top:10px">

@@ -22,6 +22,7 @@ mod wpa3;
 mod wsl;
 mod usb_raw;
 mod usb_raw_rx;
+mod linux_engine;
 mod app_config;
 mod keyspace;
 
@@ -202,6 +203,11 @@ pub fn run() {
             usb_raw::aic_wps_registrar_probe,
             usb_raw::aic_wps_pin_loop,
             usb_raw::aic_wps_cancel,
+            linux_engine::linux_engine_status,
+            linux_engine::linux_scan_networks,
+            linux_engine::linux_wps_scan,
+            linux_engine::linux_clients_scan,
+            linux_engine::linux_reaver,
             usb_raw_rx::usb_raw_rx,
         ])
         .run(tauri::generate_context!())
