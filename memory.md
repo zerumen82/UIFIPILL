@@ -8984,3 +8984,24 @@ Sin commit/push.
   diagnostics, fallback manual, cont.288-289). Este cont.290 + helper auto se
   commitean aparte, sin bump de versión. RT73 E2E sigue válido (9/6/10-8);
   AIC sigue -110 en esta sesión y el fallback mantiene 2,4.
+
+## 2026-12-24 (cont.293) - Rebind AIC: deteccion uevent y attach limpio
+- Tras el rebind del usuario, el AIC reutilizado funciona: WPS 43 AP/37
+  abiertas, clientes 6/8 APs, scan 41 redes (5 GHz). Causa del fallo de
+  reuso: el engine detectaba la interfaz AIC por driver netdev (usb), no
+  por aic8800; ahora revisa uevent PRODUCT=a69c/8d83 o driver *aic8800* en
+  los dos bucles (reuso y post-attach).
+- Attach en frio corregido: se quita el detach/post que soltaba el AIC justo
+  despues de attach, se quita el unload/detach agresivo del inicio, se añaden
+  sleep 2 tras attach y sleep 3 tras modprobe, y el symlink
+  aic_userconfig_8800d80.txt en /lib/firmware (arreglaba el error de
+  apertura del config). El cold attach simple sigue dependiendo de un
+  rebind/estado limpio.
+- Los ciclos de unload/detach/attach de pruebas dejaron el AIC requiriendo
+  rebind/power-cycle o restore de firmware para volver; la limpieza manual
+  ahora arranca sin error de config pero -110 en MM_SET_STACK_START. Los
+  archivos de firmware/config del host estan intactos (coinciden con la fuente).
+  La app no hace mas unload/detach agresivo: reutiliza cuando esta adjunta y
+  cae a RT73 2,4 si no. Reaver 5 GHz con AIC sigue solo beacon (no auth/assoc
+  en 35 s); WPS/clientes/scan 5 GHz si funcionan cuando esta reutilizable.
+- Sin bump. Temp bins/debug eliminados.

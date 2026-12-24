@@ -260,8 +260,9 @@ fn attach_and_iface(busid: &str) -> String {
          for i in 1 2 3; do \
            if [ '{busid}' = '3-2' ]; then \
              for c in $(iw dev 2>/dev/null | awk '/Interface/ {{print $2}}'); do \
-               d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
-               case \"$d\" in *aic8800*) iface=\"$c\"; break 2;; esac; \
+u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
+              d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
+              case \"$u $d\" in *a69c*|*aic8800*) iface=\"$c\"; break 2;; esac; \
              done; \
            else \
              for c in $(iw dev 2>/dev/null | awk '/Interface/ {{print $2}}'); do \
@@ -274,13 +275,12 @@ fn attach_and_iface(busid: &str) -> String {
          done; \
          if [ -z \"$iface\" ]; then \
            if [ '{busid}' = '3-2' ]; then \
-[ -e /lib/firmware/fmacfw.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fmacfw_8800d80_u02.bin /lib/firmware/fmacfw.bin; \
+              [ -e /lib/firmware/fmacfw.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fmacfw_8800d80_u02.bin /lib/firmware/fmacfw.bin; \
               [ -e /lib/firmware/fw_patch.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_patch_8800d80_u02.bin /lib/firmware/fw_patch.bin; \
               [ -e /lib/firmware/fw_adid.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_adid_8800d80_u02.bin /lib/firmware/fw_adid.bin; \
               [ -e /lib/firmware/fw_patch_table.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_patch_table_8800d80_u02.bin /lib/firmware/fw_patch_table.bin; \
               [ -e /lib/firmware/aic_userconfig.txt ] || ln -sf /lib/firmware/aic/aic8800D80/aic_userconfig.txt /lib/firmware/aic_userconfig.txt; \
-              modprobe aic_load_fw 2>/dev/null || true; \
-              modprobe aic8800_fdrv 2>/dev/null || true; \
+              [ -e /lib/firmware/aic_userconfig_8800d80.txt ] || ln -sf /lib/firmware/aic/aic8800D80/aic_userconfig_8800d80.txt /lib/firmware/aic_userconfig_8800d80.txt; \
            fi; \
            hostip=$(ip route | awk '/^default/ {{print $3; exit}}'); \
            echo \"HOST=$hostip\"; \
@@ -290,20 +290,25 @@ fn attach_and_iface(busid: &str) -> String {
              sleep 1; \
            done; \
            [ \"$attached\" = 1 ] || true; \
+            sleep 2; \
            if [ '{busid}' = '3-2' ]; then \
-[ -e /lib/firmware/fmacfw.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fmacfw_8800d80_u02.bin /lib/firmware/fmacfw.bin; \
+              [ -e /lib/firmware/fmacfw.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fmacfw_8800d80_u02.bin /lib/firmware/fmacfw.bin; \
               [ -e /lib/firmware/fw_patch.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_patch_8800d80_u02.bin /lib/firmware/fw_patch.bin; \
               [ -e /lib/firmware/fw_adid.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_adid_8800d80_u02.bin /lib/firmware/fw_adid.bin; \
               [ -e /lib/firmware/fw_patch_table.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_patch_table_8800d80_u02.bin /lib/firmware/fw_patch_table.bin; \
               [ -e /lib/firmware/aic_userconfig.txt ] || ln -sf /lib/firmware/aic/aic8800D80/aic_userconfig.txt /lib/firmware/aic_userconfig.txt; \
+              [ -e /lib/firmware/aic_userconfig_8800d80.txt ] || ln -sf /lib/firmware/aic/aic8800D80/aic_userconfig_8800d80.txt /lib/firmware/aic_userconfig_8800d80.txt; \
               modprobe aic_load_fw 2>/dev/null || true; \
               modprobe aic8800_fdrv 2>/dev/null || true; \
+              sleep 3; \
            fi; \
            for i in 1 2 3 4 5 6 7 8 9 10; do \
              if [ '{busid}' = '3-2' ]; then \
                for c in $(iw dev 2>/dev/null | awk '/Interface/ {{print $2}}'); do \
                  d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
-                 case \"$d\" in *aic8800*) iface=\"$c\"; break 2;; esac; \
+                 u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
+                  d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
+                  case \"$u $d\" in *a69c*|*aic8800*) iface=\"$c\"; break 2;; esac; \
                done; \
              else \
                iface=$(iw dev 2>/dev/null | awk '/Interface/ {{print $2; exit}}'); \
@@ -320,6 +325,7 @@ fn attach_and_iface(busid: &str) -> String {
          fi; "
     )
 }
+
 
 const SET_MONITOR: &str = "ip link set \"$iface\" down 2>/dev/null; for i in 1 2 3; do iw dev \"$iface\" set type monitor && break; sleep 1; done; ip link set \"$iface\" up; ";
 const SET_MANAGED: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type managed 2>/dev/null; ip link set \"$iface\" up; ";
