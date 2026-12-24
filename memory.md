@@ -8951,8 +8951,18 @@ Sin commit/push.
   tras detach/attach. Sigue `-110` en `MM_SET_STACK_START_REQ`/1-1; el firmware
   y los módulos cargan, pero la pila no responde. No es simular: el AIC sigue
   no utilizable en esta sesión; pide power-cycle/manual attach o revisión de
-  firmware/hardware. El fallback RT73 mantiene 2,4 GHz operativo. Sin
+  firmware/hardware. El fallback RT73 mantiene 2,4 GHz. Sin
   commit/push.
+
+## 2026-12-24 (cont.291) - AIC debug: export 1 interfaz / -110
+- Con AIC attach (1-1) y `aicwf_dbg_level=15`: `aic_load_fw` loguea
+  «Number of interfaces: 1 not supported», «AIC8800D80», invalid cmd
+  loss_enable/loss_value, `cmd_mgr_queue` timeout, `MM_SET_STACK_START_REQ`
+  -4/-110, `aicwf_rwnx_usb_platform_init err -110` y el probe del fdrv falla
+  -110. Los logs Windows del mismo AIC muestran `MM_SET_STACK_START: [OK]`
+  (VBoxUSB/WinUSB), así que hardware/firmware responden; el eje sospechoso es
+  el export/usbip (solo 1 interfaz) o el estado del firmware/stack. Fallback
+  RT73 2,4 operativo. Sin bump.
 
 ## 2026-12-24 (cont.290) - Fallback en la medición automática + commit/push
 - `linuxClientsScanFallback()` centraliza AIC→RT73 para clientes: se usa en la
