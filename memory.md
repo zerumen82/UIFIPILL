@@ -8902,3 +8902,54 @@ Sin commit/push.
 - Bump package/package-lock/README/tauri.conf/Cargo/Cargo.lock a 1.0.143;
   commit y push de la integracion AIC/5 GHz en motor/UI. Build/test OK;
   instalador no regenerado. Sin commit/push antes de este cont.
+
+## 2026-12-24 (cont.288) - Consola Linux directa + MACs/WPS visuales + AIC reuse
+- Consola: `run_script` ahora lee stdout/stderr en hilos y emite cada línea por
+  el evento Tauri `linux-output` (`{stream,line}`); `app.js` lo escribe en la
+  consola única (`[linux]`/`[linux err]`, color azul) mientras iw/wash/airodump/
+  reaver corren. El mini-consola de Escanear muestra las últimas 3; la completa
+  en Atacar. Salida completa sigue en `LinuxResult.output`/panel del motor.
+  Sin fakes: es la salida real de las tools.
+- UI: nueva `clientDetailRow` (fila bajo la red, plegada) con MACs agrupadas
+  por BSSID, ventana, ruta y cota inferior; clic en «Clientes» la despliega/
+  oculta y cierra las demás. Columnas/layout/tarjetas conservados. WPS con
+  marcador visual `● abierta` / `● LOCKED` / `○ sin WPS` / `–`. Test de
+  generación HTML: 8/8 PASS (4 detail rows, MACs, collapsed, markers, count).
+- AIC: `attach_and_iface` reutiliza la interfaz por driver (`aic8800`/`rt73`)
+  en vez de la primera; carga módulos AIC antes de attach y no hace el ciclo
+  detach-all/attach que dejaba el AIC sin probe (-110). `detach_script` no
+  libera: `usbip detach` de esta build solo acepta `-p` y `-p 0` es ambiguo
+  con dos antenas (soltaba el AIC). Se dejan adjuntas en WSL para reutilizar;
+  para Windows se liberan por CLI/acción. Diagnósticos: SIN_ANTENA incluye la
+  salida y hint de power-cycle; pcap_activate -5 incluye IFACE/driver y
+  instrucciones. RT73 2,4 WPS verificado: 11 APs / 8 abiertas (La Fory 3H,
+  sagemcomDEF0, etc.). AIC cold attach en esta sesion sigue -110 (probe
+  aic8800_fdrv en 1-1) aunque el attach usbip responde; si el AIC ya está
+  adjunto/usable el motor lo reutiliza. AIC necesita power-cycle/manual attach
+  o sustitución/firmware; no se simula. AIC sin WPS real medido en esta sesión.
+- Verificacion: `cargo build --release` OK 0 warnings; `npm run lint` OK
+  (95 invokes/96 onclicks/120 handlers); `npx vite build` OK; script de attach
+  pasa `wsl sh -n`; test de filas 8/8. `cargo test --lib` no ejecuta en este
+  entorno: el binario de test harness lleva subsystem GUI y sale 0xc0000139
+  (no es fallo de compilación; build/test compile OK). Sin commit/push.
+
+## 2026-12-24 (cont.289) - Fallback AIC→RT73 y E2E RT73 post-cambios
+- Frontend: helpers `LINUX_AIC`/`LINUX_RT73`, `linuxAntennaUnavailable` y
+  `linuxFallBackToRt73`. Si la antena AIC falla por hardware/interfaz
+  (mensaje SIN_ANTENA/`Antena no visible`/`pcap_activate -5`/no expone
+  interfaz), scan/WPS/clientes reintentan con RT73 y cambian selector+
+  localStorage; aviso explícito «AIC no usable → RT73 2,4». WPS anota que no
+  cubre 5 GHz; clientes con canal 5 GHz no cae a RT73; reaver solo cae si el
+  canal es conocido 2,4 (ch 1..14), nunca en 5 GHz ni ch=0. No hay fallback
+  por «sin APs/clientes» (es resultado legítimo, no falta de antena).
+- RT73 E2E post-cambios (probe temporal, eliminado): scan 9 redes, clientes
+  6/9 APs en 15 s, WPS 10 AP/8 abiertas. El engine sigue funcionando con el
+  no-detach/reuse para RT73.
+- AIC: se crearon symlinks en `/lib/firmware` (`fmacfw.bin`, `fw_patch.bin`,
+  `fw_adid.bin`, `fw_patch_table.bin`, `aic_userconfig.txt`) y se probó orden
+  loader-first (`modprobe -r`, authorized 0/1, `aic_load_fw`→`aic8800_fdrv`)
+  tras detach/attach. Sigue `-110` en `MM_SET_STACK_START_REQ`/1-1; el firmware
+  y los módulos cargan, pero la pila no responde. No es simular: el AIC sigue
+  no utilizable en esta sesión; pide power-cycle/manual attach o revisión de
+  firmware/hardware. El fallback RT73 mantiene 2,4 GHz operativo. Sin
+  commit/push.

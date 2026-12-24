@@ -194,6 +194,10 @@ pub fn run() {
             linux_engine::linux_reaver,
             usb_raw_rx::usb_raw_rx,
         ])
+        .setup(|app| {
+            linux_engine::set_app_handle(app.handle().clone());
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

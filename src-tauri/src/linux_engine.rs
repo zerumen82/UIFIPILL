@@ -7,8 +7,12 @@
 //! nuestro kernel va integrado). Config en `config/uifipill.json` (`linux`).
 
 use serde::Serialize;
-use std::sync::Mutex;
+use std::io::{BufRead, BufReader};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::process::{Stdio};
+use std::thread;
 use tauri::command;
+use tauri::Emitter;
 
 #[derive(Serialize)]
 pub struct LinuxStatus {
@@ -118,10 +122,34 @@ pub fn linux_set_antenna(id: String) -> Result<String, String> {
 
 static SCRIPT_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+pub fn set_app_handle(h: tauri::AppHandle) {
+    let _ = APP_HANDLE.set(h);
+}
+
+fn app_handle() -> Option<tauri::AppHandle> {
+    APP_HANDLE.get().cloned()
+}
+
+fn emit_linux_line(app: Option<&tauri::AppHandle>, stream: &str, line: &str) {
+    if let Some(a) = app {
+        let _ = a.emit(
+            "linux-output",
+            serde_json::json!({ "stream": stream, "line": line }),
+        );
+    }
+}
+
 fn run_script(script: &str) -> Result<String, String> {
     // `wsl.exe ... sh -c` no siempre hereda el PATH de login y, con scripts
     // largos/citados, WSL puede manglearlos. Se escribe el script en un archivo
     // temporal y se ejecuta con `sh <ruta>`: preserva comillas y PATH.
+    //
+    // Streaming (2026-12-24): cada línea de stdout/stderr se emite por el evento
+    // Tauri `linux-output` para que la consola muestre el feedback directo de
+    // Linux mientras iw/wash/airodump/reaver corren. La salida completa sigue
+    // llegando en `LinuxResult.output` para parsers y para el panel del motor.
     let full = format!(
         "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; {script}"
     );
@@ -134,31 +162,121 @@ fn run_script(script: &str) -> Result<String, String> {
     std::fs::write(&tmp, &full)
         .map_err(|e| format!("no se pudo escribir el script temporal: {e}"))?;
     let wsl_path = win_path_to_wsl(&tmp.to_string_lossy());
-    let out = crate::process_util::hidden_command("wsl.exe")
+    let app = app_handle();
+    let mut child = crate::process_util::hidden_command("wsl.exe")
         .args(["-d", &distro(), "--", "sh", &wsl_path])
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("no se pudo lanzar WSL: {e}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "WSL no devolvió stdout".to_string())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "WSL no devolvió stderr".to_string())?;
+
+    let out_buf = Arc::new(Mutex::new(String::new()));
+    let err_buf = Arc::new(Mutex::new(String::new()));
+
+    let out_app = app.clone();
+    let out_data = out_buf.clone();
+    let h1 = thread::spawn(move || {
+        let reader = BufReader::new(stdout);
+        let mut text = String::new();
+        for line in reader.lines() {
+            let Ok(line) = line else { break };
+            text.push_str(&line);
+            text.push('\n');
+            emit_linux_line(out_app.as_ref(), "stdout", &line);
+        }
+        *out_data
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = text;
+    });
+
+    let err_app = app.clone();
+    let err_data = err_buf.clone();
+    let h2 = thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        let mut text = String::new();
+        for line in reader.lines() {
+            let Ok(line) = line else { break };
+            text.push_str("[stderr] ");
+            text.push_str(&line);
+            text.push('\n');
+            emit_linux_line(err_app.as_ref(), "stderr", &line);
+        }
+        *err_data
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = text;
+    });
+
+    let _ = child.wait();
+    let _ = h1.join();
+    let _ = h2.join();
     let _ = std::fs::remove_file(&tmp);
-    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let err = String::from_utf8_lossy(&out.stderr);
+
+    let mut text = out_buf
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let err = err_buf
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     if !err.trim().is_empty() {
         if !text.ends_with('\n') {
             text.push('\n');
         }
-        text.push_str("[stderr] ");
         text.push_str(&err);
     }
     Ok(text)
 }
 
+/// No se libera la antena al terminar: el `usbip detach` de esta build solo
+/// acepta puerto (`-p`) y no busid, y `-p 0` es ambiguo con dos antenas
+/// (podía soltar el AIC). Se dejan adjuntas en WSL para reutilizar; para
+/// Windows se libera desde la acción/CLI de USB/IP, no aquí.
+fn detach_script(_busid: &str) -> String {
+    String::new()
+}
+
 /// Prefijo: adjunta la antena a WSL (idempotente) y resuelve `$iface`.
+/// AIC (3-2): si la interfaz aic8800 ya existe, la reutiliza; si no, carga los
+/// módulos **antes** de attach y reintenta. No hace el ciclo destructivo
+/// detach-all/attach que dejaba el AIC sin probe (errno -110). RT73 reutiliza
+/// su interfaz por driver. Ninguna se libera al terminar: el `usbip detach` de
+/// esta build solo acepta puerto (`-p`) y `-p 0` es ambiguo con dos antenas
+/// (podía soltar el AIC). Se quedan adjuntas en WSL para reutilizar; para
+/// Windows se liberan por CLI/acción, no aquí.
 fn attach_and_iface(busid: &str) -> String {
+    let detach = detach_script(busid);
     format!(
-        "trap 'usbip detach -p 0 2>/dev/null || true; sleep 1' EXIT; \
-         if [ '{busid}' = '3-2' ] && iw dev | grep -q wlan0 && lsmod | grep -q aic8800_fdrv; then \
-           echo AIC_EXISTING; \
-         else \
-           usbip detach -p 0 2>/dev/null || true; \
+        "trap '{detach}' EXIT; \
+         iface=''; \
+         for i in 1 2 3; do \
+           if [ '{busid}' = '3-2' ]; then \
+             for c in $(iw dev 2>/dev/null | awk '/Interface/ {{print $2}}'); do \
+               d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
+               case \"$d\" in *aic8800*) iface=\"$c\"; break 2;; esac; \
+             done; \
+           else \
+             for c in $(iw dev 2>/dev/null | awk '/Interface/ {{print $2}}'); do \
+               d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
+               case \"$d\" in *rt73*) iface=\"$c\"; break 2;; esac; \
+             done; \
+           fi; \
+           [ -n \"$iface\" ] && break; \
+           sleep 1; \
+         done; \
+         if [ -z \"$iface\" ]; then \
+           if [ '{busid}' = '3-2' ]; then \
+             modprobe aic_load_fw 2>/dev/null || true; \
+             modprobe aic8800_fdrv 2>/dev/null || true; \
+           fi; \
            hostip=$(ip route | awk '/^default/ {{print $3; exit}}'); \
            echo \"HOST=$hostip\"; \
            attached=0; \
@@ -171,24 +289,42 @@ fn attach_and_iface(busid: &str) -> String {
              modprobe aic_load_fw 2>/dev/null || true; \
              modprobe aic8800_fdrv 2>/dev/null || true; \
            fi; \
+           for i in 1 2 3 4 5 6 7 8 9 10; do \
+             if [ '{busid}' = '3-2' ]; then \
+               for c in $(iw dev 2>/dev/null | awk '/Interface/ {{print $2}}'); do \
+                 d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
+                 case \"$d\" in *aic8800*) iface=\"$c\"; break 2;; esac; \
+               done; \
+             else \
+               iface=$(iw dev 2>/dev/null | awk '/Interface/ {{print $2; exit}}'); \
+             fi; \
+             [ -n \"$iface\" ] && break; \
+             sleep 1; \
+           done; \
          fi; \
-         for i in 1 2 3 4 5 6 7 8 9 10; do \
-           iface=$(iw dev | awk '/Interface/ {{print $2; exit}}'); \
-           [ -n \"$iface\" ] && break; sleep 1; \
-         done; \
          sleep 2; \
-         if [ -z \"$iface\" ]; then echo SIN_ANTENA; exit 2; fi; "
+         if [ -z \"$iface\" ]; then echo SIN_ANTENA; exit 2; fi; \
+         echo \"LINUX_IFACE=$iface DRIVER=$(basename \"$(readlink -f \"/sys/class/net/$iface/device/driver\" 2>/dev/null)\")\"; \
+         if [ '{busid}' = '3-2' ]; then \
+           for i in 1 2 3; do ip link set \"$iface\" up 2>/dev/null && break; sleep 1; done; \
+         fi; "
     )
 }
 
 const SET_MONITOR: &str = "ip link set \"$iface\" down 2>/dev/null; for i in 1 2 3; do iw dev \"$iface\" set type monitor && break; sleep 1; done; ip link set \"$iface\" up; ";
 const SET_MANAGED: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type managed 2>/dev/null; ip link set \"$iface\" up; ";
-/// Devuelve la antena a Windows al terminar la operación (determinista, en vez
-/// de esperar a que WSL se apague sola por inactividad).
-const DETACH: &str = "usbip detach -p 0 2>/dev/null || true; sleep 1; ";
 
 fn first_lines(text: &str, n: usize) -> String {
     text.lines().take(n).collect::<Vec<_>>().join(" | ")
+}
+
+fn sin_antena_message(out: &str) -> String {
+    format!(
+        "❌ Antena no visible en Linux (USB/IP sin adjuntar). Salida: {}\n\
+         Si es AIC, desconecta/reconecta la antena (power-cycle) y reintenta: \
+         el detach/attach por software no siempre la recupera.",
+        first_lines(out, 30)
+    )
 }
 
 fn freq_to_channel(freq: u16) -> u8 {
@@ -362,13 +498,14 @@ pub fn linux_engine_status() -> LinuxStatus {
         Ok(b) => b,
         Err(e) => return LinuxStatus { ready: false, distro: d, kernel: String::new(), interfaces: vec![], message: format!("❌ {e}") },
     };
-    // Una sola invocación: adjunta, lee kernel/interfaces y detachea al salir
-    // (trap). Antes se adjuntaba en una wsl.exe y se consultaba en otra; la
-    // antena quedaba "busy" y la segunda vista no la veía.
+    // Una sola invocación: adjunta, lee kernel/interfaces y deja la antena
+    // adjunta en WSL (reutilizable; no se libera por `-p 0` ambiguo). Antes se
+    // adjuntaba en una wsl.exe y se consultaba en otra; la antena quedaba
+    // "busy" y la segunda vista no la veía.
     let script = format!(
         "{}uname -r; iw dev 2>/dev/null | awk '/Interface/ {{print \"IF:\" $2}}'; {}",
         attach_and_iface(&busid),
-        DETACH
+        detach_script(&busid)
     );
     match run_script(&script) {
         Ok(out) => {
@@ -387,7 +524,7 @@ pub fn linux_engine_status() -> LinuxStatus {
             let antena = if interfaces.is_empty() {
                 "antena no visible tras adjuntar".to_string()
             } else {
-                "antena adjunta (usbip; detach al terminar)".to_string()
+                "antena adjunta en WSL (reutilizada; no se libera)".to_string()
             };
             let message = if ready {
                 format!(
@@ -411,14 +548,11 @@ fn scan_networks_blocking() -> LinuxResult {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
-    let script = format!("{}{}iw dev \"$iface\" scan 2>&1; {}", attach_and_iface(&busid), SET_MANAGED, DETACH);
+    let script = format!("{}{}iw dev \"$iface\" scan 2>&1; {}", attach_and_iface(&busid), SET_MANAGED, detach_script(&busid));
     match run_script(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
-                return LinuxResult::fail(format!(
-                    "❌ Antena no visible en Linux (USB/IP sin adjuntar). Salida: {}",
-                    first_lines(&out, 30)
-                ));
+                return LinuxResult::fail(sin_antena_message(&out));
             }
             let networks = parse_iw_scan(&out);
             if networks.is_empty() {
@@ -454,17 +588,30 @@ fn wps_scan_blocking(seconds: u64) -> LinuxResult {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
-    let wash_arg = if busid == "3-2" { "-5 " } else { "" };
+    // El `-5` de wash se elige por el driver de la interfaz (AIC), no por el
+    // busid fijo: así funciona aunque el busid del AIC cambie de puerto.
     let script = format!(
-        "{}{}timeout {secs} wash -i \"$iface\" {wash_arg} 2>&1; {}",
+        "{}{}WASH_ARG=\"\"; drv=$(readlink -f \"/sys/class/net/$iface/device/driver\" 2>/dev/null); case \"$drv\" in *aic8800*) WASH_ARG=\"-5\";; esac; timeout {secs} wash -i \"$iface\" $WASH_ARG 2>&1; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
-        DETACH
+        detach_script(&busid)
     );
     match run_script(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
-                return LinuxResult::fail("❌ Antena no visible en Linux (USB/IP sin adjuntar).".into());
+                return LinuxResult::fail(sin_antena_message(&out));
+            }
+            if out.contains("pcap_activate status -5") || out.contains("No such device exists") {
+                let iface = out
+                    .lines()
+                    .find(|l| l.contains("LINUX_IFACE="))
+                    .unwrap_or("(sin LINUX_IFACE)");
+                return LinuxResult::fail(format!(
+                    "❌ La antena no expone interfaz para pcap (pcap_activate -5). {iface} \
+                     Revisa «Estado motor Linux» y vuelve a adjuntar; si persiste, el driver/firmware \
+                     no creó la interfaz en modo monitor. Salida: {}",
+                    first_lines(&out, 12)
+                ));
             }
             let wps = parse_wash(&out);
             if wps.is_empty() {
@@ -507,12 +654,24 @@ fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
         "{}{}rm -f /tmp/uifipill_cli-* /tmp/uifipill_cli.err /tmp/uifipill_cli.stdout; timeout {secs} airodump-ng {ch_arg}-i \"$iface\" --output-format csv -w /tmp/uifipill_cli >/dev/null 2>/tmp/uifipill_cli.err; echo \"EXIT=$?\"; sleep 2; echo '--- CSV ---'; cat /tmp/uifipill_cli-01.csv 2>/dev/null; echo '--- AIRODUMP ERR ---'; head -30 /tmp/uifipill_cli.err 2>/dev/null; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
-        DETACH
+        detach_script(&busid)
     );
     match run_script(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
-                return LinuxResult::fail("❌ Antena no visible en Linux (USB/IP sin adjuntar).".into());
+                return LinuxResult::fail(sin_antena_message(&out));
+            }
+            if out.contains("pcap_activate status -5") || out.contains("No such device exists") {
+                let iface = out
+                    .lines()
+                    .find(|l| l.contains("LINUX_IFACE="))
+                    .unwrap_or("(sin LINUX_IFACE)");
+                return LinuxResult::fail(format!(
+                    "❌ La antena no expone interfaz para pcap (pcap_activate -5). {iface} \
+                     Revisa «Estado motor Linux» y vuelve a adjuntar; si persiste, el driver/firmware \
+                     no creó la interfaz en modo monitor. Salida: {}",
+                    first_lines(&out, 12)
+                ));
             }
             let clients = parse_airodump_csv(&out);
             let aps = parse_airodump_aps(&out);
@@ -630,17 +789,35 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
          wait $rpid 2>/dev/null; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
-        DETACH
+        detach_script(&busid)
     );
     match run_script(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
-                return LinuxReaverResult { message: "❌ Antena no visible en Linux (USB/IP sin adjuntar).".into(), ..Default::default() };
+                return LinuxReaverResult {
+                    message: sin_antena_message(&out),
+                    output: out.clone(),
+                    ..Default::default()
+                };
             }
             let cancelled = out.contains("REAVER_CANCELADO");
             let (pin, psk) = parse_reaver_output(&out);
             let success = pin.is_some() || psk.is_some();
-            let message = if let Some(k) = &psk {
+            if out.contains("pcap_activate status -5") || out.contains("No such device exists") {
+                let iface = out
+                    .lines()
+                    .find(|l| l.contains("LINUX_IFACE="))
+                    .unwrap_or("(sin LINUX_IFACE)");
+                return LinuxReaverResult {
+                    message: format!(
+                        "❌ La antena no expone interfaz para pcap (pcap_activate -5). {iface} \
+                         Revisa «Estado motor Linux» y vuelve a adjuntar; si persiste, el driver/firmware \
+                         no creó la interfaz en modo monitor."
+                    ),
+                    ..Default::default()
+                };
+            }
+            let mut message = if let Some(k) = &psk {
                 format!("✅ PSK recuperada: {k}{}", pin.as_ref().map(|p| format!(" (PIN {p})")).unwrap_or_default())
             } else if let Some(p) = &pin {
                 format!("🔑 PIN recuperado: {p} (sin PSK de red en la salida)")
@@ -649,6 +826,9 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
             } else {
                 format!("⚠️ reaver sin PIN/PSK en {secs}s (ver salida)")
             };
+            if !success && channel > 14 {
+                message.push_str(" Nota: 5 GHz con AIC no asocia en este build (TX de assoc); wash/clientes 5 GHz sí funcionan. Para reaver 2,4 usa RT73.");
+            }
             LinuxReaverResult { success, pin, psk, message, output: out }
         }
         Err(e) => LinuxReaverResult { message: e, ..Default::default() },

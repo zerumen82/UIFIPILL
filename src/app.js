@@ -92,7 +92,7 @@ const LOG_MAX_LINES = 5000;   // historial y nodos máximos en #cv (verbose real
 const MAX_NO_CLIENT_CYCLES = 5; // después de N cycles sin STAs detectados, se da por concluido el objetivo actual
 const MAX_CHANNEL_MISS_CYCLES = 5; // N cycles con RX vivo pero sin beacons del objetivo → parar (AP en 5 GHz/otro canal)
 const LOG_PAINT_MAX = 1000;   // entradas incrementales máximas por frame
-const LOG_COLORS = { error: '#f07178', warn: '#e6b455', ok: '#7dcf8e' };
+const LOG_COLORS = { error: '#f07178', warn: '#e6b455', ok: '#7dcf8e', linux: '#79c0ff' };
 
 let _logHist = [];           // [{ line, level }] — historial (fuente del redibujado)
 let _logPending = [];        // entradas pendientes de pintar en #cv
@@ -1112,6 +1112,7 @@ function rowsHtml(nets) {
             </span></td>
       <td class="td-bssid">${esc(n.bssid || '—')}</td>
     </tr>
+    ${clientDetailRow(n.bssid)}
   `;
   }).join('');
 }
@@ -1141,6 +1142,33 @@ function clientCountCell(bssid) {
     + `style="cursor:pointer;text-decoration:underline dotted">&#128101; ${n} ${noun}</span></td>`;
 }
 
+// Detalle expandido de clientes de una red. Se inserta como fila bajo la red
+// (no popup) para que las MACs queden agrupadas por BSSID y visibles sin salir
+// de la tabla. La fila empieza plegada; la abre el clic en «Clientes».
+function clientDetailRow(bssid) {
+  const key = String(bssid || '').toUpperCase();
+  const cc = key ? (window._clientCounts || {})[key] : null;
+  const why = key ? (window._clientSkips || {})[key] : '';
+  const base = 'background:var(--surface2);border-top:1px solid var(--border);'
+    + 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;'
+    + 'line-height:1.65;padding:7px 10px;color:var(--text)';
+  if (!cc) {
+    return `<tr class="client-detail-row" data-detail-for="${esc(key)}" style="display:none">`
+      + `<td colspan="8" style="${base}"><strong>${esc(key)}</strong>: sin medición`
+      + (why ? ` — ${esc(why)}` : '')
+      + '. Usa «Contar clientes».</td></tr>';
+  }
+  const list = (cc.clients || []).map(esc).join('<br>');
+  const n = (cc.clients || []).length;
+  const route = cc.route ? ` · ruta ${esc(cc.route)}` : '';
+  return `<tr class="client-detail-row" data-detail-for="${esc(key)}" style="display:none">`
+    + `<td colspan="8" style="${base}"><strong>${esc(key)}</strong> · <strong>${n}</strong> cliente(s)`
+    + ` · ventana ${esc(cc.seconds || '?')} s${route}<br>`
+    + (list || '<span style="color:var(--muted)">Sin MACs</span>')
+    + `<div style="color:var(--muted);margin-top:3px">Cota inferior: solo STAs que transmitieron. `
+    + `Un cliente dormido o en otra banda puede no aparecer.</div></td></tr>`;
+}
+
 // Celda «WPS» de la tabla principal (detección pasiva, cont. 111): solo dato
 // real de la última captura pasiva (`_wpsInfo`: IE WPS parseado o AP visto sin
 // IE). «–» = no medido (nunca «sin WPS» inventado). El ataque WPS nativo
@@ -1156,15 +1184,15 @@ function wpsCell(bssid) {
     const d = wpsDetail(info);
     const ver = info.wps_version ? 'WPS ' + info.wps_version : 'WPS';
     const estado = info.wps_locked
-      ? '<b style="color:var(--red)">LOCKED</b>'
-      : '<span style="color:var(--green)">abierta</span>';
+      ? '<b style="color:var(--red)">● LOCKED</b>'
+      : '<span style="color:var(--green)">● abierta</span>';
     const when = info.measuredAt ? ' · medido ' + new Date(info.measuredAt).toLocaleTimeString() : '';
     const tip = escAttr(d.tip + when);
     return `<td class="td-wps" style="text-align:right" title="${tip}">${esc(ver)} ${estado}</td>`;
   }
   if (info.wps_seen) {
     const when = info.measuredAt ? ' · medido ' + new Date(info.measuredAt).toLocaleTimeString() : '';
-    return `<td class="td-wps" style="text-align:right;color:var(--muted)" title="AP visto en la captura pasiva sin IE WPS (medido)${escAttr(when)}">sin WPS</td>`;
+    return `<td class="td-wps" style="text-align:right;color:var(--muted)" title="AP visto en la captura pasiva sin IE WPS (medido)${escAttr(when)}">○ sin WPS</td>`;
   }
   return `<td class="td-num td-wps" style="text-align:right;color:var(--muted)" title="WPS sin medir en la última captura pasiva">–</td>`;
 }
@@ -1768,6 +1796,18 @@ listen('attack-completed', (event) => {
   } catch {}
 });
 
+// Salida directa de Linux (iw/wash/airodump/reaver): el backend la emite
+// línea a línea mientras la ejecuta; la consola la muestra en vivo.
+listen('linux-output', (ev) => {
+  try {
+    const p = (ev && ev.payload) || {};
+    const line = String(p.line || '');
+    if (!line) return;
+    const isErr = p.stream === 'stderr';
+    log(`[linux${isErr ? ' err' : ''}] ${line}`, isErr ? 'warn' : 'linux');
+  } catch (e) { /* la consola nunca debe romper el streaming */ }
+});
+
 function startHunter(bssid, ssid, channel) {
   if (!bssid) { log('[cazador] sin objetivo: no arranca.', 'warn'); return; }
   if (window._aicHuntActive) return; // el cazador AIC en bucle ya esta activo
@@ -2364,11 +2404,19 @@ function renderRows(nets) {
 // Event delegation for row clicks (evita escapes rotos en onclick)
 document.getElementById('net-tbody')?.addEventListener('click', function (e) {
   try {
-    // E0-35: clic en el número de clientes → detalle de MACs sin cambiar de tab.
+    // E0-35/UI 2026-12-24: clic en «Clientes» despliega la fila de MACs agrupadas
+    // por BSSID bajo la red (sin popup y sin cambiar de tab).
     const cc = e.target.closest('.client-count');
     if (cc) {
       e.stopPropagation();
-      window.showClientsDetail(cc.dataset.bssid || '');
+      const key = cc.dataset.bssid || '';
+      const rows = document.querySelectorAll('#net-tbody tr.client-detail-row');
+      let target = null;
+      rows.forEach(r => {
+        if (r.dataset.detailFor === key) target = r;
+        else r.style.display = 'none';
+      });
+      if (target) target.style.display = target.style.display === 'none' ? '' : 'none';
       return;
     }
     const tr = e.target.closest('tr');
@@ -6930,6 +6978,30 @@ async function ensureLinuxAntenna() {
   return window.linuxSetAntenna(id);
 }
 
+const LINUX_AIC = 'a69c:8d83';
+const LINUX_RT73 = '148f:2573';
+
+function linuxAntennaUnavailable(r) {
+  const m = (r && r.message) || '';
+  return /Antena no visible|SIN_ANTENA|pcap_activate -5|no expone interfaz|power-cycle/i.test(m);
+}
+
+async function linuxCurrentAntenna() {
+  const sel = $('linux-antenna');
+  return (sel && sel.value) || localStorage.getItem('uifipill-linux-antenna') || LINUX_RT73;
+}
+
+// Si el AIC no responde (cold attach -110 / pcap -5), se cae a RT73 2,4 GHz
+// para no dejar la operación sin resultado. El aviso es explícito: no se
+// disfraza de AIC ni de 5 GHz.
+async function linuxFallBackToRt73(reason) {
+  const sel = $('linux-antenna');
+  if (sel) sel.value = LINUX_RT73;
+  localStorage.setItem('uifipill-linux-antenna', LINUX_RT73);
+  log('[linux] ' + reason + ' → RT73 2,4 GHz (AIC no usable).', 'warn');
+  return window.linuxSetAntenna(LINUX_RT73);
+}
+
 window.linuxEngineStatus = async function () {
   linuxSetStatus('Comprobando motor Linux…');
   try {
@@ -6948,7 +7020,12 @@ window.linuxScanNetworks = async function () {
   linuxSetStatus('Escaneando redes con Linux (iw)…');
   try {
     await ensureLinuxAntenna();
-    const r = await window.__invoke('linux_scan_networks');
+    const desired = await linuxCurrentAntenna();
+    let r = await window.__invoke('linux_scan_networks');
+    if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r)) {
+      await linuxFallBackToRt73('AIC no usable en escaneo');
+      r = await window.__invoke('linux_scan_networks');
+    }
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     const nets = (r && r.networks) || [];
@@ -6986,7 +7063,13 @@ window.linuxWpsScan = async function () {
   linuxSetStatus('Escuchando WPS con wash (' + secs + ' s)…');
   try {
     await ensureLinuxAntenna();
-    const r = await window.__invoke('linux_wps_scan', { seconds: secs });
+    const desired = await linuxCurrentAntenna();
+    let r = await window.__invoke('linux_wps_scan', { seconds: secs });
+    if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r)) {
+      await linuxFallBackToRt73('AIC no usable en WPS');
+      r = await window.__invoke('linux_wps_scan', { seconds: secs });
+      if (r.success) log('[linux] WPS RT73 2,4 (AIC no usable; no 5 GHz).', 'warn');
+    }
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     const wps = (r && r.wps) || [];
@@ -7009,7 +7092,12 @@ window.linuxClientsScan = async function () {
   linuxSetStatus('Escuchando clientes con airodump (' + secs + ' s, canal ' + (ch || 'auto') + ')…');
   try {
     await ensureLinuxAntenna();
-    const r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: secs });
+    const desired = await linuxCurrentAntenna();
+    let r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: secs });
+    if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r) && !(ch > 14)) {
+      await linuxFallBackToRt73('AIC no usable en clientes');
+      r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: secs });
+    }
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     const cl = (r && r.clients) || [];
@@ -7055,7 +7143,12 @@ window.linuxReaverAttack = async function () {
   if (stopBtn) stopBtn.disabled = false;
   try {
     await ensureLinuxAntenna();
-    const r = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: pin || null, pixie, seconds: secs });
+    const desired = await linuxCurrentAntenna();
+    let r = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: pin || null, pixie, seconds: secs });
+    if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r) && ch > 0 && ch <= 14) {
+      await linuxFallBackToRt73('AIC no usable en reaver');
+      r = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: pin || null, pixie, seconds: secs });
+    }
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     if (r && r.pin) log('[linux] PIN: ' + r.pin, 'ok');
