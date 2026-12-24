@@ -2610,7 +2610,7 @@ window.scanAllClientCounts = async function (manual) {
       if (btn) btn.innerHTML = '&#x1F465; Global';
       if (status) status.textContent = '⏳ clientes: pasada global 2,4 GHz…';
       try {
-        const r = await window.__invoke('linux_clients_scan', { channel: 0, seconds: Math.max(20, secs) });
+        const r = await linuxClientsScanFallback(0, Math.max(20, secs));
         if (r && r.success) {
 // Las filas BSS del CSV de airodump incluyen APs que el escaneo iw no
         // vio (44:3B..., B4:B0..., CC:ED...); se añaden antes de agrupar.
@@ -3011,7 +3011,7 @@ window.detectTargetClients = async function () {
   window._aicBusy = true;
   let r;
   try {
-    r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: 15 });
+    r = await linuxClientsScanFallback(ch, 15);
   } catch (e) {
     window._aicBusy = false;
     log('[scan-clients] linux_clients_scan: ' + e, 'warn');
@@ -7002,6 +7002,19 @@ async function linuxFallBackToRt73(reason) {
   return window.linuxSetAntenna(LINUX_RT73);
 }
 
+// Clientes con fallback AIC→RT73 solo si la antena AIC no está disponible y
+// el canal es 2,4/auto. Canal 5 GHz nunca cae a RT73.
+async function linuxClientsScanFallback(channel, seconds) {
+  const desired = await linuxCurrentAntenna();
+  let r = await window.__invoke('linux_clients_scan', { channel, seconds });
+  if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r) && !(channel > 14)) {
+    await linuxFallBackToRt73('AIC no usable en clientes');
+    r = await window.__invoke('linux_clients_scan', { channel, seconds });
+    if (r.success) log('[linux] clientes RT73 2,4 (AIC no usable).', 'warn');
+  }
+  return r;
+}
+
 window.linuxEngineStatus = async function () {
   linuxSetStatus('Comprobando motor Linux…');
   try {
@@ -7092,12 +7105,7 @@ window.linuxClientsScan = async function () {
   linuxSetStatus('Escuchando clientes con airodump (' + secs + ' s, canal ' + (ch || 'auto') + ')…');
   try {
     await ensureLinuxAntenna();
-    const desired = await linuxCurrentAntenna();
-    let r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: secs });
-    if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r) && !(ch > 14)) {
-      await linuxFallBackToRt73('AIC no usable en clientes');
-      r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: secs });
-    }
+    let r = await linuxClientsScanFallback(ch, secs);
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     const cl = (r && r.clients) || [];

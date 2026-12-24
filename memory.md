@@ -8953,3 +8953,15 @@ Sin commit/push.
   no utilizable en esta sesión; pide power-cycle/manual attach o revisión de
   firmware/hardware. El fallback RT73 mantiene 2,4 GHz operativo. Sin
   commit/push.
+
+## 2026-12-24 (cont.290) - Fallback en la medición automática + commit/push
+- `linuxClientsScanFallback()` centraliza AIC→RT73 para clientes: se usa en la
+  pasada global 2,4 automática (`scanAllClientCounts`), en `detectTargetClients`
+  y en el botón manual «Contar clientes». Solo actúa si la AIC no está
+  disponible y el canal es 2,4/auto (0..14); canal 5 nunca cae a RT73. El aviso
+  y el cambio de selector/localStorage son los mismos que el fallback manual.
+- Commit/push sin bump: `ad68aef` «Linux: consola en vivo, MACs/WPS visuales y
+  fallback AIC->RT73» (console streaming, fila MACs, WPS visual, engine reuse/
+  diagnostics, fallback manual, cont.288-289). Este cont.290 + helper auto se
+  commitean aparte, sin bump de versión. RT73 E2E sigue válido (9/6/10-8);
+  AIC sigue -110 en esta sesión y el fallback mantiene 2,4.
