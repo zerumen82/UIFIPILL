@@ -330,6 +330,28 @@ u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
 const SET_MONITOR: &str = "ip link set \"$iface\" down 2>/dev/null; for i in 1 2 3; do iw dev \"$iface\" set type monitor && break; sleep 1; done; ip link set \"$iface\" up; ";
 const SET_MANAGED: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type managed 2>/dev/null; ip link set \"$iface\" up; ";
 
+#[tauri::command]
+pub fn export_console_log(lines: Vec<String>) -> Result<String, String> {
+    let dir = std::env::var("USERPROFILE")
+        .map(|p| format!("{p}\\Documents\\UIFIPILL_logs"))
+        .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().to_string());
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("no se pudo crear {dir}: {e}"))?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = format!("{dir}\\uifipill_logs_{ts}.txt");
+    let mut content = String::from("UIFIPILL - export de consola\n");
+    content.push_str(&format!("Lineas: {}\n\n", lines.len()));
+    content.push_str(&lines.join("\n"));
+    if !lines.is_empty() && !lines.last().map(|l| l.ends_with('\n')).unwrap_or(false) {
+        content.push('\n');
+    }
+    std::fs::write(&path, content).map_err(|e| format!("no se pudo escribir {path}: {e}"))?;
+    Ok(path)
+}
+
 fn first_lines(text: &str, n: usize) -> String {
     text.lines().take(n).collect::<Vec<_>>().join(" | ")
 }

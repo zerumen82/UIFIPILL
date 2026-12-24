@@ -192,6 +192,7 @@ pub fn run() {
             linux_engine::linux_wps_scan,
             linux_engine::linux_clients_scan,
             linux_engine::linux_reaver,
+            linux_engine::export_console_log,
             usb_raw_rx::usb_raw_rx,
         ])
         .setup(|app| {

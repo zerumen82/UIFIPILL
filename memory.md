@@ -9005,3 +9005,8 @@ Sin commit/push.
   cae a RT73 2,4 si no. Reaver 5 GHz con AIC sigue solo beacon (no auth/assoc
   en 35 s); WPS/clientes/scan 5 GHz si funcionan cuando esta reutilizable.
 - Sin bump. Temp bins/debug eliminados.
+
+## 2026-12-24 (cont.294) - Export de logs y reaver automatico con fallback
+- Backend export_console_log: escribe %USERPROFILE%\Documents\uifipill_logs\uifipill_logs_<epoch>.txt con cabecera y las lineas (_logHist, con hora/nivel, max 2000). UI: boton Exportar log + exportLogs() que pasa _logHist y loguea la ruta; probado con probe (archivo y contenido correctos).
+- Helper linuxReaverAutomated: fallback AIC->RT73 solo si la AIC no esta disponible y el canal es 1..14 (2,4); 5 GHz no cae a RT73 y AIC disponible no fallback. Usado en Auto 4/9, pasos WPS Pixie/PIN (run) y la fase automatica de simpleAttack; el manual ya tenia su fallback. El fallback cambia selector/localStorage a RT73. Test Node 3/3 PASS (2,4 fallback, 5 GHz sin fallback, AIC disponible sin fallback).
+- Build/lint/vite OK; audit-wiring 96 invokes/97 onclicks/121 handlers; export probe OK. AIC actual sigue necesitando reset/rebind elevado; el fallback cubre 2,4. Sin bump.
