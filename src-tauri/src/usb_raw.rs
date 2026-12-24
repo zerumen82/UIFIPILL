@@ -1570,6 +1570,7 @@ fn apply_wps_attrs(mut x: &[u8], out: &mut crate::commands::WashEntry) {
 /// si no lleva IE WPS. Espejo de la lógica de
 /// `parse_wps_from_raw_dlt105_pcap` para reusarla vía walk_pcap en la
 /// ruta monitor DLT127 (1.0.114). Acepta subtipo WPS 1 y 4.
+#[cfg(test)]
 pub(crate) fn wps_entry_from_beacon(frame: &[u8]) -> Option<crate::commands::WashEntry> {
     if frame.len() < 36 { return None; }
     let fc0 = frame[0];
@@ -1690,6 +1691,7 @@ pub fn parse_wps_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<crate::commands::Wash
 /// BSSIDs vistos en beacons/probe-responses de un pcap DLT105 (a2/TA).
 /// Complementa a `parse_wps_from_raw_dlt105_pcap`: permite distinguir
 /// «sin WPS medido» (visto sin IE WPS) de «no medido» (no visto).
+#[cfg(test)]
 pub fn seen_bssids_from_raw_dlt105_pcap(bytes: &[u8]) -> Vec<String> {
     fn read_u32le(x: &[u8], off: usize) -> Option<u32> {
         Some(u32::from_le_bytes(x.get(off..off + 4)?.try_into().ok()?))

@@ -203,58 +203,9 @@ pub fn clients_from_pcap_full(bytes: &[u8], bssid: &[u8; 6]) -> (Vec<String>, us
     (out, candidate_stas, data_frames)
 }
 
-/// Resultado de una pasada del pcap para un canal (E0-36).
-#[derive(Debug, Clone, Default)]
-pub struct ChannelScanStats {
-    /// BSSID -> MACs que superan `min_frames`.
-    pub per_bssid: std::collections::HashMap<String, Vec<String>>,
-    /// Tramas del canal pedido (o todas si el pcap no trae radiotap).
-    pub frames_on_freq: usize,
-    /// Tramas de OTRO canal segun el radiotap: la radio no estaba donde se pidio.
-    pub off_channel: usize,
-}
-
-/// Fusiona una entrada WPS en la lista por BSSID (mismo criterio que el
-/// parser DLT105 de usb_raw: rellena huecos, OR en locked/registrar).
-fn merge_wps_entry(list: &mut Vec<crate::commands::WashEntry>, e: crate::commands::WashEntry) {
-    if let Some(idx) = list.iter().position(|x| x.bssid == e.bssid) {
-        if list[idx].essid.is_empty() { list[idx].essid = e.essid; }
-        if list[idx].channel.is_none() { list[idx].channel = e.channel; }
-        if list[idx].wps_version.is_empty() { list[idx].wps_version = e.wps_version; }
-        if list[idx].wps_config_methods.is_none() { list[idx].wps_config_methods = e.wps_config_methods; }
-        if list[idx].wps_password_id.is_none() { list[idx].wps_password_id = e.wps_password_id; }
-        if list[idx].wps_state.is_none() { list[idx].wps_state = e.wps_state; }
-        list[idx].wps_selected_registrar |= e.wps_selected_registrar;
-        list[idx].wps_locked |= e.wps_locked;
-    } else {
-        list.push(e);
-    }
-}
-
-/// WPS + BSSIDs vistos en un pcap de la ruta monitor (DLT127 radiotap, vía
-/// walk_pcap). 1.0.114: antes la ruta monitor no parseaba WPS (solo la AIC
-/// DLT105) y con RT73 enchufada la app perdía la detección WPS de la
-/// medición automática, medido 2026-12-11 22:53.
-fn wps_from_monitor_bytes(bytes: &[u8]) -> (Vec<crate::commands::WashEntry>, Vec<String>) {
-    let mut entries: Vec<crate::commands::WashEntry> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
-    let _ = walk_pcap(bytes, |w, _chan| {
-        if w.len() < 36 { return; }
-        let fc = u16::from_le_bytes([w[0], w[1]]);
-        if (fc >> 2) & 3 != 0 { return; }
-        let sub = (fc >> 4) & 15;
-        if sub != 8 && sub != 5 { return; }
-        let bssid = mac_str(&w[16..22]);
-        if !seen.contains(&bssid) { seen.push(bssid); }
-        if let Some(e) = crate::usb_raw::wps_entry_from_beacon(w) {
-            merge_wps_entry(&mut entries, e);
-        }
-    });
-    (entries, seen)
-}
-
 /// BSSIDs realmente vistos en beacon/probe-response en la frecuencia pedida.
 /// `sampled` por frecuencia no implica `sampled` por BSSID (F1 cont.88).
+#[cfg(test)]
 fn seen_aps_from_pcap(bytes: &[u8], aps: &[[u8; 6]], freq: Option<u16>) -> Vec<String> {
     let mut out = Vec::new();
     let _ = walk_pcap(bytes, |w, chan| {
@@ -284,11 +235,13 @@ fn seen_aps_from_pcap(bytes: &[u8], aps: &[[u8; 6]], freq: Option<u16>) -> Vec<S
 /// Medido 2026-12-13: la RT73 (monitor) declara `802.11b 802.11g`; pedirle
 /// CH36/44/… el driver acepta el cambio pero sigue en 2,4 GHz, y los pcaps
 /// salían con APs de 2,4 GHz contados como el canal de 5 GHz pedido.
+#[cfg(test)]
 fn radio_types_have_5ghz(line: &str) -> bool {
     line.split_whitespace().any(|t| t.trim() == "802.11a")
 }
 
 /// Valor de una línea `Etiqueta : valor` (ES/EN) si empieza por `labels`.
+#[cfg(test)]
 fn label_value<'a>(line: &'a str, labels: &[&str]) -> Option<&'a str> {
     for l in labels {
         if let Some(rest) = line.strip_prefix(l) {
@@ -301,6 +254,7 @@ fn label_value<'a>(line: &'a str, labels: &[&str]) -> Option<&'a str> {
 
 /// Nombre de la interfaz WLAN para un GUID (`netsh wlan show interfaces`).
 /// Acepta ES/EN y GUID con o sin llaves, en mayúsculas o minúsculas.
+#[cfg(test)]
 fn iface_name_for_guid(text: &str, guid: &str) -> Option<String> {
     let want = guid.trim().trim_matches(|c| c == '{' || c == '}').to_lowercase();
     if want.is_empty() { return None; }
@@ -324,6 +278,7 @@ fn iface_name_for_guid(text: &str, guid: &str) -> Option<String> {
 /// ¿Ese adaptador tiene 5 GHz según `netsh wlan show drivers`? `None` si su
 /// bloque no aparece (no se asume nada: mejor intentar los canales que dar
 /// por bueno un adaptador desconocido).
+#[cfg(test)]
 fn adapter_has_5ghz_for_name(text: &str, name: &str) -> Option<bool> {
     let want = name.trim().to_lowercase();
     if want.is_empty() { return None; }
@@ -344,33 +299,11 @@ fn adapter_has_5ghz_for_name(text: &str, name: &str) -> Option<bool> {
     None
 }
 
-/// Salida de netsh con timeout (8 s), en un hilo bloqueante para no detener
-/// el runtime async. 1.0.120.
-async fn netsh_text(args: &[&str]) -> Option<String> {
-    let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-    let join = tauri::async_runtime::spawn_blocking(move || {
-        let out = std::process::Command::new("netsh").args(&args).output().ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    });
-    match tokio::time::timeout(std::time::Duration::from_secs(8), join).await {
-        Ok(Ok(v)) => v,
-        _ => None,
-    }
-}
-
-/// Banda real del adaptador de monitor para un GUID de la UI.
-/// `None` = no se pudo determinar (se intentan todos los canales).
-async fn monitor_supports_5ghz(iface_guid: &str) -> Option<bool> {
-    let text = netsh_text(&["wlan", "show", "interfaces"]).await?;
-    let name = iface_name_for_guid(&text, iface_guid)?;
-    let drivers = netsh_text(&["wlan", "show", "drivers"]).await?;
-    adapter_has_5ghz_for_name(&drivers, &name)
-}
-
 /// 1.0.120: ¿ese canal cuenta como medido? Solo si se oyó un AP del canal
 /// (beacon/probe-resp) o un cliente suyo. «Hay tramas» NO basta: medido
 /// 2026-12-13, la RT73 en CH36 entregaba tráfico de 2,4 GHz y el canal se
 /// daba por medido en falso (29 redes quedaban «no medidas» sin explicación).
+#[cfg(test)]
 fn channel_counts_as_sampled(
     seen_aps: &[String],
     per_bssid: &std::collections::HashMap<String, Vec<String>>,
@@ -380,11 +313,23 @@ fn channel_counts_as_sampled(
     !seen_aps.is_empty() || per_bssid.values().any(|v| !v.is_empty())
 }
 
+#[cfg(test)]
+#[derive(Debug, Clone, Default)]
+pub struct ChannelScanStats {
+    /// BSSID -> MACs que superan `min_frames`.
+    pub per_bssid: std::collections::HashMap<String, Vec<String>>,
+    /// Tramas del canal pedido (o todas si el pcap no trae radiotap).
+    pub frames_on_freq: usize,
+    /// Tramas de OTRO canal segun el radiotap: la radio no estaba donde se pidio.
+    pub off_channel: usize,
+}
+
 /// Recuento de clientes para VARIOS BSSID en una sola pasada del pcap
 /// (E0-35: columna «Clientes» de la tabla de escaneo). El canal de cada AP ya
 /// lo elige el llamador; aqui solo se atribuye cada trama a su BSSID.
 /// `freq` = canal pedido (MHz). Si el pcap trae radiotap y una trama es de
 /// otro canal, NO se cuenta como medida de este (E0-36: evita el falso «0»).
+#[cfg(test)]
 pub fn clients_by_bssid_from_pcap(
     bytes: &[u8],
     aps: &[[u8; 6]],
@@ -456,17 +401,10 @@ pub fn clients_by_bssid_from_pcap(
     }
 }
 
-fn parse_mac(s: &str) -> Option<[u8; 6]> {
-    let parts: Vec<&str> = s.trim().split(':').collect();
-    if parts.len() != 6 { return None; }
-    let mut out = [0u8; 6];
-    for (i, p) in parts.iter().enumerate() {
-        out[i] = u8::from_str_radix(p, 16).ok()?;
-    }
-    Some(out)
-}
+
 
 /// Canal Wi-Fi -> frecuencia (MHz). Sin tablas hardcodeadas de canales.
+#[cfg(test)]
 fn channel_to_freq_mhz(ch: u16) -> Option<u16> {
     match ch {
         1..=13 => Some(2407 + ch * 5),
@@ -476,6 +414,7 @@ fn channel_to_freq_mhz(ch: u16) -> Option<u16> {
     }
 }
 
+#[cfg(test)]
 fn freq_to_channel(f: u16) -> Option<u8> {
     if (2412..=2472).contains(&f) && (f - 2407) % 5 == 0 {
         Some(((f - 2407) / 5) as u8)
@@ -554,102 +493,16 @@ pub async fn detect_clients(
     ClientScanResult { success: true, clients, packets: cap.packets, message: msg }
 }
 
-// ── E0-35: recuento pasivo de clientes para TODAS las redes del escaneo ──────
-
-#[derive(Debug, Clone, Serialize)]
-pub struct BssidClientList {
-    pub bssid: String,
-    pub clients: Vec<String>,
-}
-
-/// Red que NO se pudo medir, con el motivo (E0-36). La UI la deja en «–».
-#[derive(Debug, Clone, Serialize)]
-pub struct SkippedBssid {
-    pub bssid: String,
-    pub reason: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ScanClientsAllResult {
-    pub success: bool,
-    pub message: String,
-    /// "monitor" (Npcap, sin UAC), "aic" (WinUSB, un UAC) o "none".
-    pub route: String,
-    pub seconds_per_freq: u64,
-    /// Frecuencias realmente muestreadas (no las pedidas que fallaron).
-    pub freqs: Vec<u16>,
-    pub packets: u64,
-    pub pcap: String,
-    /// Evidencia de cada canal medido (E0-36; `pcap` = el ultimo).
-    pub pcaps: Vec<String>,
-    pub per_network: Vec<BssidClientList>,
-    /// WPS detectado en la MISMA captura pasiva (IE WPS en beacons). Ambas
-    /// rutas (AIC DLT105 y monitor DLT127): sin segunda sesión (1.0.114).
-    pub wps: Vec<crate::commands::WashEntry>,
-    /// BSSIDs vistos (beacon/probe-resp) en la captura AIC: los que estén aquí
-    /// y no en `wps` son «sin WPS medido», no «no medido» (cont. 71).
-    pub wps_seen: Vec<String>,
-    /// Redes sin medir y por que (canal no sintonizable, 0 tramas, limite...).
-    pub skipped: Vec<SkippedBssid>,
-    pub restored_vendor: bool,
-    /// true = el usuario pidio detener; el resultado es parcial pero real.
-    pub cancelled: bool,
-}
-
-fn merge_counts(
-    acc: &mut std::collections::HashMap<String, std::collections::HashSet<String>>,
-    part: std::collections::HashMap<String, Vec<String>>,
-) {
-    for (k, v) in part {
-        acc.entry(k).or_default().extend(v);
-    }
-}
-
-// ── E0-36: progreso y cancelacion del recuento ──────────────────────────────
+// ── E0-36: cancelación del recuento ──────────────────────────────────────────
 
 static CLIENTS_CANCEL: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-
-fn clients_cancel_requested() -> bool {
-    CLIENTS_CANCEL.load(std::sync::atomic::Ordering::SeqCst)
-}
 
 /// Pide detener el recuento en curso al terminar el canal actual.
 #[tauri::command]
 pub fn clients_scan_cancel() -> bool {
     CLIENTS_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
     true
-}
-
-#[derive(Clone, Serialize)]
-struct ClientsProgress {
-    phase: String,
-    route: String,
-    channel: Option<u8>,
-    freq: Option<u16>,
-    done: usize,
-    total: usize,
-    message: String,
-}
-
-// Firma cohesiva de emisión de progreso: agruparla en un struct solo añadiría
-// ruido en las 7 ramas que emiten (canal fallido, vacío, AIC, done...).
-#[allow(clippy::too_many_arguments)]
-fn emit_progress(
-    app: &tauri::AppHandle,
-    phase: &str,
-    route: &str,
-    ch: Option<u8>,
-    freq: Option<u16>,
-    done: usize,
-    total: usize,
-    message: String,
-) {
-    let p = ClientsProgress {
-        phase: phase.into(), route: route.into(), channel: ch, freq,
-        done, total, message,
-    };
-    let _ = tauri::Emitter::emit(app, "clients-progress", p);
 }
 
 /// Nº de frecuencias PEDIDAS que además se muestrearon (1.0.107): el
@@ -669,6 +522,7 @@ fn emit_progress(
 ///   clientes);
 /// - solo se prescinde de la AIC si TODO lo pedido se muestreó y cada
 ///   frecuencia muestreada aportó algún cliente.
+#[cfg(test)]
 fn aic_freqs_plan(
     sampled: &[u16],
     freqs: &[u16],
@@ -683,6 +537,7 @@ fn aic_freqs_plan(
     if plan.is_empty() { None } else { Some(plan) }
 }
 
+#[cfg(test)]
 fn sampled_shown_count(sampled: &[u16], freqs: &[u16]) -> usize {
     sampled.iter().filter(|f| freqs.contains(f)).count()
 }
@@ -691,6 +546,14 @@ fn sampled_shown_count(sampled: &[u16], freqs: &[u16]) -> usize {
 /// 1.0.120: el motivo por defecto ya no culpa siempre al límite de canales;
 /// distingue «fuera del presupuesto», «antena solo 2,4 GHz» y «canal sí
 /// muestreado pero este AP no emitió en la ventana».
+#[cfg(test)]
+#[derive(Debug, Clone, Serialize)]
+pub struct SkippedBssid {
+    pub bssid: String,
+    pub reason: String,
+}
+
+#[cfg(test)]
 fn build_skipped(
     pairs: &[([u8; 6], u16, String)],
     sampled_bssids: &[String],
@@ -724,334 +587,6 @@ fn build_skipped(
     out
 }
 
-/// Cuenta clientes vistos (cota inferior) para varias redes en UNA pasada
-/// pasiva. Ruta monitor Npcap si la UI pasa `iface_guid`; si no (o si NO se
-/// pudo medir ningun canal) ruta AIC8800D80 por WinUSB (`aic_fw monmulti`, un
-/// solo UAC). NUNCA transmite ni inventa: un canal que la radio no sintonizo o
-/// que no entrego tramas queda en `skipped[]` (la UI lo pinta «–» con motivo),
-/// nunca como «0 clientes» (E0-36).
-#[tauri::command]
-pub async fn scan_clients_all(
-    app: tauri::AppHandle,
-    bssids: Vec<String>,
-    channels: Vec<u16>,
-    iface_guid: Option<String>,
-    seconds_per_freq: Option<u64>,
-    min_frames: Option<u32>,
-) -> ScanClientsAllResult {
-    CLIENTS_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
-    let secs = seconds_per_freq
-        .unwrap_or_else(|| crate::app_config::num("clientsScan.secondsPerFreq", 6))
-        .clamp(1, 30);
-    let min_frames = min_frames
-        .unwrap_or_else(|| crate::app_config::num("clientsScan.minFrames", 3) as u32)
-        .max(1) as usize;
-    let max_freqs = crate::app_config::num("clientsScan.maxFreqs", 8).clamp(1, 32) as usize;
-
-    let empty_result = |m: String| ScanClientsAllResult {
-        success: false, message: m, route: "none".into(), seconds_per_freq: secs,
-        freqs: vec![], packets: 0, pcap: String::new(), pcaps: vec![],
-        per_network: vec![], wps: vec![], wps_seen: vec![], skipped: vec![], restored_vendor: true, cancelled: false,
-    };
-
-    // BSSID + canal válidos (los canales vienen en paralelo a los BSSID).
-    let mut pairs: Vec<([u8; 6], u16, String)> = Vec::new();
-    for (i, b) in bssids.iter().enumerate() {
-        let Some(ap) = parse_mac(b) else { continue };
-        let ch = channels.get(i).copied().unwrap_or(0);
-        let Some(freq) = channel_to_freq_mhz(ch) else { continue };
-        pairs.push((ap, freq, mac_str(&ap)));
-    }
-    if pairs.is_empty() { return empty_result("❌ sin BSSID/canal válidos para medir clientes".into()); }
-
-    // Frecuencias únicas en el orden recibido (la UI las ordena por señal).
-    let mut freqs: Vec<u16> = Vec::new();
-    for (_, f, _) in &pairs {
-        if !freqs.contains(f) { freqs.push(*f); }
-        if freqs.len() >= max_freqs { break; }
-    }
-
-    let mut acc: std::collections::HashMap<String, std::collections::HashSet<String>> =
-        std::collections::HashMap::new();
-    let mut freq_reason: std::collections::HashMap<u16, String> = std::collections::HashMap::new();
-    let mut sampled: Vec<u16> = Vec::new();
-    // F1 cont.88: `sampled` por frecuencia NO implica que cada BSSID del
-    // canal haya sido visto/muestreado. `sampled_bssids` es la clave real.
-    let mut sampled_bssids: Vec<String> = Vec::new();
-    let mut packets = 0u64;
-    let mut route = String::new();
-    let mut aic_ok = true;
-    let mut pcap_path = String::new();
-    let mut pcaps: Vec<String> = Vec::new();
-    let mut restored_vendor = true;
-    let mut cancelled = false;
-    let mut notes: Vec<String> = Vec::new();
-    let mut wps_found: Vec<crate::commands::WashEntry> = Vec::new();
-    let mut wps_seen_found: Vec<String> = Vec::new();
-
-    // 1.0.120: banda real del adaptador de monitor (netsh). Una radio solo
-    // 2,4 GHz (RT73: 802.11b/g) acepta el OID de canal 5 GHz pero sigue
-    // sintonizada en 2,4 GHz; antes se gastaban `secs` por canal y se
-    // contaban como medidos con tráfico ajeno (medido 2026-12-13).
-    let monitor_5ghz = match iface_guid.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
-        Some(g) => monitor_supports_5ghz(g).await,
-        None => None,
-    };
-
-    // Ruta 1: adaptador monitor Npcap (sin UAC).
-    if let Some(guid) = iface_guid.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
-        let first_allowed = freqs.iter()
-            .find(|f| monitor_5ghz != Some(false) || **f < 5000)
-            .copied()
-            .unwrap_or(freqs[0]);
-        let first_ch = freq_to_channel(first_allowed).unwrap_or(1);
-        let act = crate::monitor_mode::activate_monitor(guid.to_string(), Some(first_ch)).await;
-        if act.success {
-            route = "monitor".into();
-            let dir = std::env::temp_dir().join("uifipill");
-            let _ = std::fs::create_dir_all(&dir);
-            let total = freqs.len();
-            let mut done = 0usize;
-            for f in &freqs {
-                if clients_cancel_requested() { cancelled = true; break; }
-                let Some(ch) = freq_to_channel(*f) else { continue; };
-                if monitor_5ghz == Some(false) && *f >= 5000 {
-                    // No se pierden `secs` en un canal que esta radio no puede
-                    // sintonizar; lo cubre la pasada AIC (dual-band).
-                    done += 1;
-                    let why = format!("CH{ch}: el adaptador de monitor es solo 2,4 GHz; se omite aquí (ruta AIC)");
-                    notes.push(why.clone());
-                    freq_reason.entry(*f).or_insert(why);
-                    emit_progress(&app, "channel-skipped", "monitor", Some(ch), Some(*f), done, total,
-                        format!("CH{ch}: omitido (antena 2,4 GHz)"));
-                    continue;
-                }
-                emit_progress(&app, "capturing", "monitor", Some(ch), Some(*f), done, total,
-                    format!("CH{ch} ({f} MHz): capturando {secs} s… ({}/{total})", done + 1));
-                // E0-36: si el driver NO acepta el canal, la captura seria de
-                // otro canal. Antes se marcaba como medida (falso «0»).
-                let ch_res = crate::monitor_mode::set_monitor_channel(guid.to_string(), ch).await;
-                if !ch_res.success {
-                    let why = format!("CH{ch}: no se pudo fijar el canal ({})", ch_res.message);
-                    notes.push(why.clone());
-                    freq_reason.insert(*f, why);
-                    done += 1;
-                    emit_progress(&app, "channel-failed", "monitor", Some(ch), Some(*f), done, total,
-                        format!("CH{ch}: canal no sintonizable"));
-                    continue;
-                }
-                let path = dir.join(format!("clients_ch{ch}.pcap"));
-                let cap = crate::capture::native_capture(
-                    guid.to_string(), Some(secs), Some(path.to_string_lossy().into_owned())).await;
-                done += 1;
-                if !cap.success {
-                    let why = format!("CH{ch}: {}", cap.message);
-                    notes.push(why.clone());
-                    freq_reason.insert(*f, why);
-                    emit_progress(&app, "channel-failed", "monitor", Some(ch), Some(*f), done, total,
-                        format!("CH{ch}: captura fallida"));
-                    continue;
-                }
-                let aps: Vec<[u8; 6]> = pairs.iter().filter(|(_, pf, _)| pf == f).map(|(a, _, _)| *a).collect();
-                match std::fs::read(&cap.output_file) {
-                    Ok(bytes) => {
-                        let st = clients_by_bssid_from_pcap(&bytes, &aps, min_frames, Some(*f));
-                        if st.frames_on_freq > 0 {
-                            packets += st.frames_on_freq as u64;
-                        }
-                        // 1.0.120: un canal cuenta como medido solo si se oyó
-                        // un AP de ese canal (beacon/probe-resp) o un cliente
-                        // suyo. Antes bastaba «hay tramas»: en CH36 con la RT73
-                        // llegaban tramas de 2,4 GHz y el canal se daba por
-                        // medido en falso.
-                        let seen = seen_aps_from_pcap(&bytes, &aps, Some(*f));
-                        let verified = channel_counts_as_sampled(&seen, &st.per_bssid);
-                        if verified {
-                            merge_counts(&mut acc, st.per_bssid);
-                            sampled.push(*f);
-                            for k in seen {
-                                if !sampled_bssids.contains(&k) { sampled_bssids.push(k); }
-                            }
-                            pcaps.push(cap.output_file.clone());
-                            pcap_path = cap.output_file;
-                            // 1.0.114: WPS también en ruta monitor, del mismo
-                            // pcap ya capturado (sin segunda sesión).
-                            let (wps_e, wps_seen_e) = wps_from_monitor_bytes(&bytes);
-                            for e in wps_e { merge_wps_entry(&mut wps_found, e); }
-                            for s in wps_seen_e {
-                                if !wps_seen_found.contains(&s) { wps_seen_found.push(s); }
-                            }
-                            emit_progress(&app, "channel-done", "monitor", Some(ch), Some(*f), done, total,
-                                format!("CH{ch}: {} tramas", st.frames_on_freq));
-                        } else {
-                            let why = if st.off_channel > 0 {
-                                format!("CH{ch}: la radio quedo en otro canal ({} tramas ajenas, 0 en {f} MHz)", st.off_channel)
-                            } else if st.frames_on_freq > 0 {
-                                format!("CH{ch}: {} tramas pero ningún AP de este canal (radio sin sintonizar; p. ej. 5 GHz en un adaptador 2,4 GHz)", st.frames_on_freq)
-                            } else {
-                                format!("CH{ch}: 0 tramas en {secs} s (sin trafico o canal no sintonizable)")
-                            };
-                            notes.push(why.clone());
-                            freq_reason.insert(*f, why);
-                            emit_progress(&app, "channel-empty", "monitor", Some(ch), Some(*f), done, total,
-                                format!("CH{ch}: sin AP del canal"));
-                        }
-                    }
-                    Err(e) => {
-                        let why = format!("CH{ch}: no se pudo leer el pcap: {e}");
-                        notes.push(why.clone());
-                        freq_reason.insert(*f, why);
-                    }
-                }
-            }
-            // Deja la radio como estaba para que el siguiente scan netsh funcione.
-            let _ = crate::monitor_mode::restore_managed(guid.to_string()).await;
-        } else {
-            notes.push(format!("monitor no disponible: {}", act.message));
-        }
-    }
-
-    // Ruta 2: AIC8800D80 por WinUSB. 1.0.120: no siempre TODOS los canales.
-    // - ningún canal muestreado -> todos;
-    // - canales que la radio monitor no pudo (p. ej. 5 GHz en la RT73) ->
-    //   solo esos;
-    // - E0-45: canales SÍ muestreados por la monitor pero con 0 clientes en
-    //   sus APs -> también (su captura es escasa: 17–41 tramas/canal medidas
-    //   2026-12-13; el 0 puede ser falta de escucha). Solo se prescinde si
-    //   todo está muestreado y cada frecuencia aportó algún cliente.
-    // Los resultados se fusionan con la ruta monitor.
-    let freqs_with_clients: Vec<u16> = {
-        let mut v: Vec<u16> = Vec::new();
-        for (_, f, key) in &pairs {
-            if acc.get(key).map(|s| !s.is_empty()).unwrap_or(false) && !v.contains(f) {
-                v.push(*f);
-            }
-        }
-        v
-    };
-    let had_monitor = !sampled.is_empty();
-    if let Some(aic_freqs) = aic_freqs_plan(&sampled, &freqs, &freqs_with_clients, cancelled) {
-        emit_progress(&app, "aic", "aic", None, None, 0, 1,
-            format!("Captura AIC por WinUSB para {} canal(es) sin medir (un UAC)…", aic_freqs.len()));
-        let freq_arg = aic_freqs.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(",");
-        let r = crate::usb_raw::aic_mon_capture(freq_arg, Some(secs), None).await;
-        if r.success || !r.pcap.is_empty() {
-            route = if had_monitor { "monitor+aic".into() } else { "aic".into() };
-            restored_vendor = r.restored_vendor;
-            aic_ok = r.success;
-            let aps: Vec<[u8; 6]> = pairs.iter().map(|(a, _, _)| *a).collect();
-            match std::fs::read(&r.pcap) {
-                Ok(bytes) => {
-                    let st = clients_by_bssid_from_pcap(&bytes, &aps, min_frames, None);
-                    // WPS en la MISMA sesión pasiva (sin segundo rebind): IE
-                    // WPS parseado de los beacons ya capturados (cont. 70).
-                    // 1.0.117: fusionar (en fallback puede haber ya WPS
-                    // de la ruta monitor); sin monitor previo equivale a asignar.
-                    for e in crate::usb_raw::parse_wps_from_raw_dlt105_pcap(&bytes) {
-                        merge_wps_entry(&mut wps_found, e);
-                    }
-                    for s in crate::usb_raw::seen_bssids_from_raw_dlt105_pcap(&bytes) {
-                        if !wps_seen_found.contains(&s) { wps_seen_found.push(s); }
-                    }
-                    packets += st.frames_on_freq as u64;
-                    if st.frames_on_freq > 0 {
-                        merge_counts(&mut acc, st.per_bssid);
-                        // Honestidad por frecuencia (cont. 84): en DLT105 no hay
-                        // radiotap/canal por trama; solo se marca muestreada la
-                        // frecuencia de un AP VISTO (beacon/probe) en el pcap.
-                        // Antes cualquier trama marcaba TODAS como muestreadas
-                        // (falsos «0 clientes» en canales ni sintonizados).
-                        let seen: std::collections::HashSet<&str> =
-                            wps_seen_found.iter().map(|s| s.as_str()).collect();
-                        for (_, f, key) in &pairs {
-                            if seen.contains(key.as_str()) {
-                                let k = key.to_uppercase();
-                                if !sampled_bssids.contains(&k) { sampled_bssids.push(k); }
-                                if !sampled.contains(f) { sampled.push(*f); }
-                            } else {
-                                freq_reason.entry(*f).or_insert_with(|| {
-                                    format!("AIC: AP {} no visto en {} MHz en la ventana (0 beacons)", key, f)
-                                });
-                            }
-                        }
-                        pcaps.push(r.pcap.clone());
-                        pcap_path = r.pcap.clone();
-                        if sampled.is_empty() {
-                            notes.push("AIC: tramas en el pcap pero ningún AP del escaneo visto en su frecuencia".into());
-                        }
-                    } else {
-                        for f in &freqs {
-                            freq_reason.entry(*f).or_insert_with(|| "AIC: 0 tramas en la ventana".into());
-                        }
-                        notes.push("AIC: pcap sin tramas (0 en la ventana)".into());
-                    }
-                }
-                Err(e) => {
-                    for f in &freqs { freq_reason.insert(*f, format!("AIC: pcap ilegible: {e}")); }
-                    notes.push(format!("AIC: no se pudo leer {}: {e}", r.pcap));
-                }
-            }
-            if !r.success { notes.push(r.message); }
-        } else {
-            for f in &freqs { freq_reason.insert(*f, r.message.clone()); }
-            notes.push(r.message);
-        }
-        if clients_cancel_requested() { cancelled = true; }
-    }
-
-    if sampled.is_empty() && route.is_empty() {
-        let skipped = build_skipped(&pairs, &sampled_bssids, &freq_reason, max_freqs, &freqs, &sampled, monitor_5ghz);
-        let msg = format!("❌ no se pudo medir clientes (ninguna vía). {}", notes.join(" | "));
-        return ScanClientsAllResult {
-            success: false, message: msg, route: "none".into(), seconds_per_freq: secs,
-            freqs: vec![], packets, pcap: pcap_path, pcaps, per_network: vec![],
-            wps: wps_found, wps_seen: wps_seen_found, skipped, restored_vendor, cancelled,
-        };
-    }
-
-    // Orden determinista y solo redes cuyo BSSID SÍ se muestreo.
-    sampled.sort_unstable();
-    sampled_bssids.sort_unstable();
-    let mut per_network: Vec<BssidClientList> = Vec::new();
-    for (_, _f, key) in &pairs {
-        let k = key.to_uppercase();
-        if !sampled_bssids.contains(&k) { continue; }
-        if per_network.iter().any(|x| x.bssid.eq_ignore_ascii_case(key)) { continue; }
-        let mut clients: Vec<String> = acc.get(key).map(|s| s.iter().cloned().collect()).unwrap_or_default();
-        clients.sort();
-        per_network.push(BssidClientList { bssid: k, clients });
-    }
-    let skipped = build_skipped(&pairs, &sampled_bssids, &freq_reason, max_freqs, &freqs, &sampled, monitor_5ghz);
-
-    let with_clients = per_network.iter().filter(|x| !x.clients.is_empty()).count();
-    // 1.0.106: `sampled` puede superar a las pedidas (AP oído de refilón en
-    // un canal adyacente en la ruta AIC): el contador visible nunca supera
-    // a las pedidas (antes se leía "9/8 canales").
-    let sampled_shown = sampled_shown_count(&sampled, &freqs); // 1.0.107: pedidas∩muestreadas
-    let mut msg = if cancelled {
-        format!("⏹️ Recuento detenido: parcial {}/{} canal(es) medidos · {} red(es), {} con clientes · ruta {route}.",
-            sampled_shown, freqs.len(), per_network.len(), with_clients)
-    } else if sampled.is_empty() {
-        format!("⚠️ Captura pasiva sin tramas ({route}, {} canal(es), {secs} s/canal); no se puede afirmar 0 clientes.", freqs.len())
-    } else {
-        format!("✅ Clientes vistos (cota inferior) en {} red(es) medidas · {} con clientes · {} tramas · {}/{} canal(es) × {secs} s · ruta {route}.",
-            per_network.len(), with_clients, packets, sampled_shown, freqs.len())
-    };
-    if !skipped.is_empty() && !cancelled {
-        msg.push_str(&format!(" {} red(es) sin medir (ver motivo en la tabla).", skipped.len()));
-    }
-    if !notes.is_empty() { msg.push_str(&format!(" Avisos: {}.", notes.join(" | "))); }
-    if !restored_vendor {
-        msg.push_str(" ⚠️ CRITICAL: el driver vendor de la antena NO se restauró (sigue en WinUSB); usa «Restaurar antena».");
-    }
-    let success = !sampled.is_empty() && restored_vendor && aic_ok && !cancelled;
-    emit_progress(&app, "done", &route, None, None, sampled_shown, freqs.len(),
-        msg.clone());
-    ScanClientsAllResult {
-        success, message: msg, route, seconds_per_freq: secs, freqs: sampled,
-        packets, pcap: pcap_path, pcaps, per_network, wps: wps_found, wps_seen: wps_seen_found, skipped, restored_vendor, cancelled,
-    }
-}
 
 #[cfg(test)]
 mod tests {

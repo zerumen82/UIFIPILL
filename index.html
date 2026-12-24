@@ -362,15 +362,61 @@
               <h2 class="section-title">1 &#183; Flujo principal (el camino corto)</h2>
               <div class="wizard">
 
-                <!-- PASO A: TX USB crudo (RT3070 + WinUSB) -->
+                <!-- Antenas / motor: Linux primario, Windows normal, USB raw avanzado -->
                 <div class="wiz-step wiz-step--green">
                   <div class="wiz-head">
-                    <span class="wiz-n wiz-n--green">TX</span>
+                    <span class="wiz-n wiz-n--green">ANT</span>
                     <div>
-                      <h3 class="wiz-title">Acceso directo a la antena &#8212; recomendado</h3>
-                      <p class="wiz-desc">La app habla directamente con la antena: escanea, escucha y actúa sin depender del WiFi de Windows. Mientras está activo, Windows no la muestra como WiFi (normal). <details class="wiz-more"><summary>Detalle técnico</summary>Acceso WinUSB al RT3070 (ver driver_re/usb_tx). Reversible con restore_netr28ux.ps1. Nunca se reinicia el chip desde aquí.</details></p>
+                      <h3 class="wiz-title">Antenas / motor &#8212; primario Linux</h3>
+                      <p class="wiz-desc">Motor RF de WPS/clientes/reaver: Linux (WSL2) con la RT73 (2,4 GHz) y el AIC8800D80 (5/2,4 GHz) seleccionables. Windows queda en modo normal con la RT3070 (netr28ux); el USB raw RT3070 es avanzado y requiere WinUSB; no es el modo normal. <details class="wiz-more"><summary>Detalle técnico</summary>Linux: <code>iw</code>/<code>wash</code>/<code>airodump-ng</code>/<code>reaver</code> en <code>uifipill-wps</code> por usbipd. Windows: AIC8800D80 nativo + RT3070 netr28ux; restaurar con <code>aic_restore_vendor.ps1</code>/<code>restore_netr28ux.ps1</code>.</details></p>
                     </div>
                   </div>
+                  <!-- Motor Linux (WSL2): la antena USB en Linux real -->
+                  <div class="wiz-step wiz-step--green" id="linux-engine-panel">
+                    <div class="wiz-head">
+                      <span class="wiz-n wiz-n--green">LX</span>
+                      <div>
+                        <h3 class="wiz-title">Motor Linux (WSL2) &#8212; antena USB en Linux real</h3>
+                        <p class="wiz-desc">Arranca la distro mínima <code>uifipill-wps</code> (Alpine, headless), pasa la antena USB por USB/IP y ejecuta herramientas Linux reales: <code>iw</code> para redes, <code>wash</code> para WPS y <code>airodump-ng</code> para clientes. Los resultados se fusionan en la tabla de redes y en la columna WPS; la distro se apaga sola al terminar. La RT73 es 2,4 GHz; el 5 GHz solo con el AIC en Linux/Windows. Selecciona la antena: RT73 (2,4) o AIC (5/2,4). El AIC añade 5 GHz; monitor/clientes/deauth 5 GHz funcionan; reaver 5 GHz no asocia en la prueba; para WPS 2,4 usa RT73.</p>
+                      </div>
+                    </div>
+                    <div class="atk-fields" style="margin-top:8px">
+                      <div class="field-row">
+                        <label>Antena Linux:</label>
+                        <select id="linux-antenna" onchange="linuxSetAntenna(this.value)">
+                          <option value="148f:2573">RT73 2,4 GHz (148f:2573)</option>
+                          <option value="a69c:8d83" selected>AIC8800D80 5/2,4 GHz (a69c:8d83)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div id="linux-status" class="wiz-status">Motor Linux: sin comprobar.</div>
+                    <div class="wiz-btns">
+                      <button class="atk-btn" onclick="linuxEngineStatus()">&#x1F50D; Estado motor Linux</button>
+                      <button class="atk-btn atk-btn--green" onclick="linuxScanNetworks()">&#x1F4E1; Redes (iw)</button>
+                      <button class="atk-btn atk-btn--blue" onclick="linuxWpsScan()">&#x1F511; WPS (wash)</button>
+                      <button class="atk-btn atk-btn--blue" onclick="linuxClientsScan()">&#x1F465; Clientes (airodump)</button>
+                      <button class="atk-btn atk-btn--red" onclick="linuxReaverAttack()">&#x2694; WPS con reaver (Linux)</button>
+                    </div>
+                    <div class="atk-fields" style="margin-top:8px">
+                      <div class="field-row">
+                        <label>Segundos de escucha (WPS/clientes):</label>
+                        <input id="linux-secs" type="number" min="5" max="120" value="20">
+                      </div>
+                      <div class="field-row">
+                        <label>reaver - PIN opcional (7-8 d&iacute;gitos):</label>
+                        <input id="linux-reaver-pin" type="text" maxlength="8" placeholder="vac&iacute;o = probar">
+                      </div>
+                      <div class="field-row">
+                        <label><input id="linux-reaver-pixie" type="checkbox" checked> Modo Pixie (-K 1)</label>
+                      </div>
+                      <div class="field-row">
+                        <label>Segundos de ataque reaver:</label>
+                        <input id="linux-reaver-secs" type="number" min="20" max="300" value="90">
+                      </div>
+                    </div>
+                    <pre id="linux-out" class="wiz-status" style="max-height:180px;overflow:auto;white-space:pre-wrap"></pre>
+                  </div>
+                  <h4 style="margin:12px 0 4px">USB raw RT3070 &#8212; avanzado (Windows, 2,4 GHz, WinUSB)</h4>
                   <div id="usbraw-status" class="wiz-status">Chip USB: sin verificar — pulsa «Estado chip»</div>
                   <div class="wiz-btns">
                     <button class="atk-btn atk-btn--green" onclick="usbRawScan()">&#x1F4E1; Escanear redes (USB crudo)</button>
@@ -419,48 +465,14 @@
                       <label><input id="usbraw-restore-onclose" type="checkbox" checked> Restaurar antena (WiFi) al acabar la escucha</label>
                     </div>
                   </div>
-                  <!-- Motor Linux (WSL2): la antena USB en Linux real -->
-                  <div class="wiz-step wiz-step--green" id="linux-engine-panel">
-                    <div class="wiz-head">
-                      <span class="wiz-n wiz-n--green">LX</span>
-                      <div>
-                        <h3 class="wiz-title">Motor Linux (WSL2) &#8212; antena USB real en Linux</h3>
-                        <p class="wiz-desc">Arranca la distro mínima <code>uifipill-wps</code> (Alpine, headless), pasa la antena USB por USB/IP y ejecuta herramientas Linux reales: <code>iw</code> para redes, <code>wash</code> para WPS y <code>airodump-ng</code> para clientes. Los resultados se fusionan en la tabla de redes y en la columna WPS; la distro se apaga sola al terminar.</p>
-                      </div>
-                    </div>
-                    <div id="linux-status" class="wiz-status">Motor Linux: sin comprobar.</div>
-                    <div class="wiz-btns">
-                      <button class="atk-btn" onclick="linuxEngineStatus()">&#x1F50D; Estado motor Linux</button>
-                      <button class="atk-btn atk-btn--green" onclick="linuxScanNetworks()">&#x1F4E1; Redes (iw)</button>
-                      <button class="atk-btn atk-btn--blue" onclick="linuxWpsScan()">&#x1F511; WPS (wash)</button>
-                      <button class="atk-btn atk-btn--blue" onclick="linuxClientsScan()">&#x1F465; Clientes (airodump)</button>
-                      <button class="atk-btn atk-btn--red" onclick="linuxReaverAttack()">&#x2694; WPS con reaver (Linux)</button>
-                    </div>
-                    <div class="atk-fields" style="margin-top:8px">
-                      <div class="field-row">
-                        <label>Segundos de escucha (WPS/clientes):</label>
-                        <input id="linux-secs" type="number" min="5" max="120" value="20">
-                      </div>
-                      <div class="field-row">
-                        <label>reaver - PIN opcional (7-8 d&iacute;gitos):</label>
-                        <input id="linux-reaver-pin" type="text" maxlength="8" placeholder="vac&iacute;o = probar">
-                      </div>
-                      <div class="field-row">
-                        <label><input id="linux-reaver-pixie" type="checkbox" checked> Modo Pixie (-K 1)</label>
-                      </div>
-                      <div class="field-row">
-                        <label>Segundos de ataque reaver:</label>
-                        <input id="linux-reaver-secs" type="number" min="20" max="300" value="90">
-                      </div>
-                    </div>
-                    <pre id="linux-out" class="wiz-status" style="max-height:180px;overflow:auto;white-space:pre-wrap"></pre>
-                  </div>
+                  
 
-                  <!-- E0-32: deauth AIC8800D80 por WinUSB (no RT3070, nativo Windows) -->
+                  <!-- E0-32: AIC8800D80; Windows normal por defecto, WinUSB reversible para deauth/handshake -->
                   <div class="wiz-step" id="aic-deauth-panel" style="margin-top:12px;border-top:1px solid var(--border,#333);padding-top:10px">
-                    <h4 style="margin:4px 0">AIC8800D80 — deauth 2,4/5 GHz (WinUSB reversible)</h4>
-                    <p class="wiz-desc" style="margin:4px 0">Antena Wi-Fi 6. Rebind WinUSB reversible (UAC); restaura <code>aicusbwifi/oem410.inf</code>. Mientras actúa, la antena no es WiFi para Windows. El efecto se mide por re-asociación observada, no se simula. Un cliente puntual no siempre responde al deauth puntual: se usa flood bidireccional.</p>
-                    <div class="atk-fields">
+                    <h4 style="margin:4px 0">AIC8800D80 — Linux 5 GHz (WSL)</h4>
+                    <p class="wiz-desc" style="margin:4px 0">Antena Wi-Fi 6 en WSL/Linux: monitor 5 GHz, clientes y deauth 5 GHz funcionan (prueba con <code>wash -c 36</code>/<code>airodump -c 36</code>/<code>aireplay</code>). Reaver/WPS 5 GHz no asocia en la prueba (receive timeout); para WPS 2,4 usa la RT73. El motor la selecciona para 5 GHz; el deauth 5 GHz manual con aireplay funciona.</p>
+                    <p class="wiz-desc" style="margin:6px 0">Deauth 5 GHz manual: en la distro Linux, con la antena AIC seleccionada, <code>aireplay-ng --deauth N -a &lt;BSSID&gt; -c &lt;CLIENTE&gt; wlan0</code> en el canal 5 GHz. El reaver 5 GHz queda como l&iacute;mite medido; el WPS 2,4 con RT73 sigue disponible.</p>
+                    <div class="atk-fields" style="display:none">
                       <div class="field-row"><label>BSSID 5/2,4 GHz (tu red):</label><input id="aic-bssid" type="text" placeholder="d8:a7:56:31:bf:14"></div>
                       <div class="field-row"><label>SSID (para el .22000):</label><input id="aic-ssid" type="text" placeholder="La Fory 3H"></div>
                       <div class="field-row"><label>Frecuencia MHz (5180=CH36, 2412=CH1):</label><input id="aic-freq" type="number" min="2412" max="5865" value="5180"></div>
@@ -471,29 +483,29 @@
                       <div class="field-row"><label>Monitor RX — segundos por canal:</label><input id="aic-mon-secs" type="number" min="1" max="120" value="10"></div>
                       <div class="field-row"><label>Reason code:</label><input id="aic-reason" type="number" min="0" max="255" value="1"></div>
                     </div>
-                    <div class="wiz-btns">
+                    <div class="wiz-btns" style="display:none">
                       <button class="atk-btn atk-btn--red" onclick="aicDeauth()">&#x26A1; Deauth AIC8800D80</button>
                       <button class="atk-btn atk-btn--blue" onclick="aicHandshake()">&#x1F9E9; Handshake + crack (1 paso)</button>
                       <button class="atk-btn atk-btn--blue" onclick="aicMon()">&#x1F4E1; Monitor RX (captura)</button>
                     </div>
-                    <p class="wiz-desc" style="margin:6px 0">El botón azul encadena deauth + captura EAPOL + <code>.22000</code> + hashcat (medido E2E 2026-12-03). No necesita Npcap ni monitor: es la vía real cuando el AIC8800 es la única antena. Requiere aceptar UAC.</p>
+                    <p class="wiz-desc" style="display:none;margin:6px 0">El botón azul encadena deauth + captura EAPOL + <code>.22000</code> + hashcat (medido E2E 2026-12-03). No necesita Npcap ni monitor: es la vía real cuando el AIC8800 es la única antena. Requiere aceptar UAC.</p>
                     <!-- E0-44: sonda WPS nativa (1 intento) -->
-                    <div style="margin-top:10px;border-top:1px dashed var(--border,#333);padding-top:8px">
+                    <div style="display:none;margin-top:10px;border-top:1px dashed var(--border,#333);padding-top:8px">
                       <h4 style="margin:4px 0">WPS nativo - PIN</h4>                       <p class="wiz-desc" style="margin:4px 0">Enrollee WPS PIN por USB crudo (sin Npcap), flujo M1–M8 completo; éxito solo con PSK real parseada del Credential de M8. En modo Auto el WPS se lanza solo si la red tiene WPS activo y métodos usables (PIN/PBC); si el AP responde M2D, no responde EAP en ~6 s o no completa asociación, se cae al handshake sin reintentos inútiles. Botones manuales: sonda de 1 PIN o bucle por mitades (P1/P2) con parada honesta ante lockout/cancelación/tope.</p>                       <div class="atk-fields">                         <div class="field-row"><label>PIN (7 u 8 dígitos, o pbc, sonda):</label><input id="aic-wps-pin" type="text" inputmode="numeric" maxlength="8" placeholder="12345670 o pbc"></div>                         <div class="field-row"><label>Bucle desde P1 (0000-9999):</label><input id="aic-wps-p1" type="number" min="0" max="9999" value="0"></div>                         <div class="field-row"><label>Bucle desde P2 (000-999):</label><input id="aic-wps-p2" type="number" min="0" max="999" value="0"></div>                         <div class="field-row"><label id="aic-wps-config">Límites: config/uifipill.json (wps.maxAttempts / pinDelayMs / stepTimeoutMs / responseTimeoutMs)</label></div>                       </div>                       <div class="wiz-btns">                         <button class="atk-btn atk-btn--blue" onclick="aicWpsProbe()">&#x1F511; Sonda WPS (1 PIN o pbc)</button>                         <button class="atk-btn atk-btn--blue" onclick="aicWpsPinLoop()">&#x1F501; Bucle PIN por mitades</button>                         <button class="atk-btn atk-btn--blue" onclick="aicWpsRegistrar()">Pixie live (registrador)</button>
                          <button class="atk-btn atk-stop" id="aic-wps-stop" onclick="aicWpsCancel()" disabled>&#x25A0; Detener bucle WPS</button>                       </div>                       <div id="aic-wps-progress" class="wiz-status" style="margin-top:6px"></div>                       <div id="aic-wps-result" class="wiz-status" style="margin-top:6px"></div>
                     </div>
-                    <div id="aic-result" class="wiz-status" style="margin-top:8px"></div>
+                    <div id="aic-result" class="wiz-status" style="display:none;margin-top:8px"></div>
                   </div>
                   </div>
                 </div>
 
-                <!-- PASO B: WSL2 (Linux) -->
+                <!-- PASO A: WSL2 verbose (RT3070 legacy; el motor principal es el bloque Antenas/motor con RT73) -->
                 <div class="wiz-step">
                   <div class="wiz-head">
                     <span class="wiz-n">A</span>
                     <div>
-                      <h3 class="wiz-title">Atacar con WSL2 (Linux) &#8212; verbose en vivo</h3>
-                      <p class="wiz-desc">El RT3070 se pasa a WSL2 por usbipd y los ataques corren all&iacute; (canal e inyecci&oacute;n s&iacute; funcionan en Linux). OJO medido: por usbipd la RX llega MUERTA a WSL2 en este equipo (0 pkts, re-medido 3 veces) &#8212; si &#171;Salud RF&#187; dice RX muerta, usa el paso B (captura Windows nativa).</p>
+                      <h3 class="wiz-title">WSL2 verbose &#8212; RT3070 legacy</h3>
+                      <p class="wiz-desc">Ruta verbose antigua: el RT3070 se pasa a WSL2 por usbipd y los ataques corren all&iacute;. El motor principal de Linux es el bloque «Antenas / motor» con la RT73 (2,4 GHz). Medido: por usbipd la RX del RT3070 llega MUERTA a WSL2 en este equipo (0 pkts, re-medido 3 veces) &#8212; si «Salud RF» dice RX muerta, usa la captura Windows nativa (paso B).</p>
                     </div>
                   </div>
                   <div id="wsl-health-line" class="wiz-status">Estado WSL2: sin verificar &#8212; pulsa &#171;Salud RF&#187;</div>
@@ -581,7 +593,7 @@
                     </div>
                     <div class="wiz-btns" style="margin-top:8px">
                       <button class="atk-btn" onclick="doCmd('pmkid_capture',capturePmkid)">&#x25B6; pmkid_capture (hcxdumptool)</button>
-                      <button class="atk-btn" onclick="doCmd('capture_handshake', captureHandshake)">&#x25B6; capture_handshake</button>
+                      <button class="atk-btn" onclick="doCmd('capture_handshake_bg', captureHandshake)">&#x25B6; capture_handshake_bg</button>
                       <input id="handshake-essid" type="hidden">
                       <input id="handshake-chan" type="hidden">
                     </div>

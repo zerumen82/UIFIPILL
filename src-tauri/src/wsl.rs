@@ -204,21 +204,6 @@ pub async fn wsl_detach(app: AppHandle, busid: String) -> WslExecResult {
     }
 }
 
-/// `D:\capturas\x.pcapng` → `/mnt/d/capturas/x.pcapng` (para pasar rutas del
-/// proyecto a los comandos WSL2). Solo traduce letra de unidad + `\`→`/`; el
-/// resto se deja intacto.
-#[command]
-pub fn wsl_from_win(path: String) -> String {
-    win_to_wsl(&path)
-}
-
-/// `/mnt/d/capturas/x.pcapng` → `D:\capturas\x.pcapng`. Si no tiene forma
-/// `/mnt/X/…`, se devuelve intacta.
-#[command]
-pub fn wsl_to_win(path: String) -> String {
-    wsl_to_win_path(&path)
-}
-
 fn win_to_wsl(p: &str) -> String {
     let t = p.trim();
     let bytes = t.as_bytes();
@@ -235,6 +220,7 @@ fn win_to_wsl(p: &str) -> String {
     }
 }
 
+#[cfg(test)]
 fn wsl_to_win_path(p: &str) -> String {
     let t = p.trim();
     if t.len() >= 7 && t.starts_with("/mnt/") {
@@ -766,44 +752,7 @@ pub async fn wsl_deauth(
     sudo_timeout(&app, tool, u64::from(count) + 15, "aireplay-ng --deauth").await
 }
 
-/// Reaver WPS (SOLO contra AP propio): `reaver -i {iface} -b {bssid} -c {ch}
-/// [-K 1] -vv` durante `dur` s (sonda: asocia e intenta M1; el PIN completo
-/// tarda horas y se deja al operador con `wsl_kill` para detener).
-#[command]
-pub async fn wsl_reaver(
-    app: AppHandle,
-    iface: String,
-    bssid: String,
-    channel: u8,
-    duration_secs: Option<u64>,
-    pixie: Option<bool>,
-) -> WslExecResult {
-    if !valid_iface(&iface) {
-        return WslExecResult::err(format!("Interfaz inválida: '{}'.", iface));
-    }
-    if !valid_bssid(&bssid) {
-        return WslExecResult::err(format!("BSSID inválido: '{}'.", bssid));
-    }
-    if !valid_channel_24(channel) {
-        return WslExecResult::err(format!("Canal 2.4 GHz inválido: {} (1–14).", channel));
-    }
-    let dur = duration_secs.unwrap_or(60).clamp(10, 600);
-    let mut tool = vec![
-        "/usr/bin/reaver".into(),
-        "-i".into(),
-        iface.clone(),
-        "-b".into(),
-        bssid.clone(),
-        "-c".into(),
-        channel.to_string(),
-        "-vv".into(),
-    ];
-    if pixie.unwrap_or(false) {
-        tool.push("-K".into());
-        tool.push("1".into());
-    }
-    sudo_timeout(&app, tool, dur, "reaver").await
-}
+
 
 /// Limpieza: `pkill -INT {pattern}` (p. ej. `hcxdumptool`) para detener restos
 /// huérfanos en la VM (el timeout del cliente `wsl` no los mata).

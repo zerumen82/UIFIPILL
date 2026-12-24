@@ -178,8 +178,10 @@ if (!/window\.deauthBurst/.test(appSrc)) {
 if (!/crack_backend_check/.test(lib) || !/crack_backend_check/.test(appSrc)) {
   console.error('REGRESSION: falta el preflight OpenCL al arrancar (D-07).'); bad++;
 }
-// E0-22: generador de diccionarios con fichero real
-if (!/generate_dictionary/.test(lib)) {
+// E0-22: generador de diccionarios con fichero real (helper interno;
+// el comando Tauri se retiró por estar sin UI/referencias).
+const dictionarySrc = fs.readFileSync(path.join(ROOT, 'src-tauri/src/dictionary.rs'), 'utf8');
+if (!/pub fn generate_dictionary/.test(dictionarySrc)) {
   console.error('REGRESSION: falta la herramienta generadora de diccionarios (E0-22).'); bad++;
 }
 // E0-24 RETIRADO 2026-12-03: el auto-gatillo (wifi_probe_trigger) fabricaba un
@@ -259,12 +261,10 @@ if (!/rx_alive/.test(appSrc) || !/monitor sin RX/.test(appSrc)) {
   console.error('REGRESSION: falta el gate rx_alive en el flujo determinista (deauth a ciegas con monitor sordo).'); bad++;
 }
 
-// ── E0-35/E0-36: clientes conectados por red en la tabla de escaneo ─────────
-// Recuento pasivo (sin TX) tras cada escaneo; la celda muestra «–» cuando no
-// hay medición (nunca un 0 inventado) y el motivo en el tooltip. El detalle
-// (MACs) se abre con clic en el número. E0-36 añade progreso y cancelación.
-if (!/scan_clients_all/.test(lib) || !/scan_clients_all/.test(appSrc)) {
-  console.error('REGRESSION: falta el comando scan_clients_all (E0-35).'); bad++;
+// E0-35/E0-36: clientes por red en la tabla de escaneo. Ruta Linux-only
+// (airodump-ng en WSL2) desde 2026-12-24; la cancelación es por canal.
+if (!/linux_clients_scan/.test(lib) || !/linux_clients_scan/.test(appSrc)) {
+  console.error('REGRESSION: falta el comando linux_clients_scan (E0-35).'); bad++;
 }
 if (!/clients_scan_cancel/.test(lib) || !/clients_scan_cancel/.test(appSrc) || !/stopClientsScan/.test(appSrc)) {
   console.error('REGRESSION: falta la cancelación del recuento de clientes (E0-36).'); bad++;

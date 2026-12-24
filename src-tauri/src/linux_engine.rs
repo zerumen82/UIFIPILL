@@ -7,6 +7,7 @@
 //! nuestro kernel va integrado). Config en `config/uifipill.json` (`linux`).
 
 use serde::Serialize;
+use std::sync::Mutex;
 use tauri::command;
 
 #[derive(Serialize)]
@@ -46,6 +47,16 @@ pub struct LinuxClient {
     pub signal: i32,
 }
 
+/// AP visto en las filas de BSS del CSV de airodump (no necesita cliente).
+#[derive(Serialize, Clone, Default)]
+pub struct LinuxAp {
+    pub bssid: String,
+    pub essid: String,
+    pub channel: u8,
+    pub freq: u16,
+    pub signal: i32,
+}
+
 #[derive(Serialize, Default)]
 pub struct LinuxResult {
     pub success: bool,
@@ -53,6 +64,7 @@ pub struct LinuxResult {
     pub networks: Vec<LinuxNetwork>,
     pub wps: Vec<LinuxWpsEntry>,
     pub clients: Vec<LinuxClient>,
+    pub aps: Vec<LinuxAp>,
     pub output: String,
 }
 
@@ -70,6 +82,8 @@ fn valid_busid(s: &str) -> bool {
     s.split('-').count() >= 2 && s.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '.')
 }
 
+static LINUX_ANTENNA: Mutex<Option<String>> = Mutex::new(None);
+
 /// BUSID de la antena WiFi USB en `usbipd list` (por defecto RT73 148f:2573).
 fn antenna_busid() -> Result<String, String> {
     let out = crate::process_util::hidden_command("usbipd")
@@ -77,7 +91,10 @@ fn antenna_busid() -> Result<String, String> {
         .output()
         .map_err(|e| format!("usbipd no disponible: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout);
-    let want = crate::app_config::text("linux.antennaId", "148f:2573");
+    let want = match LINUX_ANTENNA.lock() {
+        Ok(g) => g.clone().unwrap_or_else(|| crate::app_config::text("linux.antennaId", "148f:2573")),
+        Err(_) => crate::app_config::text("linux.antennaId", "148f:2573"),
+    };
     text.lines()
         .find(|l| l.contains(&want))
         .and_then(|l| l.split_whitespace().next())
@@ -86,11 +103,42 @@ fn antenna_busid() -> Result<String, String> {
         .ok_or_else(|| format!("antena {want} no presente en usbipd list"))
 }
 
+/// Selecciona la antena Linux para las siguientes operaciones (RT73 o AIC).
+#[command]
+pub fn linux_set_antenna(id: String) -> Result<String, String> {
+    let id = id.trim().to_lowercase();
+    if id != "148f:2573" && id != "a69c:8d83" {
+        return Err(format!("antena no reconocida: {id}"));
+    }
+    if let Ok(mut guard) = LINUX_ANTENNA.lock() {
+        *guard = Some(id.clone());
+    }
+    Ok(id)
+}
+
+static SCRIPT_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 fn run_script(script: &str) -> Result<String, String> {
+    // `wsl.exe ... sh -c` no siempre hereda el PATH de login y, con scripts
+    // largos/citados, WSL puede manglearlos. Se escribe el script en un archivo
+    // temporal y se ejecuta con `sh <ruta>`: preserva comillas y PATH.
+    let full = format!(
+        "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; {script}"
+    );
+    let seq = SCRIPT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = std::env::temp_dir().join(format!(
+        "uifipill_linux_{}_{}.sh",
+        std::process::id(),
+        seq
+    ));
+    std::fs::write(&tmp, &full)
+        .map_err(|e| format!("no se pudo escribir el script temporal: {e}"))?;
+    let wsl_path = win_path_to_wsl(&tmp.to_string_lossy());
     let out = crate::process_util::hidden_command("wsl.exe")
-        .args(["-d", &distro(), "--", "sh", "-c", script])
+        .args(["-d", &distro(), "--", "sh", &wsl_path])
         .output()
         .map_err(|e| format!("no se pudo lanzar WSL: {e}"))?;
+    let _ = std::fs::remove_file(&tmp);
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     let err = String::from_utf8_lossy(&out.stderr);
     if !err.trim().is_empty() {
@@ -106,18 +154,38 @@ fn run_script(script: &str) -> Result<String, String> {
 /// Prefijo: adjunta la antena a WSL (idempotente) y resuelve `$iface`.
 fn attach_and_iface(busid: &str) -> String {
     format!(
-        "hostip=$(ip route | awk '/^default/ {{print $3; exit}}'); \
-         usbip attach -r \"$hostip\" -b {busid} 2>/dev/null || true; sleep 1; \
-         iface=$(iw dev | awk '/Interface/ {{print $2; exit}}'); \
+        "trap 'usbip detach -p 0 2>/dev/null || true; sleep 1' EXIT; \
+         if [ '{busid}' = '3-2' ] && iw dev | grep -q wlan0 && lsmod | grep -q aic8800_fdrv; then \
+           echo AIC_EXISTING; \
+         else \
+           usbip detach -p 0 2>/dev/null || true; \
+           hostip=$(ip route | awk '/^default/ {{print $3; exit}}'); \
+           echo \"HOST=$hostip\"; \
+           attached=0; \
+           for a in 1 2 3 4 5 6 7 8 9 10; do \
+             if usbip attach -r \"$hostip\" -b {busid} 2>/dev/null; then attached=1; break; fi; \
+             sleep 1; \
+           done; \
+           [ \"$attached\" = 1 ] || true; \
+           if [ '{busid}' = '3-2' ]; then \
+             modprobe aic_load_fw 2>/dev/null || true; \
+             modprobe aic8800_fdrv 2>/dev/null || true; \
+           fi; \
+         fi; \
+         for i in 1 2 3 4 5 6 7 8 9 10; do \
+           iface=$(iw dev | awk '/Interface/ {{print $2; exit}}'); \
+           [ -n \"$iface\" ] && break; sleep 1; \
+         done; \
+         sleep 2; \
          if [ -z \"$iface\" ]; then echo SIN_ANTENA; exit 2; fi; "
     )
 }
 
-const SET_MONITOR: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type monitor 2>/dev/null; ip link set \"$iface\" up; ";
+const SET_MONITOR: &str = "ip link set \"$iface\" down 2>/dev/null; for i in 1 2 3; do iw dev \"$iface\" set type monitor && break; sleep 1; done; ip link set \"$iface\" up; ";
 const SET_MANAGED: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type managed 2>/dev/null; ip link set \"$iface\" up; ";
 /// Devuelve la antena a Windows al terminar la operación (determinista, en vez
 /// de esperar a que WSL se apague sola por inactividad).
-const DETACH: &str = "usbip detach -p 0 2>/dev/null || true; ";
+const DETACH: &str = "usbip detach -p 0 2>/dev/null || true; sleep 1; ";
 
 fn first_lines(text: &str, n: usize) -> String {
     text.lines().take(n).collect::<Vec<_>>().join(" | ")
@@ -169,7 +237,9 @@ fn parse_iw_scan(text: &str) -> Vec<LinuxNetwork> {
         }
         let Some(c) = cur.as_mut() else { continue };
         if let Some(v) = t.strip_prefix("freq:") {
-            c.net.freq = v.trim().parse().unwrap_or(0);
+            // iw puede imprimir "freq: 2412.0" (float): el canal actual lo
+            // perdía y las redes quedaban CH0.
+            c.net.freq = v.trim().parse::<f32>().unwrap_or(0.0) as u16;
             c.net.channel = freq_to_channel(c.net.freq);
         } else if let Some(v) = t.strip_prefix("signal:") {
             c.net.signal = v
@@ -246,16 +316,43 @@ fn parse_airodump_csv(text: &str) -> Vec<LinuxClient> {
     out
 }
 
-/// Intenta adjuntar la antena a WSL si `usbipd` la detecta y devuelve `true`
-/// si quedó visible como interfaz en `iw dev`.
-fn try_attach_antenna(busid: &str) -> bool {
-    // Reusa el prefijo real de attach: si aparece interfaz, $iface queda
-    // definido y se hace echo "IFACE:..."; si no, SIN_ANTENA + exit 2.
-    let script = format!("{}echo \"IFACE:$iface\"", attach_and_iface(busid));
-    match run_script(&script) {
-        Ok(out) => out.contains("IFACE:") && !out.contains("SIN_ANTENA") && !out.contains("IFACE:\n"),
-        Err(_) => false,
+/// APs de las filas BSS del CSV (antes de la secuencia "Station MAC"). El
+/// cliente necesita esto para pintar APs que el escaneo iw no vio pero sí
+/// airodump (44:3B..., B4:B0..., CC:ED... en los logs).
+fn parse_airodump_aps(text: &str) -> Vec<LinuxAp> {
+    let mut out = Vec::new();
+    let mut in_sta = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("Station MAC") {
+            in_sta = true;
+            continue;
+        }
+        if in_sta {
+            continue;
+        }
+        let p: Vec<&str> = t.split(',').map(|s| s.trim()).collect();
+        if p.len() < 14 || p[0].len() != 17 {
+            continue;
+        }
+        let bssid = p[0].to_uppercase();
+        if bssid == "00:00:00:00:00:00" {
+            continue;
+        }
+        let channel = p[3].parse::<i32>().unwrap_or(0);
+        if channel <= 0 {
+            continue;
+        }
+        let essid = p.get(13).unwrap_or(&"").trim().to_string();
+        out.push(LinuxAp {
+            bssid,
+            essid,
+            channel: channel as u8,
+            freq: 0,
+            signal: 0,
+        });
     }
+    out
 }
 
 #[command]
@@ -265,22 +362,34 @@ pub fn linux_engine_status() -> LinuxStatus {
         Ok(b) => b,
         Err(e) => return LinuxStatus { ready: false, distro: d, kernel: String::new(), interfaces: vec![], message: format!("❌ {e}") },
     };
-    let attached = try_attach_antenna(&busid);
-    match run_script("uname -r; iw dev 2>/dev/null | awk '/Interface/ {print \"IF:\" $2}'") {
+    // Una sola invocación: adjunta, lee kernel/interfaces y detachea al salir
+    // (trap). Antes se adjuntaba en una wsl.exe y se consultaba en otra; la
+    // antena quedaba "busy" y la segunda vista no la veía.
+    let script = format!(
+        "{}uname -r; iw dev 2>/dev/null | awk '/Interface/ {{print \"IF:\" $2}}'; {}",
+        attach_and_iface(&busid),
+        DETACH
+    );
+    match run_script(&script) {
         Ok(out) => {
-            let kernel = out.lines().next().unwrap_or("").trim().to_string();
+            let kernel = out
+                .lines()
+                .find(|l| l.contains("microsoft") || (l.contains('-') && !l.starts_with("IF:") && !l.starts_with("HOST=") && !l.contains("SIN_ANTENA")))
+                .unwrap_or("")
+                .trim()
+                .to_string();
             let interfaces: Vec<String> = out
                 .lines()
                 .filter_map(|l| l.strip_prefix("IF:"))
                 .map(|s| s.trim().to_string())
                 .collect();
-            let ready = !kernel.is_empty();
+            let ready = !kernel.is_empty() && !out.contains("SIN_ANTENA");
+            let antena = if interfaces.is_empty() {
+                "antena no visible tras adjuntar".to_string()
+            } else {
+                "antena adjunta (usbip; detach al terminar)".to_string()
+            };
             let message = if ready {
-                let antena = if attached {
-                    "antena adjunta (usbip)".to_string()
-                } else {
-                    "antena no detectada en usbipd".to_string()
-                };
                 format!(
                     "Motor Linux listo: {} · kernel {} · {} · interfaces: {}",
                     d,
@@ -306,7 +415,10 @@ fn scan_networks_blocking() -> LinuxResult {
     match run_script(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
-                return LinuxResult::fail("❌ Antena no visible en Linux (USB/IP sin adjuntar).".into());
+                return LinuxResult::fail(format!(
+                    "❌ Antena no visible en Linux (USB/IP sin adjuntar). Salida: {}",
+                    first_lines(&out, 30)
+                ));
             }
             let networks = parse_iw_scan(&out);
             if networks.is_empty() {
@@ -342,8 +454,9 @@ fn wps_scan_blocking(seconds: u64) -> LinuxResult {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
+    let wash_arg = if busid == "3-2" { "-5 " } else { "" };
     let script = format!(
-        "{}{}timeout {secs} wash -i \"$iface\" 2>&1; {}",
+        "{}{}timeout {secs} wash -i \"$iface\" {wash_arg} 2>&1; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
         DETACH
@@ -391,7 +504,7 @@ fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
     };
     let ch_arg = if channel == 0 { String::new() } else { format!("-c {channel} ") };
     let script = format!(
-        "{}{}rm -f /tmp/uifipill_cli-01.csv; timeout {secs} airodump-ng {ch_arg}-i \"$iface\" --output-format csv -w /tmp/uifipill_cli >/dev/null 2>&1; cat /tmp/uifipill_cli-01.csv 2>/dev/null; {}",
+        "{}{}rm -f /tmp/uifipill_cli-* /tmp/uifipill_cli.err /tmp/uifipill_cli.stdout; timeout {secs} airodump-ng {ch_arg}-i \"$iface\" --output-format csv -w /tmp/uifipill_cli >/dev/null 2>/tmp/uifipill_cli.err; echo \"EXIT=$?\"; sleep 2; echo '--- CSV ---'; cat /tmp/uifipill_cli-01.csv 2>/dev/null; echo '--- AIRODUMP ERR ---'; head -30 /tmp/uifipill_cli.err 2>/dev/null; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
         DETACH
@@ -402,10 +515,16 @@ fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
                 return LinuxResult::fail("❌ Antena no visible en Linux (USB/IP sin adjuntar).".into());
             }
             let clients = parse_airodump_csv(&out);
+            let aps = parse_airodump_aps(&out);
             if clients.is_empty() {
                 return LinuxResult {
                     success: false,
-                    message: format!("Linux (airodump): sin clientes en {secs}s (canal {}).", if channel == 0 { "auto".to_string() } else { channel.to_string() }),
+                    message: format!(
+                        "Linux (airodump): sin clientes en {secs}s (canal {}). Salida: {}",
+                        if channel == 0 { "auto".to_string() } else { channel.to_string() },
+                        first_lines(&out, 15)
+                    ),
+                    aps,
                     output: out,
                     ..Default::default()
                 };
@@ -417,6 +536,7 @@ fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
                 success: true,
                 message: format!("Linux (airodump): {} cliente(s) únicos en {secs}s.", macs.len()),
                 clients,
+                aps,
                 output: out,
                 ..Default::default()
             }
@@ -649,5 +769,94 @@ DE:95:FB:BD:D8:44, 2026-12-23 10:00:00, 2026-12-23 10:01:00, -61, 120, 88:0F:A2:
         assert!(valid_busid("1-2.4"));
         assert!(!valid_busid("3-3; rm -rf /"));
         assert!(!valid_busid(""));
+    }
+}
+
+#[cfg(test)]
+mod e2e_hardware {
+    use super::*;
+
+    const TARGET: &str = "d8:a7:56:31:bf:13";
+
+    // E2E real del motor Linux (RT73/WSL2, red propia). No afirma PIN/PSK:
+    // puede no haberlos. Log en C:\Users\Public\linux_e2e.log.
+    #[tokio::test]
+    #[ignore = "E2E hardware: RT73/WSL2 + red propia La Fory 3H"]
+    async fn linux_clients_only() {
+        let r = linux_clients_scan(0, Some(20)).await;
+        println!("CLIENTS: {}\n  únicos: {}\n  salida:\n{}", r.message, r.clients.len(), r.output);
+    }
+
+    #[tokio::test]
+    #[ignore = "E2E hardware: RT73/WSL2 + red propia La Fory 3H"]
+    async fn linux_engine_e2e() {
+        let mut log = String::new();
+
+        // El status adjunta/detachea en una sola invocación; el scan/clientes/WPS/
+        // reaver vuelven a adjuntar en su misma invocación (con retry).
+        let status = linux_engine_status();
+        log.push_str(&format!("STATUS: {}\n", status.message));
+        assert!(
+            status.ready && !status.interfaces.is_empty(),
+            "status sin interfaz: {}",
+            status.message
+        );
+
+        let nets = linux_scan_networks().await;
+        log.push_str(&format!("SCAN: {}\n", nets.message));
+        if !nets.success {
+            log.push_str(&nets.output);
+            let _ = std::fs::write(r"C:\Users\Public\linux_e2e.log", &log);
+        }
+        assert!(nets.success, "scan sin redes: {}", nets.message);
+        let target = nets
+            .networks
+            .iter()
+            .find(|n| n.bssid == TARGET)
+            .or_else(|| nets.networks.iter().find(|n| n.bssid == "44:d4:54:bc:de:f6"));
+        let Some(target) = target else {
+            log.push_str("TARGET: no visible (BSSIDs:\n");
+            for n in &nets.networks {
+                log.push_str(&format!("  {} CH{} {} {}\n", n.bssid, n.channel, n.signal, n.ssid));
+            }
+            log.push_str(")\n");
+let _ = std::fs::write(r"C:\Users\Public\linux_e2e.log", &log);
+            panic!("objetivo no visible: {}", nets.message);
+        };
+        log.push_str(&format!(
+            "TARGET: {} CH{} {} {}\n",
+            target.bssid, target.channel, target.signal, target.ssid
+        ));
+        log.push_str(&format!(
+            "NETS: {}\n",
+            nets.networks
+                .iter()
+                .map(|n| format!("{} CH{} {} {}", n.bssid, n.channel, n.signal, n.ssid))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+        log.push_str(&nets.output);
+
+        let clients = linux_clients_scan(target.channel, Some(20)).await;
+        log.push_str(&format!("CLIENTS CH{}: {}\n", target.channel, clients.message));
+        log.push_str(&format!("  clientes únicos: {}\n", clients.clients.len()));
+
+        let wps = linux_wps_scan(Some(20)).await;
+        log.push_str(&format!("WPS: {}\n", wps.message));
+        log.push_str(&format!("  APs WPS: {}\n", wps.wps.len()));
+
+        let reaver = linux_reaver(TARGET.to_string(), target.channel, None, Some(false), Some(90)).await;
+        log.push_str(&format!("REAVER: {}\n", reaver.message));
+        log.push_str(&format!("  pin/psk presentes: {}/{}\n", reaver.pin.is_some(), reaver.psk.is_some()));
+        log.push_str(&reaver.output);
+
+        assert!(!wps.wps.is_empty(), "sin APs WPS en wash");
+        assert!(
+            reaver.output.contains("Associated with"),
+            "reaver no asocio contra La Fory 3H"
+        );
+
+        let _ = std::fs::write(r"C:\Users\Public\linux_e2e.log", &log);
+        println!("{log}");
     }
 }

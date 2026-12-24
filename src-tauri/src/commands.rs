@@ -542,18 +542,11 @@ pub async fn pmkid_crack(app: AppHandle, hash_file: String, wordlist: Option<Str
     CmdResponse { success: pw_line.is_some(), output: wrap(&format!("PMKID Crack \u{00B7} {hash_file}"), &body, pw_line.is_some()), stderr: r.stderr, exit_code: r.exit_code }
 }
 
-// ── Helpers WPS (Opción C: reaver por defecto, bully opcional) ────────────────
+// ── Helpers WPS (reaver) ───────────────────────────────────────────────────
 fn reaver_bin() -> std::path::PathBuf { tool_path("REAVER_PATH", "reaver.exe") }
 fn reaver_cmd() -> String {
     reaver_bin().to_str().unwrap_or("reaver.exe").to_string()
 }
-fn bully_bin() -> std::path::PathBuf { tool_path("BULLY_PATH", "bully.exe") }
-fn has_bully() -> bool {
-    // 1) BULLY_PATH explícita 2) tools/bully.exe 3) PATH
-    if bully_bin().exists() { return true; }
-    which_has("bully.exe") || which_has("bully")
-}
-fn which_has(name: &str) -> bool { which::which(name).is_ok() }
 
 /// Aviso de interfaz best-effort: antepone el aviso (si lo hay) al texto.
 fn with_opt_warn(mut body: String, warn: &Option<String>) -> String {
@@ -632,88 +625,9 @@ fn parse_wpa_psk(out: &str) -> Option<String> {
     }
     None
 }
-// ═══════════════════════════════════════════════════════════════════════════════
-#[command]
-pub async fn wps_pin_bruteforce(app: AppHandle, bssid: String, interface: String) -> CmdResponse {
-    // Opción C: dispatcher — bully solo si existe, si no reaver (mismo objetivo).
-    let (interface, iface_warn) = normalize_wps_iface(&interface).await;
-    if has_bully() {
-        let prog = bully_bin();
-        let args = vec!["-b".into(), bssid.clone(), interface.clone()];
-        let r = run_bin(&app, prog.to_str().unwrap_or("bully.exe"), &args).await;
-        let pin = parse_wps_pin(&r.output);
-        let psk = parse_wpa_psk(&r.output);
-        let summary = match (&pin, &psk) {
-            (Some(p), Some(k)) => format!("✅ PIN encontrado: {}\n✅ WPA PSK: {}", p, k),
-            (Some(p), None) => format!("✅ PIN encontrado: {}\n{}", p, r.output.lines().filter(|l| l.to_lowercase().contains("pin:")).collect::<Vec<_>>().join("\n")),
-            _ => format!("bully ejecutado (BSSID {}). Revisa la salida para el progreso del PIN.\n\n{}", bssid, r.output.lines().take(40).collect::<Vec<_>>().join("\n")),
-        };
-        let summary = with_opt_warn(summary, &iface_warn);
-        let ok = pin.is_some();
-        return CmdResponse {
-            success: ok,
-            output: wrap(&format!("WPS Bruteforce (bully) · {} · {interface}", bssid), &summary, ok),
-            stderr: r.stderr,
-            exit_code: r.exit_code,
-        };
-    }
-    // Fallback reaver.exe nativo Windows
-    let prog = reaver_cmd();
-    let pin_warn = pin_channel_best_effort(&interface, None).await;
-    let inj = crate::capture::check_injection_capability(interface.clone()).await;
-    let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
-    };
-    let args = vec!["-i".into(), interface.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
-    let r = run_bin(&app, &prog, &args).await;
-    let pin = parse_wps_pin(&r.output);
-    let psk = parse_wpa_psk(&r.output);
-    let mut summary = match (&pin, &psk) {
-        (Some(p), Some(k)) => format!("✅ WPS PIN: {}\n✅ WPA PSK: {}", p, k),
-        (Some(p), None) => format!("✅ WPS PIN: {}", p),
-        _ => format!("reaver ejecutado (bully.exe no encontrado → fallback automático).\nRevisa la salida para el progreso del PIN.\n\n{}", r.output.lines().take(40).collect::<Vec<_>>().join("\n")),
-    };
-    if let Some(w) = iface_warn { summary = format!("{}\n{}", w, summary); }
-    if let Some(w) = pin_warn { summary = format!("{}\n{}", w, summary); }
-    if let Some(w) = inj_warn { summary = format!("{}\n{}", w, summary); }
-    let ok = pin.is_some();
-    // Éxito honesto = PIN recuperado. Un exit 0 sin PIN (timeout, AP sin WPS,
-    // rate-limit) NO es éxito: antes `ok || r.success` marcaba ✅ en falso.
-    CmdResponse {
-        success: ok,
-        output: wrap(&format!("WPS Bruteforce (reaver fallback) · {} · {interface}", bssid), &summary, ok),
-        stderr: if has_bully() { r.stderr } else { format!("bully.exe no encontrado (opcional). Usado reaver.exe.\n{}", r.stderr) },
-        exit_code: r.exit_code,
-    }
-}
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// COMANDO 6 — SCAN AIRODUMP  (airodump-ng Windows nativo)
-// ═══════════════════════════════════════════════════════════════════════════════
-#[command]
-pub async fn scan_airodump(app: AppHandle, state: State<'_, AppState>, bssid_filter: Option<String>, channel_filter: Option<u8>, duration_secs: Option<u64>, iface: Option<String>) -> Result<CmdResponse, String> {
-    let prog = tool_path("AIRODUMP_PATH", "airodump-ng.exe");
-    let ch   = channel_filter.unwrap_or(0);
-    let dur  = duration_secs.unwrap_or(60).clamp(5, 600);
-    let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let mut args = vec![
-        "--write-interval".into(), "1000".into(),
-        "--output-format".into(), "csv".into(),
-    ];
-    if ch > 0 { args.push("--channel".into()); args.push(ch.to_string()); }
-    if let Some(ref b) = bssid_filter { args.push("--bssid".into()); args.push(b.clone()); }
-    args.push(iface_in.clone());
-    // airodump nunca termina solo: sin watchdog el invoke quedaba colgado y
-    // el proceso era inmatable desde la UI. Se lanza por la vía BG con
-    // timeout = duración pedida (el kill al cumplirla ES la finalización).
-    let r = run_bin_bg_opts(&app, &state, "airodump_scan", prog.to_str().unwrap_or("airodump-ng.exe"), &args, Some(dur)).await;
-    let body = format!("Binario: {}\nCanal: {}  Duracion: {}s\nInterface: {}\n\n{}", prog.display(), if ch > 0 { ch.to_string() } else { "todos".into() }, dur, iface_in, r.output);
-    let body = with_iface_warn(body, &iface_warn);
-    // Éxito = proceso exit 0 o escaneo que llegó a imprimir su cabecera CSV
-    // (significa que capturó durante toda la ventana y el watchdog lo paró).
-    let ok = r.success || r.output.contains("BSSID");
-    Ok(CmdResponse { success: ok, output: wrap("AIRODUMP Scan", &body, ok), stderr: r.stderr, exit_code: r.exit_code })
-}
+
+
 
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -750,36 +664,7 @@ pub async fn kill_attack_process(_app: AppHandle, pid: u32) -> CmdResponse {
 }
 
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// COMANDO 10 — CAPTURAR HANDSHAKE WPA/WPA2 (EAPOL 4-way)
-// ═══════════════════════════════════════════════════════════════════════════════
-#[command]
-pub async fn capture_handshake(app: AppHandle, bssid: String, essid: Option<String>, channel: Option<u8>, duration_seconds: Option<u64>, iface: Option<String>) -> CmdResponse {
-    let dur  = duration_seconds.unwrap_or(60);
-    let ch   = channel.unwrap_or(1);
-    let bssid_clean = bssid.replace(':', "");
-    let pcap  = format!("handshake_{}.pcapng", bssid_clean);
-    let hccapx = format!("handshake_{}.hccapx", bssid_clean);
-    let (iface_in, iface_warn) = resolve_iface(iface, "wlan0mon");
-    let mut args = vec![
-        "--fcs".into(), "--enable_status=1".into(), "--status_interval=5000".into(),
-        "-i".into(), iface_in.clone(),
-        "-t".into(), dur.to_string(),
-        "-w".into(), pcap.clone(),
-        "--bssid".into(), bssid.clone(),
-        "--channel".into(), ch.to_string(),
-    ];
-    if let Some(ref e) = essid { args.push("--essid".into()); args.push(e.clone()); }
-    let prog  = tool_path("HCXDUMPTOOL_PATH", "hcxdumptool.exe");
-    let cap  = run_bin(&app, prog.to_str().unwrap_or("hcxdumptool.exe"), &args).await;
-    let conv = if cap.success {
-        convert_capture(&app, &pcap, &hccapx).await
-    } else { CmdResponse { success: false, output: cap.output.clone(), stderr: cap.stderr.clone(), exit_code: cap.exit_code } };
-    let mut body = format!("Interface: {}\n\nPaso 1 — Captura:\n{}\n\n{}\n", iface_in, cap.output, conv.output);
-    body = with_iface_warn(body, &iface_warn);
-    let ok = conv.success;
-    CmdResponse { success: ok, output: wrap(&format!("Handshake Capture · {} · Canal={} · {}s", bssid, ch, dur), &body, ok), stderr: format!("{}\n{}", cap.stderr, conv.stderr), exit_code: conv.exit_code }
-}
+
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMANDO 11 — CRACK HANDSHAKE WPA/WPA2 (hashcat modo 22000)
@@ -903,35 +788,7 @@ pub async fn beacon_flood(app: AppHandle, essid: String, bssid: Option<String>, 
     CmdResponse { success: r.success, output: wrap(&format!("Beacon Flood · {}", essid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// COMANDO 16 — WPS PBC  (reaver.exe -S, binario nativo Windows)
-// ═══════════════════════════════════════════════════════════════════════════════
-#[command]
-pub async fn wps_pbc_attack(app: AppHandle, bssid: String, iface: Option<String>, channel: Option<u8>) -> CmdResponse {
-    let prog = reaver_bin();
-    let prog_s = reaver_cmd();
-    let raw = iface.unwrap_or_else(|| "wlan0".into());
-    let (iface_in, iface_warn) = normalize_wps_iface(&raw).await;
-    let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
-    let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-S".into(), "-vv".into(), "-L".into(), "-F".into()];
-    if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
-    let r = run_bin(&app, &prog_s, &args).await;
-    let pin = parse_wps_pin(&r.output);
-    let psk = parse_wpa_psk(&r.output);
-    let mut body = format!("Binario: {}\nBSSID: {}\nInterface: {}\nCanal: {}\nModo: WPS PBC (-S)\n\n{}", prog.display(), bssid, iface_in, channel.map(|c| c.to_string()).unwrap_or("auto".into()), r.output);
-    if let Some(w) = iface_warn { body = format!("{}\n\n{}", w, body); }
-    if let Some(w) = ch_warn { body = format!("{}\n\n{}", w, body); }
-    // En PBC la evidencia natural es el PIN o el PSK negociado (botón pulsado).
-    let ok = pin.is_some() || psk.is_some();
-    let mut summary = match (&pin, &psk) {
-        (Some(p), Some(k)) => format!("✅ WPS PIN: {}\n✅ WPA PSK: {}", p, k),
-        (Some(p), None) => format!("✅ WPS PIN: {}", p),
-        _ => body.clone(),
-    };
-    if pin.is_none() { summary = body.clone(); }
-    // Éxito honesto = PIN recuperado (ver nota en wps_pin_bruteforce).
-    CmdResponse { success: ok, output: wrap(&format!("WPS PBC · {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code }
-}
+
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMANDO 17 — CHOPCHOP INJECT  (aireplay-ng Windows nativo)
@@ -1010,39 +867,7 @@ pub async fn fakeauth_inject(app: AppHandle, bssid: String, source_mac: Option<S
     CmdResponse { success: r.success, output: wrap(&format!("Fakeauth · {}", bssid), &body, r.success), stderr: r.stderr, exit_code: r.exit_code }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// COMANDO 21 — WPS PIXIE DUST  (reaver-wps -K 1)
-// ═══════════════════════════════════════════════════════════════════════════════
-#[command]
-pub async fn wps_pixiedust(app: AppHandle, bssid: String, iface: Option<String>, channel: Option<u8>) -> CmdResponse {
-    let prog = reaver_bin();
-    let prog_s = reaver_cmd();
-    let raw = iface.unwrap_or_else(|| "wlan0".into());
-    let (iface_in, iface_warn) = normalize_wps_iface(&raw).await;
-    let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
-    let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
-    let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
-    };
-    let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-K".into(), "1".into(), "-vv".into(), "-L".into(), "-F".into()];
-    if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
-    let r = run_bin(&app, &prog_s, &args).await;
-    let pin = parse_wps_pin(&r.output);
-    let psk = parse_wpa_psk(&r.output);
-    let body = format!("Binario: {}\nBSSID: {}\nInterface: {}\nCanal: {}\nModo: Pixie Dust (-K 1)\n\n{}", prog.display(), bssid, iface_in, channel.map(|c| c.to_string()).unwrap_or("auto".into()), r.output);
-    let mut summary = match (&pin, &psk) {
-        (Some(p), Some(k)) => format!("OK PIN:{} PSK:{} | {}", p, k, body),
-        (Some(p), None) => format!("OK PIN:{} | {}", p, body),
-        _ => body.clone(),
-    };
-    if let Some(w) = iface_warn { summary = format!("{}\n{}", w, summary); }
-    if let Some(w) = ch_warn { summary = format!("{}\n{}", w, summary); }
-    if let Some(w) = inj_warn { summary = format!("{}\n{}", w, summary); }
-    // Pixie Dust: evidencia = PIN o PSK recuperado.
-    let ok = pin.is_some() || psk.is_some();
-    // Éxito honesto = credencial recuperada (ver nota en wps_pin_bruteforce).
-    CmdResponse { success: ok, output: wrap(&format!("WPS Pixie Dust · {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code }
-}
+
 
 // COMANDO 21b — WASH SCAN (wash.exe: APs con WPS + locked)
 #[derive(Debug, Clone, Serialize)]
@@ -1070,6 +895,7 @@ pub struct WashEntry {
     pub essid: String,
 }
 
+#[cfg(test)]
 fn parse_wash(out: &str) -> Vec<WashEntry> {
     // Formato real medido (wash v…, sin tabs):
     //   BSSID               Ch  dBm  WPS  Lck  Vendor    ESSID
@@ -1154,108 +980,9 @@ fn parse_wash(out: &str) -> Vec<WashEntry> {
     v
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct WashResult {
-    pub success: bool,
-    pub output: String,
-    pub stderr: String,
-    pub exit_code: Option<i32>,
-    pub entries: Vec<WashEntry>,
-}
 
-#[command]
-pub async fn wash_scan(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    iface: Option<String>,
-    channel: Option<u8>,
-) -> Result<WashResult, String> {
-    let prog = tool_path("WASH_PATH", "wash.exe");
-    let prog_s = prog.to_str().unwrap_or("wash.exe").to_string();
-    let raw = iface.unwrap_or_else(|| "wlan0".into());
-    let (iface_in, iface_warn) = normalize_wps_iface(&raw).await;
-    let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
-    let mut args = vec!["-i".into(), iface_in.clone()];
-    if let Some(ch) = channel {
-        args.push("-c".into());
-        args.push(ch.to_string());
-    }
-    // -F: el RT3070 añade FCS a los radiotap y wash descarta TODO lo demás
-    // ("Found packet with bad FCS, skipping" → 0 filas). Medido 2026-10-01.
-    args.push("-F".into());
-    // wash en modo survey nunca termina solo: acotado (fijo 30 s / auto 60 s).
-    // El child queda registrado en AppState → «Cancelar» (cancel_attack) funciona.
-    let timeout = if channel.is_some() { 30 } else { 60 };
-    let r = run_bin_bg_opts(&app, &state, "wash_scan", &prog_s, &args, Some(timeout)).await;
-    let entries = parse_wash(&r.output);
-    // parse_wash incluye filas SIN WPS (wps_version=""): el éxito y el
-    // conteo «Redes WPS» cuentan solo las que sí traen versión WPS.
-    let wps_n = entries.iter().filter(|e| !e.wps_version.is_empty()).count();
-    let mut body = format!(
-        "Binario: {}\nInterface: {}\nCanal: {}\nDuración: {}s (survey acotado)\nRedes WPS: {}\n\n{}",
-        prog.display(),
-        iface_in,
-        channel.map(|c| c.to_string()).unwrap_or("todos".into()),
-        timeout,
-        wps_n,
-        r.output
-    );
-    if let Some(w) = iface_warn {
-        body = format!("{}\n\n{}", w, body);
-    }
-    if let Some(w) = ch_warn {
-        body = format!("{}\n\n{}", w, body);
-    }
-    if entries.is_empty() {
-        body = format!(
-            "{}\n⚠️ 0 redes: ¿hay APs con WPS en este canal? ¿Interfaz/monitor activos?",
-            body
-        );
-    }
-    // Éxito honesto = filas CON versión WPS parseadas de salida real (el kill
-    // del timeout es esperado, no un fallo; exit_code llega de un proceso
-    // terminado a la fuerza). Las filas sin WPS no cuentan como éxito.
-    Ok(WashResult {
-        success: wps_n > 0,
-        output: wrap("Wash Scan WPS", &body, wps_n > 0),
-        stderr: r.stderr,
-        exit_code: r.exit_code,
-        entries,
-    })
-}
 
-// COMANDO 21c — WPS BRUTEFORCE REAVER (ruta por defecto Windows)
-#[command]
-pub async fn wps_bruteforce_reaver(app: AppHandle, bssid: String, iface: Option<String>, channel: Option<u8>, start_pin: Option<String>, delay_secs: Option<u64>) -> CmdResponse {
-    let prog = reaver_bin();
-    let prog_s = reaver_cmd();
-    let raw = iface.unwrap_or_else(|| "wlan0".into());
-    let (iface_in, iface_warn) = normalize_wps_iface(&raw).await;
-    let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
-    let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
-    let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
-    };
-    let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
-    if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
-    if let Some(p) = start_pin { let p = p.trim().to_string(); if !p.is_empty() { args.push("-p".into()); args.push(p); } }
-    if let Some(d) = delay_secs { args.push("-d".into()); args.push(d.to_string()); }
-    let r = run_bin(&app, &prog_s, &args).await;
-    let pin = parse_wps_pin(&r.output);
-    let psk = parse_wpa_psk(&r.output);
-    let body = format!("Binario: {}\nBSSID: {}\nInterface: {}\nCanal: {}\nModo: bruteforce (-vv -L)\n\n{}", prog.display(), bssid, iface_in, channel.map(|c| c.to_string()).unwrap_or("auto".into()), r.output);
-    let mut summary = match (&pin, &psk) {
-        (Some(p), Some(k)) => format!("OK PIN:{} PSK:{} | {}", p, k, body),
-        (Some(p), None) => format!("OK PIN:{} | {}", p, body),
-        _ => body.clone(),
-    };
-    if let Some(w) = iface_warn { summary = format!("{}\n{}", w, summary); }
-    if let Some(w) = ch_warn { summary = format!("{}\n{}", w, summary); }
-    if let Some(w) = inj_warn { summary = format!("{}\n{}", w, summary); }
-    let ok = pin.is_some();
-    // Éxito honesto = PIN recuperado (ver nota en wps_pin_bruteforce).
-    CmdResponse { success: ok, output: wrap(&format!("WPS Bruteforce reaver {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code }
-}
+
 
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1576,97 +1303,7 @@ pub async fn scan_airodump_bg(app: AppHandle, state: State<'_, AppState>, bssid_
     Ok(CmdResponse { success: ok, output: wrap("AIRODUMP Scan BG", &body, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
-/// WPS PIN Bruteforce en background (Opcion C: bully si existe, si no reaver)
-#[command]
-pub async fn wps_pin_bruteforce_bg(app: AppHandle, state: State<'_, AppState>, bssid: String, interface: String, channel: Option<u8>) -> Result<CmdResponse, String> {
-    let attack_id = format!("wps_{}", bssid.replace(':', ""));
-    let (interface, iface_warn) = normalize_wps_iface(&interface).await;
-    let ch_warn = pin_channel_best_effort(&interface, channel).await;
-    if has_bully() {
-        let prog = bully_bin();
-        let prog_s = prog.to_str().unwrap_or("bully.exe").to_string();
-        let args = vec!["-b".into(), bssid.clone(), interface.clone()];
-        let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
-        let pin = parse_wps_pin(&r.output);
-        let summary = match &pin {
-            Some(p) => format!("OK PIN:{} | {}", p, r.output.lines().filter(|l| l.to_lowercase().contains("pin:")).collect::<Vec<_>>().join("\n")),
-            None => format!("bully BG ejecutado. {}", r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
-        };
-        let summary = with_opt_warn(summary, &iface_warn);
-        let summary = with_opt_warn(summary, &ch_warn);
-        // Éxito honesto = PIN parseado (exit 0 sin PIN no es éxito).
-        let ok = pin.is_some();
-        return Ok(CmdResponse { success: ok, output: wrap(&format!("WPS Bruteforce BG bully {} {}", bssid, interface), &summary, ok), stderr: r.stderr, exit_code: r.exit_code });
-    }
-    let prog_s = reaver_cmd();
-    let inj = crate::capture::check_injection_capability(interface.clone()).await;
-    let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
-    };
-    let mut args = vec!["-i".into(), interface.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
-    if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
-    let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
-    let pin = parse_wps_pin(&r.output);
-    let mut summary = match &pin {
-        Some(p) => format!("OK PIN:{} (reaver fallback BG) | {}", p, r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
-        None => "reaver BG ejecutado (bully.exe no encontrado, fallback).".into(),
-    };
-    summary = with_opt_warn(summary, &iface_warn);
-    summary = with_opt_warn(summary, &ch_warn);
-    summary = with_opt_warn(summary, &inj_warn);
-    // Éxito honesto = PIN parseado (exit 0 sin PIN no es éxito).
-    let ok = pin.is_some();
-    Ok(CmdResponse { success: ok, output: wrap(&format!("WPS Bruteforce BG reaver {} {}", bssid, interface), &summary, ok), stderr: r.stderr, exit_code: r.exit_code })
-}
 
-/// WPS bruteforce reaver en background (ruta por defecto Windows)
-#[command]
-pub async fn wps_bruteforce_reaver_bg(app: AppHandle, state: State<'_, AppState>, bssid: String, iface: Option<String>, channel: Option<u8>) -> Result<CmdResponse, String> {
-    let attack_id = format!("wpsr_{}", bssid.replace(':', ""));
-    let raw = iface.unwrap_or_else(|| "wlan0".into());
-    let (iface_in, iface_warn) = normalize_wps_iface(&raw).await;
-    let prog_s = reaver_cmd();
-    let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
-    let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
-    let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa la opción WSL2 en la UI para ejecutar reaver en Linux.", inj.message))
-    };
-    let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-vv".into(), "-L".into(), "-F".into()];
-    if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
-    let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
-    let pin = parse_wps_pin(&r.output);
-    let mut out = with_opt_warn(r.output, &iface_warn);
-    out = with_opt_warn(out, &ch_warn);
-    out = with_opt_warn(out, &inj_warn);
-    // Éxito honesto = PIN parseado (exit 0 sin PIN no es éxito).
-    let ok = pin.is_some();
-    Ok(CmdResponse { success: ok, output: wrap(&format!("WPS reaver BG {}", bssid), &out, ok), stderr: r.stderr, exit_code: r.exit_code })
-}
-
-/// Wash scan en background
-#[command]
-pub async fn wash_scan_bg(app: AppHandle, state: State<'_, AppState>, iface: Option<String>, channel: Option<u8>) -> Result<CmdResponse, String> {
-    let attack_id = "wash_scan".to_string();
-    let raw = iface.unwrap_or_else(|| "wlan0".into());
-    let (iface_in, iface_warn) = normalize_wps_iface(&raw).await;
-    let prog = tool_path("WASH_PATH", "wash.exe");
-    let prog_s = prog.to_str().unwrap_or("wash.exe").to_string();
-    let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
-    let mut args = vec!["-i".into(), iface_in.clone()];
-    if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
-    args.push("-F".into());
-    // survey nunca termina solo → watchdog (ver run_bin_bg_opts).
-    let timeout = if channel.is_some() { 30 } else { 60 };
-    let r = run_bin_bg_opts(&app, &state, &attack_id, &prog_s, &args, Some(timeout)).await;
-    let entries = parse_wash(&r.output);
-    let wps_n = entries.iter().filter(|e| !e.wps_version.is_empty()).count();
-    let body = format!("Redes WPS: {}\n\n{}", wps_n, r.output);
-    let body = with_opt_warn(body, &iface_warn);
-    let body = with_opt_warn(body, &ch_warn);
-    // Éxito honesto = filas CON versión WPS (el kill del timeout es esperado).
-    let ok = wps_n > 0;
-    Ok(CmdResponse { success: ok, output: wrap("Wash Scan BG", &body, ok), stderr: r.stderr, exit_code: r.exit_code })
-}
 
 /// WPS PBC en background (reaver.exe -S)
 #[command]
@@ -1697,34 +1334,7 @@ pub async fn wps_pbc_attack_bg(app: AppHandle, state: State<'_, AppState>, bssid
     Ok(CmdResponse { success: ok, output: wrap(&format!("WPS PBC BG {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code })
 }
 
-/// WPS Pixie Dust en background (reaver.exe -K 1)
-#[command]
-pub async fn wps_pixiedust_bg(app: AppHandle, state: State<'_, AppState>, bssid: String, iface: Option<String>, channel: Option<u8>) -> Result<CmdResponse, String> {
-    let attack_id = format!("wpspix_{}", bssid.replace(':', ""));
-    let raw = iface.unwrap_or_else(|| "wlan0".into());
-    let (iface_in, iface_warn) = normalize_wps_iface(&raw).await;
-    let prog_s = reaver_cmd();
-    let ch_warn = pin_channel_best_effort(&iface_in, channel).await;
-    let inj = crate::capture::check_injection_capability(iface_in.clone()).await;
-    let inj_warn = if inj.supported { None } else {
-        Some(format!("⚠️ Inyección no disponible en esta interfaz.\n{}\nSugerencia: usa el motor WSL2 en la UI.", inj.message))
-    };
-    let mut args = vec!["-i".into(), iface_in.clone(), "-b".into(), bssid.clone(), "-K".into(), "1".into(), "-vv".into(), "-L".into(), "-F".into()];
-    if let Some(ch) = channel { args.push("-c".into()); args.push(ch.to_string()); }
-    let r = run_bin_bg(&app, &state, &attack_id, &prog_s, &args).await;
-    let pin = parse_wps_pin(&r.output);
-    let psk = parse_wpa_psk(&r.output);
-    let mut summary = match &pin {
-        Some(p) => format!("OK PIN:{} | {}", p, r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
-        None => format!("Pixie BG ejecutado. {}", r.output.lines().take(20).collect::<Vec<_>>().join("\n")),
-    };
-    summary = with_opt_warn(summary, &iface_warn);
-    summary = with_opt_warn(summary, &ch_warn);
-    summary = with_opt_warn(summary, &inj_warn);
-    // Éxito honesto = PIN o PSK parseado (mismo criterio que la vía síncrona).
-    let ok = pin.is_some() || psk.is_some();
-    Ok(CmdResponse { success: ok, output: wrap(&format!("WPS Pixie BG {}", bssid), &summary, ok), stderr: r.stderr, exit_code: r.exit_code })
-}
+
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // LIMPIEZA DE TEMPORALES POST-AUTO-ATTACK

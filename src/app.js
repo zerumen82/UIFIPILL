@@ -97,6 +97,9 @@ const LOG_COLORS = { error: '#f07178', warn: '#e6b455', ok: '#7dcf8e' };
 let _logHist = [];           // [{ line, level }] — historial (fuente del redibujado)
 let _logPending = [];        // entradas pendientes de pintar en #cv
 let _logFlushQueued = false;
+let _liveBuf = '';           // salida viva acumulada para el panel #live-cv
+let _liveColor = '#b8b8d0';
+let _liveFlushQueued = false;
 let _cvDirty = false;        // hay historial sin pintar en #cv
 
 const _scrollQueued = new Set();
@@ -2480,11 +2483,39 @@ window.scanAllClientCounts = async function (manual) {
     log('[clientes] ataque/captura en curso; no se mide ahora' + (manual ? ' (repítelo al terminar)' : '') + '.', 'warn');
     return false;
   }
-  const nets = (lastNets || []).filter(n => n && n.bssid && parseInt(n.channel) > 0);
+  let nets = (lastNets || []).filter(n => n && n.bssid && parseInt(n.channel) > 0);
   if (!nets.length) {
     if (manual) log('[clientes] escanea primero para conocer los canales.', 'warn');
     return false;
   }
+  // La fuente de clientes es Linux/RT73, no el escaneo Windows: sus BSSIDs
+  // pueden no estar en lastNets (AIC/Npcap) y se filtrarían a 0. Hizo falta
+  // un escaneo iw para que los targets de conteo coincidan con los clientes.
+  try {
+    const lr = await window.__invoke('linux_scan_networks');
+    if (lr && lr.success && Array.isArray(lr.networks) && lr.networks.length) {
+      const merged = [...(lastNets || [])];
+      const seen = new Set(merged.map(n => String(n.bssid || '').toUpperCase()));
+      for (const n of lr.networks) {
+        const k = String(n.bssid || '').toUpperCase();
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        merged.push(n);
+      }
+      nets = merged.filter(n => n && n.bssid && parseInt(n.channel) > 0);
+      // Se descartan filas sintéticas de mediciones anteriores
+      // ("(NOT ASSOCIATED)", 00:00:00:00:00:00, source=linux-clients).
+      const clean = merged.filter(n =>
+        n && n.bssid &&
+        n.bssid !== '00:00:00:00:00:00' &&
+        String(n.bssid).toUpperCase() !== '(NOT ASSOCIATED)' &&
+        n.source !== 'linux-clients'
+      );
+      lastNets.length = 0;
+      lastNets.push(...clean);
+      log(`[clientes] Linux: ${lr.networks.length} red(s) de escaneo añadidas a la fuente de clientes.`, 'info');
+    }
+  } catch (e) { log('[clientes] linux_scan_networks: ' + e, 'warn'); }
   // Nueva medición = no heredar resultados viejos. Sin `per_network`, las redes
   // quedan `–`; con `clients:[]`, `0`; `skipped[]`, motivo real; nunca `0/N`
   // falso por resultados de una captura anterior.
@@ -2507,20 +2538,127 @@ window.scanAllClientCounts = async function (manual) {
   if (stopBtn) stopBtn.style.display = '';
   if (status) status.textContent = '⏳ clientes: midiendo…';
   try {
-    let rep = null;
-    try { rep = await window.__invoke('detect_adapters'); } catch (e) { rep = null; }
-    const roles = window.uifipillPickRoles(((rep && rep.adapters) || []));
-    const ifaceGuid = (roles.monitor && roles.monitor.guid) || null;
-    log('[clientes] midiendo clientes por red (pasivo, '
-      + (ifaceGuid ? 'monitor Npcap' : 'AIC por WinUSB (UAC)') + ')…', 'info');
-    // Si Atacar precanceló durante el detect_adapters previo, el backend
-    // resetea su flag CLIENTS_CANCEL al entrar: re-emitir la cancelación.
-    if (window._clientsCancel) { try { Promise.resolve(window.__invoke('clients_scan_cancel')).catch(() => {}); } catch (e) {} }
-    const r = await window.__invoke('scan_clients_all', { bssids, channels, ifaceGuid, secondsPerFreq: null });
-    // Fin de sesión AIC real (o éxito de ruta monitor): marcar para que el
-    // próximo doScan reintente netsh mientras re-enumera (cont. 83).
-    if (r && (r.route === 'aic' || r.success)) window._aicLastCaptureEnd = Date.now();
-    const secs = (r && r.seconds_per_freq) || 0;
+    // Linux-only: una pasada por canal con airodump-ng en WSL2. El motor
+    // adjunta/detachea la antena USB; no hay fallback Npcap/AIC.
+    const cfg = (window._appConfig && window._appConfig.clientsScan) || {};
+    const secs = Math.max(6, parseInt(cfg.secondsPerFreq, 10) || 6);
+    const byChannel = new Map();
+    const fiveGhz = [];
+    nets.forEach(n => {
+      const ch = parseInt(n.channel) || 0;
+      if (ch > 14) { fiveGhz.push(n); return; }
+      if (ch <= 0) return;
+      if (!byChannel.has(ch)) byChannel.set(ch, []);
+      byChannel.get(ch).push(n);
+    });
+    const perNetwork = [];
+    const skipped = [];
+    const seenChannels = new Set();
+    let lastMsg = '';
+    const nets24 = [...byChannel.values()].flat();
+    // Una pasada global 2,4 GHz (airodump sin -c): la probado con clientes y
+    // evita falsos «0» por ventana/cambio de canal de N pasadas por canal.
+    if (!window._clientsCancel) {
+      if (btn) btn.innerHTML = '&#x1F465; Global';
+      if (status) status.textContent = '⏳ clientes: pasada global 2,4 GHz…';
+      try {
+        const r = await window.__invoke('linux_clients_scan', { channel: 0, seconds: Math.max(20, secs) });
+        if (r && r.success) {
+// Las filas BSS del CSV de airodump incluyen APs que el escaneo iw no
+        // vio (44:3B..., B4:B0..., CC:ED...); se añaden antes de agrupar.
+        const aps = (r.aps || []).filter(a => a && a.channel > 0 && a.channel <= 14);
+        aps.forEach(a => {
+          const k = String(a.bssid || '').toUpperCase();
+          if (!k || nets24.some(n => String(n.bssid || '').toUpperCase() === k)) return;
+          nets24.push({ bssid: k, ssid: a.essid || '', channel: a.channel, freq: 0, signal: 0, security: '' });
+          if (Array.isArray(lastNets)) {
+            lastNets.push({ bssid: k, channel: a.channel, ssid: a.essid || '', signal: 0, security: '' });
+          }
+        });
+        const byB = new Map();
+        let ignoredClients = 0;
+          (r.clients || []).forEach(c => {
+            const k = String(c.bssid || '').toUpperCase();
+            // "(not associated)"/BSS vacío/00:00:00:00:00:00 no son APs: no se
+            // pintan como red ni se cuentan en los totales por columna.
+            if (!k || k === '00:00:00:00:00:00' || k === '(NOT ASSOCIATED)') { ignoredClients++; return; }
+            if (!byB.has(k)) byB.set(k, []);
+            const mac = String(c.mac || '').toLowerCase();
+            if (mac && !byB.get(k).includes(mac)) byB.get(k).push(mac);
+          });
+          const known = new Set(nets24.map(n => String(n.bssid || '').toUpperCase()));
+          nets24.forEach(n => perNetwork.push({ bssid: String(n.bssid || '').toUpperCase(), clients: byB.get(String(n.bssid || '').toUpperCase()) || [] }));
+          const unscanned = [...byB.keys()].filter(k => !known.has(k));
+          if (ignoredClients) log(`[clientes] ${ignoredClients} cliente(s) no asociados/ignorados.`, 'warn');
+          if (unscanned.length) log(`[clientes] BSSID(s) con clientes no escaneados (no se pintan): ${unscanned.join(', ')}`, 'warn');
+          const counted = new Map([...byB].filter(([k]) => known.has(k)));
+          seenChannels.add(0);
+          const found = [...counted.values()].reduce((a, m) => a + m.length, 0);
+          lastMsg = `${r.message || 'OK'} global 2,4 (${found} MACs)`;
+          log(`[clientes] ${lastMsg}`, 'info');
+        } else {
+          const reason = (r && r.message) || 'sin medir';
+          nets24.forEach(n => skipped.push({ bssid: String(n.bssid || '').toUpperCase(), reason }));
+          lastMsg = reason;
+          log(`[clientes] global 2,4: ${reason}`, 'warn');
+        }
+      } catch (e) {
+        nets24.forEach(n => skipped.push({ bssid: String(n.bssid || '').toUpperCase(), reason: String(e) }));
+        lastMsg = String(e);
+        log(`[clientes] global 2,4 error: ${e}`, 'warn');
+      }
+    } else {
+      lastMsg = 'detenido por el usuario';
+    }
+    // RT73/Linux es 2,4 GHz: 5 GHz no se mide, no se reporta «sin clientes».
+    for (const n of fiveGhz) {
+      skipped.push({ bssid: n.bssid, reason: 'Fuente Linux 2,4 GHz: no mide 5 GHz' });
+    }
+    if (fiveGhz.length) log(`[clientes] ${fiveGhz.length} red(es) 5 GHz no medibles con la fuente Linux (2,4 GHz).`, 'warn');
+    if (window._clientsCancel) lastMsg = 'detenido por el usuario';
+    // WPS: pasada Linux (wash) para la columna; no reutiliza la captura.
+    let wps = [];
+    if (!window._clientsCancel) {
+      if (status) status.textContent = '⏳ clientes: WPS (wash)…';
+      try {
+        const wr = await window.__invoke('linux_wps_scan', { seconds: 20 });
+        if (wr && wr.success && Array.isArray(wr.wps)) {
+          wps = wr.wps;
+          log(`[wps] Linux wash: ${wps.length} AP(s) con WPS.`, 'ok');
+          // wash sólo devuelve APs con WPS: los demás pasan a «–», no a
+          // «sin WPS» (no hay IE que lo demuestre).
+          const seen = new Set(wps.map(e => String(e.bssid || '').toUpperCase()));
+          scannedKeys.forEach(k => {
+            if (seen.has(k)) return;
+            delete (window._wpsInfo || {})[k];
+            const m = (lastNets || []).find(x => String(x.bssid || '').toUpperCase() === k);
+            if (m) {
+              delete m.wps_known; delete m.wps_version; delete m.wps_locked;
+              delete m.wps_config_methods; delete m.wps_password_id;
+              delete m.wps_state; delete m.wps_seen;
+            }
+          });
+        } else {
+          lastMsg = (wr && wr.message) || 'sin WPS';
+          log(`[wps] Linux wash: ${lastMsg}`, 'warn');
+        }
+      } catch (e) { log('[wps] Linux wash error: ' + e, 'warn'); }
+    }
+    const r = {
+      success: seenChannels.size > 0,
+      cancelled: !!window._clientsCancel,
+      message: seenChannels.size
+        ? `Linux: ${seenChannels.size} canal(es) medido(s)`
+        : (window._clientsCancel ? 'detenido' : (lastMsg || 'sin medir')),
+      route: 'linux',
+      seconds_per_freq: secs,
+      per_network: perNetwork,
+      skipped,
+      wps,
+      wps_seen: [],
+      pcaps: [],
+    };
+    window._aicLastCaptureEnd = Date.now();
     const stamp = Date.now();
     const measured = new Set();
     ((r && r.per_network) || []).forEach(p => {
@@ -2809,63 +2947,49 @@ function selectedChannel() {
 window.selectedChannel = selectedChannel; // usado también por el JS inline de index.html
 
 // Detectar cuántos clientes asociados tiene el objetivo seleccionado.
-// Ruta: adaptador monitor-capable -> detect_clients (Npcap, lista de MACs);
-// si no, vía AIC -> aic_scan_clients (freq desde el canal; MAC + frames).
+// Ruta Linux-only: airodump-ng en WSL2 sobre el canal del objetivo (RT73/2,4 GHz).
 window.detectTargetClients = async function () {
   const bssid = getSelectedBssid();
   if (!bssid) { log('[scan-clients] Selecciona un objetivo BSSID primero.', 'warn'); return false; }
   if (window._aicBusy) { log('[scan-clients] captura en curso; espera a que termine.', 'warn'); return false; }
   window._aicCancelRequested = false; // acción manual: vuelve a permitir el crack delegado
-  let rep = null;
-  try { rep = await window.__invoke('detect_adapters'); } catch (e) {
-    log('[scan-clients] detect_adapters: ' + e, 'warn'); return false;
+  const ch = selectedChannel();
+  if (!(ch && window.channelToFreqMhz(ch))) {
+    const sabMeta = document.getElementById('sab-meta');
+    if (sabMeta) sabMeta.textContent = 'Clientes no determinables: sin canal para el motor Linux.';
+    log('[scan-clients] sin canal objetivo para Linux.', 'warn');
+    return false;
   }
-  const roles = window.uifipillPickRoles(((rep && rep.adapters) || []));
-  let cs = null;
-  let msg = '';
-  let route = '';
-  if (roles.monitor) {
-    route = 'monitor';
-    let r;
-    try { r = await window.__invoke('detect_clients', { ifaceGuid: roles.monitor.guid, bssid, durationSecs: 15 }); }
-    catch (e) { log('[scan-clients] detect_clients: ' + e, 'warn'); return false; }
-    cs = (r && r.clients) || [];
-    msg = (r && r.message) || '';
-  } else {
-    const ch = selectedChannel();
-    if (!(ch && window.channelToFreqMhz(ch))) {
-      const sabMeta = document.getElementById('sab-meta');
-      if (sabMeta) sabMeta.textContent = 'Clientes no determinables: sin adaptador monitor y sin canal para la vía AIC.';
-      log('[scan-clients] sin vía: ningún adaptador monitor y sin canal.', 'warn');
-      return false;
-    }
-    route = 'aic';
-    let r;
-    window._aicBusy = true;
-    try {
-      r = await window.__invoke('aic_scan_clients', { bssid, freq: window.channelToFreqMhz(ch), scanSecs: 8, observeSecs: 2 });
-    } catch (e) { log('[scan-clients] aic_scan_clients: ' + e, 'warn'); return false; }
-    finally { window._aicBusy = false; }
-    cs = (r && r.clients) || [];
-    msg = (r && r.message) || '';
+  window._aicBusy = true;
+  let r;
+  try {
+    r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: 15 });
+  } catch (e) {
+    window._aicBusy = false;
+    log('[scan-clients] linux_clients_scan: ' + e, 'warn');
+    return false;
+  } finally {
+    window._aicBusy = false;
   }
-  const n = cs.length;
-  const macs = cs.map(c => (typeof c === 'string') ? c : c.mac).filter(Boolean);
-  const list = cs.map(c => (typeof c === 'string') ? c : `${c.mac} (${c.frames})`).join(', ');
-  // Guarda el resultado en la MISMA caché de la columna «Clientes».
+  if (!r || !r.success) {
+    log('[scan-clients] ' + ((r && r.message) || 'sin clientes medibles'), 'warn');
+    return false;
+  }
+  const cs = (r.clients || []).filter(c => String(c.bssid || '').toUpperCase() === bssid.toUpperCase());
+  const macs = cs.map(c => c.mac).filter(Boolean);
+  const list = cs.map(c => `${c.mac} (${c.frames})`).join(', ');
   window._clientCounts[String(bssid).toUpperCase()] = {
-    clients: macs, seconds: route === 'monitor' ? 15 : 8, route, measuredAt: Date.now(),
+    clients: macs, seconds: 15, route: 'linux', measuredAt: Date.now(),
   };
   try { renderRowsKeepSelection(lastNets); } catch (e) { /* tabla aún sin pintar */ }
   const sabMeta = document.getElementById('sab-meta');
   if (sabMeta) {
-    // B6: se reemplaza el segmento de clientes, no se acumula en cada clic.
     const base = sabMeta.dataset.base || (sabMeta.textContent || '').split(' · 👥')[0];
     sabMeta.dataset.base = base;
-    sabMeta.textContent = base + ` · 👥 ${n} cliente(s)` + (list ? ` · ${list}` : '');
+    sabMeta.textContent = base + ` · 👥 ${macs.length} cliente(s)` + (list ? ` · ${list}` : '');
   }
-  log(`[scan-clients] ${n} cliente(s) para ${bssid}` + (msg ? ` — ${msg}` : ''), n > 0 ? 'ok' : 'warn');
-  return n > 0;
+  log(`[scan-clients] ${macs.length} cliente(s) para ${bssid} (Linux)`, macs.length > 0 ? 'ok' : 'warn');
+  return macs.length > 0;
 };
 
 function autoSelectStrongest() {
@@ -3357,45 +3481,32 @@ window.crackPmkid = async function () {
 window.wpsBrute = async function () {
   const bssid = getSelectedBssid(); if (!bssid) return false;
   const iface = valOrEmpty($('wps-iface').value) || 'wlan0';
-  const toolEl = $('wps-tool');
-  const tool = (toolEl && valOrEmpty(toolEl.value)) || 'auto';
   const chEl = $('wps-chan');
   const chRaw = (chEl && valOrEmpty(chEl.value)) || '';
   const ch = chRaw ? parseInt(chRaw) : selectedChannel();
-  if (tool === 'bully') {
-    try {
-      const c = await window.__invoke('check_tool', { name: 'bully.exe' });
-      if (!c.success) { log('bully.exe no encontrado (opcional). Fallback a reaver.exe.', 'warn'); }
-    } catch (e) { log('check bully: ' + e, 'warn'); }
-  }
-  // Resultado de la corrida anterior: oculto hasta que el stdout traiga PIN/PSK.
-  const wbox = $('wps-result');
-  if (wbox) wbox.style.display = 'none';
-  const atkId = tool === 'wsl' ? `wpswsl_${bssid.replace(/:/g,'')}`
-    : (tool === 'reaver' || tool === 'auto') ? `wpsr_${bssid.replace(/:/g,'')}`
-    : `wps_${bssid.replace(/:/g,'')}`;
+  // Linux-only: reaver en WSL2 (PIN/Pixie) sobre la antena USB RT73.
+  // El botón PBC usa otra ruta (wps_pbc_attack_bg) y AIC nativo sigue aparte.
+  const atkId = `wps_${bssid.replace(/:/g, '')}`;
   if (!claimAttack(atkId)) return false;
   showProgress(true);
-  if (tool === 'wsl') {
-    updateProgress(10, 'Iniciando WPS bruteforce en WSL2 (reaver)...');
-    setAttackRunning(true, 'WSL2: reaver en curso…');
-    try {
-      const r = await window.__invoke('wsl_reaver', { iface: 'wlan0', bssid, channel: ch || 11, durationSecs: 60, pixie: false });
-      if (r.stdout) log(r.stdout, 'ok');
-      if (r.stderr) log(r.stderr, r.success ? 'info' : 'warn');
-      log(`[WSL2 reaver ${r.success ? 'OK' : 'ERROR'}] ${r.message}`, r.success ? 'ok' : 'error');
-      renderWpsResult((r.stdout || '') + '\n' + (r.stderr || ''));
-    } catch (e) { log('[WSL2 reaver] FATAL: ' + e, 'error'); }
+  updateProgress(10, 'Iniciando WPS bruteforce (Linux/reaver)...');
+  setAttackRunning(true, 'Linux: reaver en curso…');
+  try {
+    const r = await window.__invoke('linux_reaver', {
+      bssid, channel: ch, pin: null, pixie: false, seconds: 90,
+    });
+    if (r && r.output) log(r.output, 'ok');
+    if (r && r.message) log('[linux] ' + r.message, r.success ? 'ok' : 'warn');
+    renderWpsResult((r && r.output) || '');
+    return !!(r && r.success);
+  } catch (e) {
+    log('[linux] WPS bruteforce FATAL: ' + e, 'error');
+    return false;
+  } finally {
     currentAttackId = null;
     showProgress(false);
     setAttackRunning(false);
-    return;
   }
-  updateProgress(10, 'Iniciando WPS bruteforce (reaver por defecto, bully opcional)...');
-  if (tool === 'reaver' || tool === 'auto') {
-    return invokeAttack('wps_bruteforce_reaver_bg', { bssid, iface, channel: ch });
-  }
-  return invokeAttack('wps_pin_bruteforce_bg', { bssid, interface: iface, channel: ch });
 };
 
 // ── Wash: tabla visual + clic → objetivo ─────────────────────────────────
@@ -3559,13 +3670,11 @@ function mergeWpsEntries(entries) {
 
 window.doWashScan = async function () {
   if (!claimAttack('wash_scan')) return false;
-  const ifaceEl = $('wash-iface') || $('wps-iface');
-  const iface = (ifaceEl && valOrEmpty(ifaceEl.value)) || 'wlan0';
   const chEl = $('wash-chan');
   const chRaw = (chEl && valOrEmpty(chEl.value)) || '';
   const ch = chRaw ? parseInt(chRaw) : undefined;
   showProgress(true);
-  updateProgress(10, 'Wash scan WPS…');
+  updateProgress(10, 'Wash scan WPS (Linux)…');
   renderWashRows(null);
   // Feedback visual durante el survey (30-60 s): el % avanza y marca los segundos.
   const t0 = Date.now();
@@ -3575,12 +3684,15 @@ window.doWashScan = async function () {
     updateProgress(Math.min(60, 10 + s * 2), `Encuestando… ${s} s`);
   }, 1000);
   try {
-    const r = await window.__invoke('wash_scan', { iface, channel: ch });
-    const entries = r.entries || [];
+    // Linux-only: wash en WSL2 sobre la antena USB RT73 (2,4 GHz).
+    // No hay fallback Npcap/Windows.
+    const r = await window.__invoke('linux_wps_scan', { seconds: ch ? 20 : 30 });
+    const all = (r && r.wps) || [];
+    const entries = ch ? all.filter(e => parseInt(e.channel) === ch) : all;
     const n = entries.length;
     // WPS columna principal: sólo mergea APs WPS reales; NO marca ausentes como no-WPS.
     mergeWpsEntries(entries);
-    log('Wash: ' + n + ' red' + (n === 1 ? '' : 'es') + ' WPS.' + (n ? ' Clic en una fila para usarla como objetivo.' : ''), n ? 'ok' : 'warn');
+    log('Wash (Linux): ' + n + ' red' + (n === 1 ? '' : 'es') + ' WPS.' + (n ? ' Clic en una fila para usarla como objetivo.' : ''), n ? 'ok' : 'warn');
     entries.forEach(function(e) {
       const d = wpsDetail(e);
       const wps = e.wps_version
@@ -3591,11 +3703,11 @@ window.doWashScan = async function () {
     updateProgress(100, n ? `${n} APs WPS encontrados` : 'Sin resultados WPS');
     const unlocked = entries.filter(e => e.wps_version && !e.wps_locked).length;
     flowResult(n ? `WPS: ${n} red(es)${unlocked ? ` · ${unlocked} ABIERTA(S) — el PIN es la vía` : ' · todas con bloqueo'}. Clic en una fila para usarla como objetivo.`
-      : 'WPS: sin redes. Revisa canal y modo monitor.');
+      : 'WPS: sin redes. Revisa la antena USB/WSL y los canales.');
     renderHero();
-    // La salida ya llega streameada por attack-progress (id='wash_scan');
-    // repetirla aquí duplicaba la tabla en consola. Solo si no se parseó nada.
-    if (!n) { log(r.output, 'output'); await washModeHint(); }
+    // Linux wash es síncrono: no hay stream de attack-progress. Si no hay
+    // resultados, la salida cruda y una pista accionable sí son útiles.
+    if (!n) { log(r && r.output, 'output'); log('Linux wash sin APs WPS: comprueba que la antena USB esté adjunta en WSL2 y que la radio esté en monitor.', 'warn'); }
   } catch (e) {
     log('Wash ERROR: ' + e, 'error');
     renderWashRows([]);
@@ -3609,44 +3721,6 @@ window.doWashScan = async function () {
     }
   }
 };
-
-// Diagnóstico cuando wash devuelve 0 filas: medido 2026-10-01, en modo managed
-// la radio no entrega frames 802.11 a wash (0 filas) y en monitor sí (27 filas
-// ch11). Si el modo no es monitor, se añade un hint accionable en la tabla.
-async function washModeHint() {
-  try {
-    let guid = '';
-    const miEl = $('wash-iface') || $('wps-iface');
-    const mi = miEl ? valOrEmpty(miEl.value) : '';
-    const m = mi.match(/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/);
-    if (m) guid = m[1];
-    if (!guid) {
-      const rep = await window.__invoke('detect_adapters');
-      const ads = rep?.adapters || [];
-      const roles = window.uifipillPickRoles(ads);
-      const cap = roles.monitor || roles.any;
-      guid = (cap && cap.guid) || '';
-    }
-    if (!guid) return;
-    const st = await window.__invoke('monitor_status', { ifaceGuid: guid });
-    if (st?.success && st.mode === 'managed') {
-      const msg = 'La radio está en modo managed → wash NO recibe frames 802.11 ' +
-        '(medido 2026-10-01: managed 0 filas, monitor 27 filas ch11). ' +
-        'Pulsa «📡 Activar modo monitor» (pestaña Escanear) y repite el wash.';
-      log('Wash: ' + msg, 'warn');
-      const tb = $('wash-tbody');
-      if (tb) {
-        const tr = document.createElement('tr');
-        const td = document.createElement('td');
-        td.colSpan = 5;
-        td.style.cssText = 'color:var(--orange);font-size:12px;padding:10px';
-        td.textContent = '⚠ ' + msg;
-        tr.appendChild(td);
-        tb.insertBefore(tr, tb.firstChild);
-      }
-    }
-  } catch (e) { /* diagnóstico best-effort: no tapa el resultado */ }
-}
 
 // Resultado WPS: parsea SOLO líneas reales del stdout de reaver/bully.
 // reaver → `[+] WPS PIN: '12345670'` / `[+] WPA PSK: 'x'`;
@@ -4067,17 +4141,31 @@ window.clearSelection = function () {
   log('Seleccion limpiada', 'info');
 };
 
-// WPS Pixie Dust
+// WPS Pixie Dust -> Linux-only: reaver -K 1 en WSL2 (RT73/2,4 GHz).
 window.doWpsPixieDust = async function () {
   const bssid = valOrEmpty(document.getElementById('pixie-bssid').value);
-  const iface = valOrEmpty(document.getElementById('pixie-iface').value) || undefined;
   const chEl = document.getElementById('pixie-chan');
   const chRaw = chEl ? valOrEmpty(chEl.value) : '';
   const channel = chRaw ? parseInt(chRaw) : selectedChannel();
   if (!bssid) { log('Especifica el BSSID del AP.', 'warn'); return; }
   if (!claimAttack(`wpspix_${bssid.replace(/:/g,'')}`)) return false;
   showProgress(true);
-  return invokeAttack('wps_pixiedust_bg', { bssid, iface, channel });
+  updateProgress(10, 'WPS Pixie (Linux/reaver -K 1)...');
+  setAttackRunning(true, 'Linux: reaver Pixie en curso…');
+  try {
+    const r = await window.__invoke('linux_reaver', { bssid, channel, pin: null, pixie: true, seconds: 90 });
+    if (r && r.output) log(r.output, 'ok');
+    if (r && r.message) log('[linux] ' + r.message, r.success ? 'ok' : 'warn');
+    renderWpsResult((r && r.output) || '');
+    return !!(r && r.success);
+  } catch (e) {
+    log('[linux] WPS Pixie FATAL: ' + e, 'error');
+    return false;
+  } finally {
+    currentAttackId = null;
+    showProgress(false);
+    setAttackRunning(false);
+  }
 };
 
 // Fragment Injection
@@ -4192,7 +4280,7 @@ window.startAutoAttack = async function () {
       { n: '1/9 - PMKID (WSL2)', cmd: 'wsl_pmkid_capture', args: { iface: 'wlan0', channel: autoCh9 || 11, durationSecs: 60 }, bgId: null },
       { n: '2/9 - Wash (WSL2)', cmd: 'wsl_wash', args: { iface: 'wlan0', channel: autoCh9 || 11, durationSecs: 20 }, bgId: null },
       { n: '3/9 - Deauth (WSL2)', cmd: 'wsl_deauth', args: { iface: 'wlan0', bssid, count: 10, channel: autoCh9 || 11 }, bgId: null },
-      { n: '4/9 - Reaver (WSL2)', cmd: 'wsl_reaver', args: { iface: 'wlan0', bssid, channel: autoCh9 || 11, durationSecs: 60, pixie: false }, bgId: null },
+      { n: '4/9 - Reaver (Linux)', cmd: 'linux_reaver', args: { bssid, channel: autoCh9 || 11, pin: null, pixie: false, seconds: 60 }, bgId: null },
       { n: '5/9 - Convertir/crack (Win)', cmd: 'list_crack_assets', args: {}, bgId: null }
     );
   } else {
@@ -4313,8 +4401,8 @@ window.startAutoAttack = async function () {
       if (inj.supported) {
         const npf = natGuid ? `NPF_{${natGuid}}` : iface;
         steps.push(
-          { n: 'RF - WPS Pixie Dust', cmd: 'wps_pixiedust_bg', args: { bssid, iface: npf, channel: autoCh9 }, bgId: `wpspix_${clean9}` },
-          { n: 'RF - WPS PIN Bruteforce', cmd: 'wps_bruteforce_reaver_bg', args: { bssid, iface: npf, channel: autoCh9 }, bgId: `wpsr_${clean9}` }
+          { n: 'RF - WPS Pixie Dust (Linux)', cmd: 'linux_reaver', args: { bssid, channel: autoCh9, pin: null, pixie: true, seconds: 60 }, bgId: `wpspix_${clean9}` },
+          { n: 'RF - WPS PIN Bruteforce (Linux)', cmd: 'linux_reaver', args: { bssid, channel: autoCh9, pin: null, pixie: false, seconds: 60 }, bgId: `wpsr_${clean9}` }
         );
         log('Inyección disponible: se añaden pasos WPS.', 'ok');
       } else {
@@ -6021,9 +6109,6 @@ window.copyLive = function () {
 
 // El panel live recibe un evento por línea de stdout/stderr: se acumula el
 // texto y se vuelca en un solo frame (un append + un scroll por ráfaga).
-let _liveBuf = '';
-let _liveColor = '#b8b8d0';
-let _liveFlushQueued = false;
 function _flushLive() {
   _liveFlushQueued = false;
   const cv = $('live-cv');
@@ -6324,8 +6409,13 @@ window.doWslDeauth = async function () {
 window.doWslReaver = async function () {
   const t = window.wslTarget();
   if (!t.bssid) { log('Reaver cancelado: escribe el BSSID de TU ap.', 'warn'); return; }
-  log(`>>> WSL2: reaver 60s contra ${t.bssid} (AP propio)…`, 'info');
-  await window.wslShow('reaver', window.__invoke('wsl_reaver', { iface: 'wlan0', bssid: t.bssid, channel: t.channel, durationSecs: 60 }));
+  log(`>>> Linux: reaver 60s contra ${t.bssid} (AP propio)…`, 'info');
+  try {
+    const r = await window.__invoke('linux_reaver', { bssid: t.bssid, channel: t.channel, pin: null, pixie: false, seconds: 60 });
+    if (r && r.output) log(r.output, 'ok');
+    if (r && r.message) log('[linux] ' + r.message, r.success ? 'ok' : 'warn');
+    renderWpsResult((r && r.output) || '');
+  } catch (e) { log('[linux] reaver FATAL: ' + e, 'error'); }
 };
 window.doWslKill = async function () {
   log('>>> WSL2: pkill -INT (hcxdumptool|airodump-ng|wash|aireplay-ng|reaver)…', 'info');
@@ -6821,9 +6911,29 @@ function linuxSetStatus(msg) {
   const el = $('linux-status');
   if (el) el.textContent = msg;
 }
+window.linuxSetAntenna = async function (id) {
+  try {
+    await window.__invoke('linux_set_antenna', { id });
+    localStorage.setItem('uifipill-linux-antenna', id);
+    return true;
+  } catch (e) {
+    linuxSetStatus('Error antena: ' + e);
+    log('[linux] ' + e, 'error');
+    return false;
+  }
+};
+
+async function ensureLinuxAntenna() {
+  const sel = $('linux-antenna');
+  const id = (sel && sel.value) || localStorage.getItem('uifipill-linux-antenna') || '148f:2573';
+  if (sel && sel.value !== id) sel.value = id;
+  return window.linuxSetAntenna(id);
+}
+
 window.linuxEngineStatus = async function () {
   linuxSetStatus('Comprobando motor Linux…');
   try {
+    await ensureLinuxAntenna();
     const r = await window.__invoke('linux_engine_status');
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.ready) ? 'ok' : 'warn');
@@ -6837,6 +6947,7 @@ window.linuxEngineStatus = async function () {
 window.linuxScanNetworks = async function () {
   linuxSetStatus('Escaneando redes con Linux (iw)…');
   try {
+    await ensureLinuxAntenna();
     const r = await window.__invoke('linux_scan_networks');
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
@@ -6874,6 +6985,7 @@ window.linuxWpsScan = async function () {
   const secs = parseInt((($('linux-secs') || {}).value), 10) || 20;
   linuxSetStatus('Escuchando WPS con wash (' + secs + ' s)…');
   try {
+    await ensureLinuxAntenna();
     const r = await window.__invoke('linux_wps_scan', { seconds: secs });
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
@@ -6896,6 +7008,7 @@ window.linuxClientsScan = async function () {
   const ch = (typeof selectedChannel === 'function' ? selectedChannel() : 0) || 0;
   linuxSetStatus('Escuchando clientes con airodump (' + secs + ' s, canal ' + (ch || 'auto') + ')…');
   try {
+    await ensureLinuxAntenna();
     const r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: secs });
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
@@ -6906,7 +7019,7 @@ window.linuxClientsScan = async function () {
       const byB = new Map();
       cl.forEach(c => {
         const k = String(c.bssid || '').toUpperCase();
-        if (!k || k === '00:00:00:00:00:00') return;
+        if (!k || k === '00:00:00:00:00:00' || k === '(NOT ASSOCIATED)') return;
         const arr = byB.get(k) || [];
         if (!arr.includes(c.mac)) arr.push(c.mac);
         byB.set(k, arr);
@@ -6941,6 +7054,7 @@ window.linuxReaverAttack = async function () {
   window._aicWpsLoopBusy = true;
   if (stopBtn) stopBtn.disabled = false;
   try {
+    await ensureLinuxAntenna();
     const r = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: pin || null, pixie, seconds: secs });
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
@@ -7309,18 +7423,15 @@ const D19_TARGETED_TX_COMMANDS = new Set([
   // Npcap / aireplay / WPS / PMKID / handshake
   'deauth_inject', 'disassoc_inject', 'fakeauth_inject', 'arp_replay_inject',
   'chopchop_inject', 'cafe_latte_attack', 'fragment_inject',
-  'pmkid_capture', 'pmkid_capture_bg', 'capture_handshake', 'capture_handshake_bg',
+  'pmkid_capture', 'pmkid_capture_bg', 'capture_handshake_bg',
   'capture_until_eapol', 'convert_assoc_pmkid',
-  'wps_bruteforce_reaver', 'wps_bruteforce_reaver_bg',
-  'wps_pin_bruteforce', 'wps_pin_bruteforce_bg',
-  'wps_pbc_attack', 'wps_pbc_attack_bg',
-  'wps_pixiedust', 'wps_pixiedust_bg',
+  'wps_pbc_attack_bg',
   // Rogue / flood (objetivo puede ser `*` si no hay BSSID real)
   'beacon_flood', 'rogue_ap',
   // USB raw TX / PMKID / probes
   'usb_raw_assoc', 'usb_raw_deauth', 'usb_raw_tx_beacon',
   // WSL Linux TX/captura con posible deauth/PMKID/reaver
-  'wsl_deauth', 'wsl_pmkid_capture', 'wsl_reaver',
+  'wsl_deauth', 'wsl_pmkid_capture',
 ]);
 const D19_UNTARGETED_TX_COMMANDS = new Set([
   'injection_test', // prueba de inyección sin objetivo BSSID; se registra un objetivo sintético
