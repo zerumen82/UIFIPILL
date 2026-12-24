@@ -8964,6 +8964,15 @@ Sin commit/push.
   el export/usbip (solo 1 interfaz) o el estado del firmware/stack. Fallback
   RT73 2,4 operativo. Sin bump.
 
+## 2026-12-24 (cont.292) - Symlinks de firmware AIC en el attach
+- El attach en frío del AIC ahora crea idempotentemente los symlinks
+  `fmacfw.bin`, `fw_patch.bin`, `fw_adid.bin`, `fw_patch_table.bin` y
+  `aic_userconfig.txt` hacia `/lib/firmware/aic/aic8800D80/` antes de modprobe
+  (y otra vez tras attach), para que un WSL/recrear distro no pierda los nombres
+  que espera el loader. Script generado validado con `wsl sh -n`.
+- AIC sigue -110 (1 interfaz/export); fallback RT73 2,4. Commits sin bump:
+  ad68aef, b8df805, 4fd7bed y este.
+
 ## 2026-12-24 (cont.290) - Fallback en la medición automática + commit/push
 - `linuxClientsScanFallback()` centraliza AIC→RT73 para clientes: se usa en la
   pasada global 2,4 automática (`scanAllClientCounts`), en `detectTargetClients`
