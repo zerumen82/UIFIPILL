@@ -1,0 +1,56 @@
+diff --git a/drivers/aic8800/aic8800_fdrv/rwnx_main.c b/drivers/aic8800/aic8800_fdrv/rwnx_main.c
+index 22f3e8a..a969e45 100644
+--- a/drivers/aic8800/aic8800_fdrv/rwnx_main.c
++++ b/drivers/aic8800/aic8800_fdrv/rwnx_main.c
+@@ -1315,20 +1315,22 @@ static int rwnx_open(struct net_device *dev)
+         #if defined(CONFIG_RWNX_MON_RXFILTER)
+         rwnx_send_set_filter(rwnx_hw, (FIF_BCN_PRBRESP_PROMISC | FIF_OTHER_BSS | FIF_PSPOLL | FIF_PROBE_REQ));
+         #endif
+     }
+ 
+-    //netif_carrier_off(dev);
+-    #if defined(CONFIG_RWNX_MON_XMIT)
+-    netif_carrier_on(dev);
+-	AICWFDBG(LOGINFO, "monitor xmit: netif_carrier_on\n");
+-    #endif
+-
+ #ifdef CONFIG_BR_SUPPORT
+     netdev_br_init(dev);
+ #endif /* CONFIG_BR_SUPPORT */
+ 
++#if defined(CONFIG_RWNX_MON_XMIT)
++    /* Monitor xmit: carrier debe quedar ON o el qdisc descarta todo TX.
++       El netif_carrier_off incondicional posterior lo apagaba. */
++    if (RWNX_VIF_TYPE(rwnx_vif) == NL80211_IFTYPE_MONITOR) {
++        netif_carrier_on(dev);
++        AICWFDBG(LOGINFO, "monitor xmit: netif_carrier_on\n");
++    } else
++#endif
+     netif_carrier_off(dev);
+     netif_start_queue(dev);
+ 
+     return error;
+ }
+diff --git a/drivers/aic8800/aic8800_fdrv/rwnx_rx.c b/drivers/aic8800/aic8800_fdrv/rwnx_rx.c
+index 4e9d689..af51572 100644
+--- a/drivers/aic8800/aic8800_fdrv/rwnx_rx.c
++++ b/drivers/aic8800/aic8800_fdrv/rwnx_rx.c
+@@ -2263,10 +2263,18 @@ u8 rwnx_rxdataind_aicwf(struct rwnx_hw *rwnx_hw, void *hostid, void *rx_priv)
+         struct sk_buff *skb_monitor = NULL;
+         struct hw_rxhdr hw_rxhdr_copy;
+         u8 rtap_len;
+         u16 frm_len = 0;
+ 
++#ifndef CONFIG_RWNX_MON_DATA
++        /* Sin MON_DATA (firmware no lo soporta) no hay copia para monitor:
++           si el RX trae tambien flags_upload (MONITOR|FORWARD), tratarlo como
++           solo-monitor; antes skb_monitor quedaba NULL y skb_reset_tail_pointer
++           provocaba un oops en el hilo de RX. */
++        status &= ~RX_STAT_FORWARD;
++#endif
++
+         //Check if monitor interface exists and is open
+         rwnx_vif = rwnx_rx_get_vif(rwnx_hw, rwnx_hw->monitor_vif);
+         if (!rwnx_vif) {
+             dev_err(rwnx_hw->dev, "Received monitor frame but there is no monitor interface open, skb->len:%u\n", skb->len);
+             goto check_len_update;
