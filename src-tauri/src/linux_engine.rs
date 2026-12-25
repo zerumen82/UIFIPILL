@@ -88,7 +88,7 @@ fn valid_busid(s: &str) -> bool {
 
 static LINUX_ANTENNA: Mutex<Option<String>> = Mutex::new(None);
 
-/// BUSID de la antena WiFi USB en `usbipd list` (por defecto RT73 148f:2573).
+/// BUSID de la antena WiFi USB en `usbipd list` (por defecto AIC 5/2.4 a69c:8d83; RT73 148f:2573 como alternativa 2.4).
 fn antenna_busid() -> Result<String, String> {
     let out = crate::process_util::hidden_command("usbipd")
         .arg("list")
@@ -96,8 +96,8 @@ fn antenna_busid() -> Result<String, String> {
         .map_err(|e| format!("usbipd no disponible: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let want = match LINUX_ANTENNA.lock() {
-        Ok(g) => g.clone().unwrap_or_else(|| crate::app_config::text("linux.antennaId", "148f:2573")),
-        Err(_) => crate::app_config::text("linux.antennaId", "148f:2573"),
+        Ok(g) => g.clone().unwrap_or_else(|| crate::app_config::text("linux.antennaId", "a69c:8d83")),
+        Err(_) => crate::app_config::text("linux.antennaId", "a69c:8d83"),
     };
     text.lines()
         .find(|l| l.contains(&want))

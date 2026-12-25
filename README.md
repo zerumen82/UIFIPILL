@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)](#requisitos)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2-orange?logo=tauri)](#arquitectura)
 [![Frontend](https://img.shields.io/badge/frontend-Vanilla%20JS-F7DF1E?logo=javascript)](#arquitectura)
-[![Version](https://img.shields.io/badge/version-1.0.146-0a7)](#instalación)
+[![Version](https://img.shields.io/badge/version-1.0.147-0a7)](#instalación)
 [![License](https://img.shields.io/badge/license-unspecified-lightgrey)](#licencia-y-política)
 [![Scope](https://img.shields.io/badge/scope-authorized)](#política-de-uso)
 
@@ -221,7 +221,7 @@ Instala `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_t
 `aic_fw.exe`, `aic_deauth.ps1`, paquete WinUSB AIC, Npcap runtime, DLLs). NSIS **aplana**
 recursos en `<inst>\_up_\...` (cubierto por `install_dirs` / `resolve_bin_abs` /
 `usb_tx_root`). Ese exe (2026-12-23 02:11, 72.876.452 B) corresponde al commit
-`e4be0bc` (1.0.140). La versión actual del código es **1.0.146** (motor Linux
+`e4be0bc` (1.0.140). La versión actual del código es **1.0.147** (motor Linux
 WSL2 integrado: redes, WPS, clientes y reaver desde la UI), que se empaqueta
 con `npx tauri build --bundles nsis`.
 

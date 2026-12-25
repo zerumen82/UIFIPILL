@@ -731,9 +731,9 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-25, 1.0.146: reaver/AIC fix + diag -110 + soft-reset)
+## Estado actual (act. 2026-12-25, 1.0.147: reaver/AIC real + UI/motor alineados)
 
-- **Versión / git.** Manifests en **1.0.143** (`src-tauri/tauri.conf.json`,
+- **Versión / git.** Manifests en **1.0.147** (`src-tauri/tauri.conf.json`,
   `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `c227f19` =
   `origin/master` (pusheado 25/12). Sobre 1.0.141 (flujo automático WPS,
   Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor

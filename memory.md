@@ -9065,3 +9065,5 @@ Sin commit/push.
 ## 2026-12-25 (cont.306) - Soft-reset AIC probado en vivo (sesión sana)
 - Probado el flujo real: detach WSL limpio -> `aic_soft_reset.ps1` (UAC) -> disable/enable OK (`Status=OK`, device volvió) -> reattach WSL + modprobe -> probe limpio, `wlan0` up, sin `-110`.
 - Evidencia: script completó con `OK:`; `usbipd` volvió a `Shared (forced)` y el attach produjo interfaz normal. No prueba que cure un -110 ya presente (no se reprodujo), pero confirma que el mecanismo funciona y no deja el AIC peor que restart-device.
+## 2026-12-25 (cont.307) - Default antena Linux alineado a AIC (UI/motor)
+- Alineado default de antena Linux a AIC `a69c:8d83` (backend `linux_engine.rs` + fallback JS) para que coincida con el selector UI y el objetivo de ataque real 5/2.4 con AIC. RT73 sigue seleccionable. lint/vite/cargo check OK.

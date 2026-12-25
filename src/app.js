@@ -6986,7 +6986,7 @@ window.linuxSetAntenna = async function (id) {
 
 async function ensureLinuxAntenna() {
   const sel = $('linux-antenna');
-  const id = (sel && sel.value) || localStorage.getItem('uifipill-linux-antenna') || '148f:2573';
+  const id = (sel && sel.value) || localStorage.getItem('uifipill-linux-antenna') || 'a69c:8d83';
   if (sel && sel.value !== id) sel.value = id;
   return window.linuxSetAntenna(id);
 }
