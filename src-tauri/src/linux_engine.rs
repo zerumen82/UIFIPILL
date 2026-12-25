@@ -809,6 +809,15 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
     };
     let pixie_arg = if pixie { "-K 1 " } else { "" };
     let ch_arg = if channel == 0 { String::new() } else { format!("-c {channel} ") };
+    // Experimento reaver/AIC (cont.296/298/299): fijar el canal con iw antes
+    // de lanzar reaver; el fdrv AIC puede no aplicar el canal que reaver pide
+    // por ioctl y quedarse en el último canal de scan/wash. Sin verificar al
+    // aire todavía (attach en frío -110); en RT73 es inocuo (mismo canal).
+    let chan_set = if channel == 0 {
+        String::new()
+    } else {
+        format!("iw dev \"$iface\" set channel {channel} 2>/dev/null; ")
+    };
     let busid = match antenna_busid() {
         Ok(b) => b,
         Err(e) => return LinuxReaverResult { message: format!("❌ {e}"), ..Default::default() },
@@ -819,7 +828,7 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
     let _ = std::fs::remove_file(&cancel_file);
     let cancel_wsl = win_path_to_wsl(&cancel_file.to_string_lossy());
     let script = format!(
-        "{}{}timeout {secs} reaver -i \"$iface\" -b {bssid} {ch_arg}{pixie_arg}{pin_arg}-vv 2>&1 & rpid=$!; \
+        "{}{}{}timeout {secs} reaver -i \"$iface\" -b {bssid} {ch_arg}{pixie_arg}{pin_arg}-vv 2>&1 & rpid=$!; \
          while kill -0 $rpid 2>/dev/null; do \
            if [ -f '{cancel_wsl}' ]; then kill $rpid 2>/dev/null; echo REAVER_CANCELADO; break; fi; \
            sleep 1; \
@@ -827,6 +836,7 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
          wait $rpid 2>/dev/null; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
+        chan_set,
         detach_script(&busid)
     );
     match run_script(&script) {
