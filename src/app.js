@@ -2622,7 +2622,7 @@ window.scanAllClientCounts = async function (manual) {
       if (btn) btn.innerHTML = '&#x1F465; Global';
       if (status) status.textContent = '⏳ clientes: pasada global 2,4 GHz…';
       try {
-        const r = await linuxClientsScanFallback(0, Math.max(20, secs));
+        const r = await window.__invoke('linux_clients_scan', { channel: 0, seconds: Math.max(20, secs) });
         if (r && r.success) {
 // Las filas BSS del CSV de airodump incluyen APs que el escaneo iw no
         // vio (44:3B..., B4:B0..., CC:ED...); se añaden antes de agrupar.
@@ -3023,7 +3023,7 @@ window.detectTargetClients = async function () {
   window._aicBusy = true;
   let r;
   try {
-    r = await linuxClientsScanFallback(ch, 15);
+    r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: 15 });
   } catch (e) {
     window._aicBusy = false;
     log('[scan-clients] linux_clients_scan: ' + e, 'warn');
@@ -4340,7 +4340,7 @@ window.startAutoAttack = async function () {
       { n: '1/9 - PMKID (WSL2)', cmd: 'wsl_pmkid_capture', args: { iface: 'wlan0', channel: autoCh9 || 11, durationSecs: 60 }, bgId: null },
       { n: '2/9 - Wash (WSL2)', cmd: 'wsl_wash', args: { iface: 'wlan0', channel: autoCh9 || 11, durationSecs: 20 }, bgId: null },
       { n: '3/9 - Deauth (WSL2)', cmd: 'wsl_deauth', args: { iface: 'wlan0', bssid, count: 10, channel: autoCh9 || 11 }, bgId: null },
-      { n: '4/9 - Reaver (Linux)', run: async () => (await linuxReaverAutomated({ bssid, channel: autoCh9 || 11, pin: null, pixie: false, seconds: 60 })).success, bgId: null },
+      { n: '4/9 - Reaver (Linux)', run: async () => (await window.__invoke('linux_reaver', { bssid, channel: autoCh9 || 11, pin: null, pixie: false, seconds: 60 })).success, bgId: null },
       { n: '5/9 - Convertir/crack (Win)', cmd: 'list_crack_assets', args: {}, bgId: null }
     );
   } else {
@@ -4461,8 +4461,8 @@ window.startAutoAttack = async function () {
       if (inj.supported) {
         const npf = natGuid ? `NPF_{${natGuid}}` : iface;
         steps.push(
-          { n: 'RF - WPS Pixie Dust (Linux)', run: async () => (await linuxReaverAutomated({ bssid, channel: autoCh9 || 11, pin: null, pixie: true, seconds: 60 })).success, bgId: `wpspix_${clean9}` },
-          { n: 'RF - WPS PIN Bruteforce (Linux)', run: async () => (await linuxReaverAutomated({ bssid, channel: autoCh9 || 11, pin: null, pixie: false, seconds: 60 })).success, bgId: `wpsr_${clean9}` }
+          { n: 'RF - WPS Pixie Dust (Linux)', run: async () => (await window.__invoke('linux_reaver', { bssid, channel: autoCh9 || 11, pin: null, pixie: true, seconds: 60 })).success, bgId: `wpspix_${clean9}` },
+          { n: 'RF - WPS PIN Bruteforce (Linux)', run: async () => (await window.__invoke('linux_reaver', { bssid, channel: autoCh9 || 11, pin: null, pixie: false, seconds: 60 })).success, bgId: `wpsr_${clean9}` }
         );
         log('Inyección disponible: se añaden pasos WPS.', 'ok');
       } else {
@@ -5222,9 +5222,10 @@ window.simpleAttack = async function () {
         if (pixieRes && pixieRes.success) {
           window.flowResult && window.flowResult('🔑 WPS Pixie: ' + pixieRes.message + ' Se continúa con el handshake.');
         }
-        // Fase Linux automática: reaver en WSL2 (AIC si está disponible, RT73 si
-        // el AIC no lo está; solo 2,4 GHz). Config `linux.autoReaver` y
-        // `linux.reaverSeconds`. Si devuelve PSK/PIN se reporta tal cual.
+        // Fase Linux automática: reaver en WSL2 con la antena seleccionada
+        // (AIC o RT73), solo 2,4 GHz. Sin caída automática a la otra antena:
+        // un AIC no usable devuelve el error real y se sigue con el handshake.
+        // Config `linux.autoReaver` y `linux.reaverSeconds`.
         const linuxCfg = (window._appConfig && window._appConfig.linux) || {};
         if (!window._simpleStop && !wpsHadPin && !wpsCancelled && linuxCfg.autoReaver !== false && ch && ch <= 14) {
           const lsecs = linuxCfg.reaverSeconds || 90;
@@ -5233,7 +5234,7 @@ window.simpleAttack = async function () {
           if (stopBtn) stopBtn.disabled = false;
           try {
             log('[linux] Fase Linux automática: reaver (Pixie) en WSL2, ' + lsecs + ' s…', 'info');
-            const lr = await linuxReaverAutomated({ bssid, channel: ch, pin: null, pixie: true, seconds: lsecs });
+            const lr = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: null, pixie: true, seconds: lsecs });
             if (lr && lr.psk) {
               log('✅ Linux reaver: PSK ' + lr.psk, 'ok');
               cracked = true;
@@ -6990,56 +6991,6 @@ async function ensureLinuxAntenna() {
   return window.linuxSetAntenna(id);
 }
 
-const LINUX_AIC = 'a69c:8d83';
-const LINUX_RT73 = '148f:2573';
-
-function linuxAntennaUnavailable(r) {
-  const m = (r && r.message) || '';
-  return /Antena no visible|SIN_ANTENA|pcap_activate -5|no expone interfaz|power-cycle/i.test(m);
-}
-
-async function linuxCurrentAntenna() {
-  const sel = $('linux-antenna');
-  return (sel && sel.value) || localStorage.getItem('uifipill-linux-antenna') || LINUX_RT73;
-}
-
-// Si el AIC no responde (cold attach -110 / pcap -5), se cae a RT73 2,4 GHz
-// para no dejar la operación sin resultado. El aviso es explícito: no se
-// disfraza de AIC ni de 5 GHz.
-async function linuxFallBackToRt73(reason) {
-  const sel = $('linux-antenna');
-  if (sel) sel.value = LINUX_RT73;
-  localStorage.setItem('uifipill-linux-antenna', LINUX_RT73);
-  log('[linux] ' + reason + ' → RT73 2,4 GHz (AIC no usable).', 'warn');
-  return window.linuxSetAntenna(LINUX_RT73);
-}
-
-// Clientes con fallback AIC→RT73 solo si la antena AIC no está disponible y
-// el canal es 2,4/auto. Canal 5 GHz nunca cae a RT73.
-async function linuxClientsScanFallback(channel, seconds) {
-  const desired = await linuxCurrentAntenna();
-  let r = await window.__invoke('linux_clients_scan', { channel, seconds });
-  if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r) && !(channel > 14)) {
-    await linuxFallBackToRt73('AIC no usable en clientes');
-    r = await window.__invoke('linux_clients_scan', { channel, seconds });
-    if (r.success) log('[linux] clientes RT73 2,4 (AIC no usable).', 'warn');
-  }
-  return r;
-}
-
-// Reaver automático con fallback AIC→RT73 solo en 2,4 conocido (canal 1..14).
-// Canal 5 GHz nunca cae a RT73: si el AIC falla, se devuelve el error real.
-async function linuxReaverAutomated({ bssid, channel, pin, pixie, seconds }) {
-  const desired = await linuxCurrentAntenna();
-  let r = await window.__invoke('linux_reaver', { bssid, channel, pin: pin || null, pixie: !!pixie, seconds });
-  if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r) && channel > 0 && channel <= 14) {
-    await linuxFallBackToRt73('AIC no usable en reaver automatico');
-    r = await window.__invoke('linux_reaver', { bssid, channel, pin: pin || null, pixie: !!pixie, seconds });
-    if (r.success) log('[linux] reaver RT73 2,4 (AIC no usable).', 'warn');
-  }
-  return r;
-}
-
 window.linuxEngineStatus = async function () {
   linuxSetStatus('Comprobando motor Linux…');
   try {
@@ -7058,12 +7009,7 @@ window.linuxScanNetworks = async function () {
   linuxSetStatus('Escaneando redes con Linux (iw)…');
   try {
     await ensureLinuxAntenna();
-    const desired = await linuxCurrentAntenna();
-    let r = await window.__invoke('linux_scan_networks');
-    if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r)) {
-      await linuxFallBackToRt73('AIC no usable en escaneo');
-      r = await window.__invoke('linux_scan_networks');
-    }
+    const r = await window.__invoke('linux_scan_networks');
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     const nets = (r && r.networks) || [];
@@ -7101,13 +7047,7 @@ window.linuxWpsScan = async function () {
   linuxSetStatus('Escuchando WPS con wash (' + secs + ' s)…');
   try {
     await ensureLinuxAntenna();
-    const desired = await linuxCurrentAntenna();
-    let r = await window.__invoke('linux_wps_scan', { seconds: secs });
-    if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r)) {
-      await linuxFallBackToRt73('AIC no usable en WPS');
-      r = await window.__invoke('linux_wps_scan', { seconds: secs });
-      if (r.success) log('[linux] WPS RT73 2,4 (AIC no usable; no 5 GHz).', 'warn');
-    }
+    const r = await window.__invoke('linux_wps_scan', { seconds: secs });
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     const wps = (r && r.wps) || [];
@@ -7130,7 +7070,7 @@ window.linuxClientsScan = async function () {
   linuxSetStatus('Escuchando clientes con airodump (' + secs + ' s, canal ' + (ch || 'auto') + ')…');
   try {
     await ensureLinuxAntenna();
-    let r = await linuxClientsScanFallback(ch, secs);
+    const r = await window.__invoke('linux_clients_scan', { channel: ch, seconds: secs });
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     const cl = (r && r.clients) || [];
@@ -7176,12 +7116,7 @@ window.linuxReaverAttack = async function () {
   if (stopBtn) stopBtn.disabled = false;
   try {
     await ensureLinuxAntenna();
-    const desired = await linuxCurrentAntenna();
-    let r = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: pin || null, pixie, seconds: secs });
-    if (!r.success && desired === LINUX_AIC && linuxAntennaUnavailable(r) && ch > 0 && ch <= 14) {
-      await linuxFallBackToRt73('AIC no usable en reaver');
-      r = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: pin || null, pixie, seconds: secs });
-    }
+    const r = await window.__invoke('linux_reaver', { bssid, channel: ch, pin: pin || null, pixie, seconds: secs });
     linuxSetStatus((r && r.message) || 'sin respuesta');
     log('[linux] ' + ((r && r.message) || 'sin respuesta'), (r && r.success) ? 'ok' : 'warn');
     if (r && r.pin) log('[linux] PIN: ' + r.pin, 'ok');
