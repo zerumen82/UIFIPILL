@@ -15,8 +15,8 @@
 > lo confirmado). 1.0.146 añade diagnóstico `dmesg` de `-110` y sugerencia del
 > botón; 1.0.147 alinea el default de antena Linux a AIC `a69c:8d83` (backend +
 > JS), con RT73 2,4 seleccionable y sin fallback automático.
-> Instalador: solo `UIFIPILL_1.0.143_x64-setup.exe` generado (no instalado);
-> instalado 1.0.140; código 1.0.147.
+> Instalador generado: `UIFIPILL_1.0.147_x64-setup.exe` (72.778.080 B,
+> SHA256 `36D33BBF...`, 25/12), **no instalado**; instalado 1.0.140; código 1.0.147.
 > **NOTA 2026-12-23 (versión 1.0.140 — M2D→WSC_ACK al aire + recuperación offline de PIN):**
 > **Actualización 23/12 (flujo automático, commiteado en 1.0.147):** M2D ya no se
 > Enrollee WPS: corregido `parse_eapol_eap` (HT Control con Order) y añadido
@@ -762,10 +762,10 @@ está cerrada (D-05, 2026-11-19).
   y 1.0.147 (default antena Linux AIC), más cont.295-307 (fallback retirado,
   parche driver, soft-reset, diagnóstico, build script y default AIC).
   Ver memory cont.263-307.
-- **Instalador.** `UIFIPILL_1.0.143_x64-setup.exe` (72.770.226 B, 25/12
-  02:14) generado con `tauri build --bundles nsis` (exit 0). **No instalado
-  todavía**: el instalado sigue siendo el de 1.0.140 (`e4be0bc`); reinstall
-  `/S` cuando se pida. No hay instalador para 1.0.144-1.0.147.
+- **Instalador.** `UIFIPILL_1.0.147_x64-setup.exe` (72.778.080 B, 25/12)
+  generado con `tauri build --bundles nsis` (exit 0). **No instalado**:
+  el instalado sigue siendo el de 1.0.140 (`e4be0bc`); reinstall `/S`
+  cuando se pida.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
   `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
@@ -845,11 +845,13 @@ está cerrada (D-05, 2026-11-19).
 - **Árbol de trabajo:** HEAD `01f3c8d` = `origin/master` (1.0.147, 25/12),
   limpio antes de esta revisión. La sincronización documental de esta pasada
   (esta sección, `spec/03`, README e índice de `memory.md`) está en working
-  working tree y se publica en master. NSIS 1.0.143 generado en
+  working tree y se publica en master. NSIS 1.0.147 generado en
   `src-tauri/target/release/bundle/nsis/`, sin instalar.
 - **Verificación 2026-12-25 (1.0.147):** `npm run lint` OK (97 invokes /
   98 onclicks / 122 handlers, 4/4 policy), `npx vite build` OK,
-  `cargo build --release` OK 0 warnings. `cargo test --lib` compila pero el
+  `cargo build --release` OK 0 warnings, `npx tauri build --bundles nsis` OK
+  (`UIFIPILL_1.0.147_x64-setup.exe`, 72.778.080 B, SHA256 `36D33BBF...`,
+  no instalado). `cargo test --lib` compila pero el
   harness sale `0xc0000139` (subsystem GUI preexistente; no es fallo de
   compilación). 1.0.147 alinea el default de antena Linux a AIC
   (`a69c:8d83`) en backend + JS; RT73 sigue seleccionable. El histórico

@@ -217,15 +217,16 @@ no fake · local-first · **bitácora `memory.md`** · verificación tras tocar 
 Instalador **NSIS** generado en `src-tauri/target/release/bundle/nsis/`:
 
 ```
-UIFIPILL_1.0.143_x64-setup.exe
+UIFIPILL_1.0.147_x64-setup.exe
 ```
 
-Último instalador generado (72.770.226 B, 25/12), **sin instalar**. Instala
+Último instalador generado (72.778.080 B, SHA256 `36D33BBF...`, 25/12),
+**sin instalar**. Instala
 `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,
 `aic_fw.exe`, `aic_deauth.ps1`, paquete WinUSB AIC, Npcap runtime, DLLs). NSIS
 **aplana** recursos en `<inst>\_up_\...` (cubierto por `install_dirs` /
 `resolve_bin_abs` / `usb_tx_root`). Instalado en esta máquina: **1.0.140**
-(`e4be0bc`). No hay instalador para 1.0.144-1.0.147. La versión actual del
+(`e4be0bc`). La versión actual del
 código es **1.0.147** (motor Linux WSL2 integrado: redes, WPS, clientes y
 reaver desde la UI; default AIC), que se empaqueta con
 `npx tauri build --bundles nsis`.

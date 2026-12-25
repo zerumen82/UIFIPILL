@@ -278,6 +278,7 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
 - **Sin fallback AIC→RT73 (cont.295, commit `c227f19`)**: retirado el
   cambio automático de antena/selector por fallo; la antena elegida manda
   y 5 GHz nunca cae a RT73 (2,4).
-- **NSIS**: `UIFIPILL_1.0.143_x64-setup.exe` (72.770.226 B) generado el
-  25/12, sin instalar (el instalado sigue en 1.0.140). No hay instalador para
-  1.0.144-1.0.147; el código actual es 1.0.147.
+- **NSIS/build 1.0.147:** `UIFIPILL_1.0.147_x64-setup.exe` (72.778.080 B,
+  SHA256 `36D33BBFDDA89DCFAAB020E501F4FE37DBFF7BB25E4F5F8910C5BBFCAC4A3A98`,
+  25/12) generado con `tauri build --bundles nsis` (exit 0), sin instalar
+  (el instalado sigue en 1.0.140). `uifipill.exe` 1.0.147.
