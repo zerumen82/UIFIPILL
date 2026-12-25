@@ -72,7 +72,7 @@ flowchart LR
 | **Keygen** | routers Comtrend + Thomson |
 | **USB crudo RT3070** | WinUSB: init (sin kick `FIRMWARE(8)`), scan hopping, sniff/captura, preflight canal, restore. TX/deauth: hitos medidos 2026-09/10; re-medición 2026-12 de esta unidad sin TX radiante (ver tabla y D-04) |
 | **AIC8800D80** | fullmac `txdesc_api` + EP1; **TX 5 GHz**; **spoofing de SA**; **deauth 2,4/5 GHz**; rebind reversible `aicusbwifi/oem410.inf` ↔ WinUSB |
-| **Motor dual** | WSL2 opcional (`wsl_*`, usbipd) + VirtualHere; **no obligatorio** |
+| **Motor Linux (WSL2)** | Integrado: redes/WPS/clientes/reaver (`linux_engine.rs`); AIC `a69c:8d83` default, RT73 2,4 alternativa; sin fallback automático. Windows nativo (Npcap/AIC WinUSB) en paralelo; VirtualHere opcional |
 | **Perfilado / WPA3 / Evil Twin** | `profiler`, `wpa3`, `eviltwin` |
 | **Ataque UI** | flujo único por red, auto-attack, quick-attack, `applyHardwareGates` informativo |
 
@@ -175,7 +175,7 @@ testsigning para rebind WinUSB) · **netr28ux parcheado** para canal en monitor 
 airodump/aireplay/mdk3/airbase/aircrack (Windows nativo) · hcx* / bully / mdk3 / pixiewps
 (sin port Windows) · **WSL2 opcional**, no obligatorio · USBPcap (investigación).
 
-**Estado honesto hardware (resumen, 2026-12-22):** RT3070+Npcap pasiva y crack
+**Estado honesto hardware (resumen, 2026-12-25):** RT3070+Npcap pasiva y crack
 OK, **inyección NO** (Npcap #85). RT3070+WinUSB: el RX crudo de octubre se
 recuperó en diciembre al forzar RFCSR1; el TX crudo de esta unidad **no** sale
 al aire. AIC8800D80: managed, TX y deauth medidos; asociación 802.11 raw por
@@ -185,7 +185,10 @@ registrador 1.0.139 la asociación raw asocia en el intento 2 (status 0,
 (M2D, cfg_error 0) y `SM_CONNECT` sigue
 sin emitir Auth/Assoc (IND status=1). WPS nativo está en
 código (1.0.136-1.0.140), sin PSK real todavía; la detección WPS sí funciona.
-Ver `AGENTS.md` + `memory.md` cont. 208-255.
+Motor Linux: AIC 5 GHz scan/WPS/clientes OK; reaver/AIC asocia tras el parche
+MON_XMIT/carrier+RX guard (cont.301) pero el AP responde `WSC NACK`, sin
+PIN/PSK; RT73 2,4 sigue validado; default AIC, sin fallback automático.
+Ver `AGENTS.md` + `memory.md` cont. 208-308.
 
 ---
 
@@ -214,16 +217,18 @@ no fake · local-first · **bitácora `memory.md`** · verificación tras tocar 
 Instalador **NSIS** generado en `src-tauri/target/release/bundle/nsis/`:
 
 ```
-UIFIPILL_1.0.140_x64-setup.exe
+UIFIPILL_1.0.143_x64-setup.exe
 ```
 
-Instala `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,
-`aic_fw.exe`, `aic_deauth.ps1`, paquete WinUSB AIC, Npcap runtime, DLLs). NSIS **aplana**
-recursos en `<inst>\_up_\...` (cubierto por `install_dirs` / `resolve_bin_abs` /
-`usb_tx_root`). Ese exe (2026-12-23 02:11, 72.876.452 B) corresponde al commit
-`e4be0bc` (1.0.140). La versión actual del código es **1.0.147** (motor Linux
-WSL2 integrado: redes, WPS, clientes y reaver desde la UI), que se empaqueta
-con `npx tauri build --bundles nsis`.
+Último instalador generado (72.770.226 B, 25/12), **sin instalar**. Instala
+`uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,
+`aic_fw.exe`, `aic_deauth.ps1`, paquete WinUSB AIC, Npcap runtime, DLLs). NSIS
+**aplana** recursos en `<inst>\_up_\...` (cubierto por `install_dirs` /
+`resolve_bin_abs` / `usb_tx_root`). Instalado en esta máquina: **1.0.140**
+(`e4be0bc`). No hay instalador para 1.0.144-1.0.147. La versión actual del
+código es **1.0.147** (motor Linux WSL2 integrado: redes, WPS, clientes y
+reaver desde la UI; default AIC), que se empaqueta con
+`npx tauri build --bundles nsis`.
 
 ---
 
@@ -244,8 +249,12 @@ src/app.js · index.html    Frontend vanilla (Tauri camelCase ↔ Rust snake_cas
 driver_re/usb_tx/          binarios USB crudo + aic_fw.rs + drivers reversibles
   src/aic_fw.rs            AIC8800D80 fullmac TX + CFM + modos
   aic_deauth.ps1           rebind reversible AIC→WinUSB→restore (E0-32)
+  aic_soft_reset.ps1       soft reset PnP (experimental; no cura -110)
   aic_winusb_pkg/          paquete WinUSB firmado (AIC)
   rt3070_*.inf/.cat        driver WinUSB RT3070; netr28ux parcheado + rollback
+driver_re/aic8800_linux/   parche MON_XMIT/carrier + build/install WSL
+  0001-...patch            fix carrier/RX guard para reaver/AIC
+  build_install_wsl.sh     reaplica parche, build e instala ko
 ```
 
 **Cableado UI↔backend:** Tauri v2 convierte a camelCase; sin `invoke` sin handler;

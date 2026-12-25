@@ -1,6 +1,24 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-25 (versión 1.0.147: reaver/AIC OK + parche driver + soft-reset + default AIC):**
+> 1.0.144 fija la causa real de «reaver con AIC no asocia»: el `aic8800_fdrv`
+> estaba compilado sin `CONFIG_RWNX_MON_XMIT` y `rwnx_open()` ponía
+> `netif_carrier_off` incondicional en monitor, así que el qdisc descartaba el
+> TX. El parche (carrier ON en monitor + guard `RX_STAT_FORWARD` cuando
+> `CONFIG_RWNX_MON_DATA=n`) está persistido en `driver_re/aic8800_linux/` con
+> `README.md` y `build_install_wsl.sh`; con AIC limpio, reaver asocia a La Fory
+> 3H 2,4 (cont.301) pero el AP responde `WSC NACK` (no PIN/PSK). Se añadió
+> `iw dev "$iface" set channel` antes de reaver (cont.299/300).
+> 1.0.145 añade `driver_re/usb_tx/aic_soft_reset.ps1` + backend/UI
+> «Recuperar AIC (soft, admin)» (disable/enable PnP); probado en sesión sana
+> (cont.306), no demostrado que cure un `-110` previo (power-cycle/replug es
+> lo confirmado). 1.0.146 añade diagnóstico `dmesg` de `-110` y sugerencia del
+> botón; 1.0.147 alinea el default de antena Linux a AIC `a69c:8d83` (backend +
+> JS), con RT73 2,4 seleccionable y sin fallback automático.
+> Instalador: solo `UIFIPILL_1.0.143_x64-setup.exe` generado (no instalado);
+> instalado 1.0.140; código 1.0.147.
 > **NOTA 2026-12-23 (versión 1.0.140 — M2D→WSC_ACK al aire + recuperación offline de PIN):**
+> **Actualización 23/12 (flujo automático, commiteado en 1.0.147):** M2D ya no se
 > Enrollee WPS: corregido `parse_eapol_eap` (HT Control con Order) y añadido
 > `M2D → WSC_ACK` (opcode de control real, no EAP-Success). Medido al aire
 > contra La Fory 3H (PBC): el AP manda M2D y el worker lo ACKea
@@ -10,7 +28,7 @@
 > M5/M7 cuando el PIN es desconocido (`brute_force_recovers_pin_from_m4_m6`).
 > Límite medido: sagemcomDEF0 y La Fory responden M2D porque su registrador no
 > tiene sesión WPS abierta (botón/PIN del panel).
-> **Actualización 23/12 (flujo automático, local sin commitear):** M2D ya no se
+> **Actualización 23/12 (histórico, antes del commit; flujo automático):** M2D ya no se
 > reintenta: tras WSC_ACK el intento termina con razón `M2D …` y el bucle
 > aborta; nuevo gate de respuesta EAP (`wps.responseTimeoutMs` 6000, env
 > `AIC_WPS_RESPONSE_TIMEOUT_MS`) corta con `sin_respuesta_eap` si el AP no
@@ -734,18 +752,20 @@ está cerrada (D-05, 2026-11-19).
 ## Estado actual (act. 2026-12-25, 1.0.147: reaver/AIC real + UI/motor alineados)
 
 - **Versión / git.** Manifests en **1.0.147** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `c227f19` =
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `01f3c8d` =
   `origin/master` (pusheado 25/12). Sobre 1.0.141 (flujo automático WPS,
   Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor
-  Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto) y 1.0.143
+  Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto), 1.0.143
   (AIC8800D80 dual-band en Linux, consola en vivo, MACs/WPS visuales,
-  export de log) y cont.295-297 (retirado el fallback automático
-  AIC→RT73: la app usa la antena elegida en el selector y muestra su
-  error real; commit `c227f19`). Ver memory cont.263-298.
+  export de log), 1.0.144 (fix reaver/AIC TX monitor MON_XMIT+carrier y
+  parche persistido), 1.0.145 (soft-reset AIC), 1.0.146 (diagnóstico -110)
+  y 1.0.147 (default antena Linux AIC), más cont.295-307 (fallback retirado,
+  parche driver, soft-reset, diagnóstico, build script y default AIC).
+  Ver memory cont.263-307.
 - **Instalador.** `UIFIPILL_1.0.143_x64-setup.exe` (72.770.226 B, 25/12
   02:14) generado con `tauri build --bundles nsis` (exit 0). **No instalado
   todavía**: el instalado sigue siendo el de 1.0.140 (`e4be0bc`); reinstall
-  `/S` cuando se pida.
+  `/S` cuando se pida. No hay instalador para 1.0.144-1.0.147.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
   `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
@@ -822,10 +842,18 @@ está cerrada (D-05, 2026-11-19).
   (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD `c227f19` = `origin/master`, limpio tras push
-  (25/12). La sincronización documental de 25/12 (esta sección, `spec/03`
-  y el índice de `memory.md`) va en commit aparte. NSIS 1.0.143 generado
-  en `src-tauri/target/release/bundle/nsis/`, sin instalar.
+- **Árbol de trabajo:** HEAD `01f3c8d` = `origin/master` (1.0.147, 25/12),
+  limpio antes de esta revisión. La sincronización documental de esta pasada
+  (esta sección, `spec/03`, README e índice de `memory.md`) está en working
+  working tree y se publica en master. NSIS 1.0.143 generado en
+  `src-tauri/target/release/bundle/nsis/`, sin instalar.
+- **Verificación 2026-12-25 (1.0.147):** `npm run lint` OK (97 invokes /
+  98 onclicks / 122 handlers, 4/4 policy), `npx vite build` OK,
+  `cargo build --release` OK 0 warnings. `cargo test --lib` compila pero el
+  harness sale `0xc0000139` (subsystem GUI preexistente; no es fallo de
+  compilación). 1.0.147 alinea el default de antena Linux a AIC
+  (`a69c:8d83`) en backend + JS; RT73 sigue seleccionable. El histórico
+  23/12 (1.0.140 + flujo automático) queda abajo.
 - **Verificación 2026-12-23 (árbol 1.0.140 + flujo automático):** `npm run lint`
   OK (92 invokes / 90 onclicks / 131 handlers, 4/4 policy; se retiró el invoke
   `aic_wps_pixie` y el onclick `aicWpsPixie`); `npx vite build` OK; `cargo test`
@@ -842,7 +870,7 @@ está cerrada (D-05, 2026-11-19).
   Logs `C:\Users\Public\aic_wpsprobe_auto_fory_pbc.log` y
   `aic_wpsloop_auto_fory.log`.
 
-- **Motor Linux (WSL2) integrado (cont.263-298):** `linux_engine.rs` +
+- **Motor Linux (WSL2) integrado (cont.263-307):** `linux_engine.rs` +
   tarjeta UI «Motor Linux»: redes (`iw`), WPS (`wash`), clientes
   (`airodump-ng`) y ataque `reaver` (PIN opcional, Pixie `-K 1`, 20-300 s),
   con los resultados fusionados en la tabla y la columna WPS. Requiere la
@@ -850,12 +878,19 @@ está cerrada (D-05, 2026-11-19).
   1.0.143 el AIC8800D80 es la antena dual-band del motor (módulos
   `aic_load_fw`/`aic8800_fdrv` compilados contra el kernel WSL): reutiliza
   la interfaz por uevent/driver sin ciclo detach/attach destructivo;
-  scan/WPS/clientes 5 GHz OK tras rebind (cont.296), pero **reaver con AIC
-  no asocia** (`Receive timeout`, 2,4 y 5 GHz) — RT73 2,4 sigue siendo la
-  vía WPS validada. Sin fallback automático AIC→RT73 desde cont.295
-  (commit `c227f19`): manda el selector `linux-antenna` y el error es el
-  real. Consola Linux en vivo (`linux-output`), fila de MACs por red y
-  export de log a `Documents\uifipill_logs\` (cont.288/294).
+  scan/WPS/clientes 5 GHz OK tras rebind (cont.296). Default de antena AIC
+  `a69c:8d83` desde 1.0.147; RT73 2,4 seleccionable. Sin fallback automático
+  AIC→RT73 desde cont.295 (commit `c227f19`): manda el selector `linux-antenna`
+  y el error es el real. Reaver/AIC: la causa era `CONFIG_RWNX_MON_XMIT=n` +
+  `netif_carrier_off` incondicional en `rwnx_open`; el parche persistido en
+  `driver_re/aic8800_linux/` (carrier ON en monitor + guard
+  `RX_STAT_FORWARD`) y `iw dev "$iface" set channel` antes de reaver hacen
+  que reaver asocie a La Fory 3H 2,4 (cont.301), pero el AP responde
+  `WSC NACK` y no hay PIN/PSK. Soft-reset: `aic_soft_reset.ps1`/backend/UI
+  (cont.303/306) probado en sesión sana, no cura un `-110` previo;
+  diagnóstico `dmesg` (cont.304) y script build/install (cont.305). Consola
+  Linux en vivo (`linux-output`), fila de MACs por red y export de log a
+  `Documents\uifipill_logs\` (cont.288/294).
 
 ### Histórico conservado (act. 2026-10-06, cont. 5)
 

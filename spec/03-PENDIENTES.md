@@ -12,7 +12,7 @@
 | ~~D-01~~ | ~~23 ficheros modificados + ~35 untracked SIN COMMITEAR~~ | ~~pérdida de ~1 semana~~ | **CERRADA 2026-10-06** con aprobación del usuario: commits `64bb5d0` (docs+spec), `d193a30` (ui), `33b2b6b` (usb_tx+backend); `git status` limpio; **push hecho** `a5fea89..a1b5ba3`. |
 | ~~D-02~~ | ~~Basura `1` (479 KB) y `yye` (697 KB) en la raíz~~ | ~~suciedad + datos de captura~~ | **CERRADA 2026-10-06**: borrados; logs de run y backups → `.gitignore` |
 | D-03 | E0-11/E0-12 (sniff sostenido + PMKID/handshake por RX cruda RT3070) | El pipeline Windows nativo no cierra captura=crack sin Npcap | **Registro histórico CERRADO 2026-11-19 + actualización 2026-12-06.** No se afirma E0-11/E0-12 PASS por este agente sin hardware. Estado `D-03` no contradice sí mismo: **cerrada la entrada administrativa / decisión; abierto el bloqueo hardware `REBOOT PENDIENTE`** (separado). No hay dato nuevo excluyendo el reboot; chip no verificado ahora. `power-cycle 15s -> restore_netr28ux -> switch WinUSB -> probe -> init -> scan -> ciclo dual RT73`. **NO reinicia `FIRMWARE(8)` sin confirmación explícita**; en RT3070/AIC `FIRMWARE(8)` prohibido; `rt73_init` kick RT73 es excepción medida. No repetir sin datos nuevos. E0-11 infra + E0-12 parcial `.22000`→`.cracked`; deuda de RX cruda RT3070 no se declara cerrada.
-| D-04 | E0-13 / E0-46 WPS: reaver solo necesita asociar (WPS) y probar pines (ataca cualquier AP con WPS activo, sin conexión de red completa); en este entorno Windows tampoco completa la asociación (Npcap #85) y la ruta nativa tampoco | El ataque WPS no obtiene PSK; la UI puede parecer más avanzada que la medición | **ABIERTA (actualizada 2026-12-22, cont.208-252).** Reaver/Npcap sigue sin TX. **Asoc 802.11 raw CONFIRMADA OTA** (AIC8800D80; cont.208-215/239/242): vif monitor + `TXU_CNTRL_MGMT` + `staid=0xFF` + AssocReq con IE WPS completo + RSN + `AIC_SM_NO_SCAN` → `assoc_ok=true`; el scan rompe el assoc. `SM_CONNECT` MLME sigue sin emitir Auth/Assoc (IND status=1). **WPS en código:** 1.0.127 bucle PIN/PBC y M1–M8; 1.0.135 resends/refresh/retry; 1.0.136 Pixie offline (7 valores, M5/M7/AuthKey small-DH pendiente); 1.0.137 `RegistrarSession`/`wps_registrar_attempt`; 1.0.138 wiring `aic_wps_registrar`/`-Mode wpsreg`/Tauri/UI; 1.0.139 setup de asociación completo en el branch registrar (RSN IE real/genérico, vif STA + canal, raw Auth/Assoc hasta 3 intentos, `SM_CONNECT_FW`). **Bloqueo real medido = AP-side:** sagemcomDEF0 2.4 (PIN 12345670) asocia 5/5 + M1 TX, pero responde WSC_Start/M2D (cfg_error 0) y nunca M4/M6/M8/PSK; _Plus 2.4/5G y La Fory .13 no asocian. Sin PSK real; éxito solo con PSK parseada de M8. Pendiente: validación live de 1.0.139; si sigue M2D, AP-side (PIN/PBC real u otro AP). |
+| D-04 | E0-13 / E0-46 WPS: reaver solo necesita asociar (WPS) y probar pines (ataca cualquier AP con WPS activo, sin conexión de red completa); en este entorno Windows tampoco completa la asociación (Npcap #85) y la ruta nativa tampoco | El ataque WPS no obtiene PSK; la UI puede parecer más avanzada que la medición | **ABIERTA (actualizada 2026-12-25, cont.208-301).** Reaver/Npcap sigue sin TX. **Asoc 802.11 raw CONFIRMADA OTA** (AIC8800D80; cont.208-215/239/242): vif monitor + `TXU_CNTRL_MGMT` + `staid=0xFF` + AssocReq con IE WPS completo + RSN + `AIC_SM_NO_SCAN` → `assoc_ok=true`; el scan rompe el assoc. `SM_CONNECT` MLME sigue sin emitir Auth/Assoc (IND status=1). **WPS en código:** 1.0.127 bucle PIN/PBC y M1–M8; 1.0.135 resends/refresh/retry; 1.0.136 Pixie offline (7 valores, M5/M7/AuthKey small-DH pendiente); 1.0.137 `RegistrarSession`/`wps_registrar_attempt`; 1.0.138 wiring `aic_wps_registrar`/`-Mode wpsreg`/Tauri/UI; 1.0.139 setup de asociación completo en el branch registrar (RSN IE real/genérico, vif STA + canal, raw Auth/Assoc hasta 3 intentos, `SM_CONNECT_FW`). **Bloqueo real medido = AP-side:** sagemcomDEF0 2.4 (PIN 12345670) asocia 5/5 + M1 TX, pero responde WSC_Start/M2D (cfg_error 0) y nunca M4/M6/M8/PSK; _Plus 2.4/5G y La Fory .13 no asocian. Sin PSK real; éxito solo con PSK parseada de M8. Pendiente: validación live de 1.0.139; si sigue M2D, AP-side (PIN/PBC real u otro AP). En Linux/AIC 1.0.144+ el parche MON_XMIT/carrier+RX guard hace que reaver asocie (cont.301), pero el AP responde `WSC NACK` y sigue sin PSK; el camino Windows nativo sin Npcap no cambia. |
 | D-05 | Fase 7 roadmap dual sin cerrar (veredicto funcional WSL2/Windows) | Roadmap con fase pendiente desde 2026-09-14 | **CERRADA 2026-11-19**: veredicto Fase 7 aplicado (tabla en memory.md §2). Npcap = captura pasiva fiable. WSL2/usbipd no cierra la radio. El párrafo de noviembre que dice «WinUSB = TX real» no describe la re-medición de diciembre: el TX crudo RT3070 de esta unidad no irradia (cont. 116–123) y el WPS nativo no asocia (D-04). |
 | D-07 | E0-16/E0-17 sin verificación E2E (PCFG/candidatas/import) | Pipeline extendido (PCFG -a 4/hints v8+, auto-detección de wordlists/candidatas, externo tipado, import .22000/.pcap, kit Pwnagotchi) pero sin prueba con .22000 real/hardware ni hashcat v8+ en esta sesión | **2026-11-19 (verificado)**: crack_plan_preview genera etapas correctas (keygen -> máscaras -> rockyou -> skip PCFG por hashcat v7.1.2 < v8). supports_pcfg=false entonces v7.1.2; **actual v8.1.0 supports_pcfg=true; pcfg_default deshabilitada en plan automático**. crack_plan_run_bg: cancelación OK, .cracked escrito por hashcat como unico exito. **OpenCL RESUELTO 2026-11-22**: el error `./OpenCL/: No such file or directory` era por lanzar hashcat con CWD equivocado y por no empaquetar `OpenCL/`, `modules/` ni `hashcat.exe` en el NSIS. Corregido (`current_dir(tools/)` + resources). Medido: NVIDIA RTX 3060 Ti por OpenCL y crack real E2E con `.22000` sintético → `.cracked` con contraseña correcta. **PCFG E2E VERIFICADO 2026-12-03**: hashcat **v8.1.0** (descargado a `Temp\kilo\hc810`) crackea un `.22000` PMKID sintético válido con `-a 4` (ruleset `keyboard-walks-english`, 6330 candidatos, `Recovered 1/1`, PSK `1q2w3e4r5t6y7u8i9o`). **Actual 2026-12-06:** empaquetado **v8.1.0** + `hashcat-8.1.dll`, `OpenCL/`, `modules/`, `pcfg/`, `feeds/`, `bridges/`, `tunings/`, `tables/`, `tokensets/`, `masks/`, `charsets/`, `rockyou`, `best64`, `D-16` cerrada; `pcfg_default` visible deshabilitada (keyspace real) y lanzable manual `-a 4`; no se llama `pcfg_hints`. **Verificación E2E CERRADA** + nota histórica v7.1.2 anterior.
 | ~~D-06~~ | ~~verificación completa post-docs pendiente~~ | ~~DoD spec/00 incompleto~~ | **CERRADA 2026-11-19**: lint OK, vite build OK, cargo build --release 0 warnings, cargo test --lib **35 passed / 0 failed / 8 ignored** (vs 30/8 de 2026-11-18). |
@@ -243,7 +243,7 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
   sondea PBC antes del bucle PIN en Auto y solo-WPS; `wps.pbcFirst` (default
   true). Riesgo: APs que bloquean tras PBC fallido -> desactivar por config.
 
-## 2026-12-25 - Motor Linux restablecido (1.0.142/143) y sincronización docs
+## 2026-12-25 - Motor Linux, reaver/AIC, soft-reset y default AIC (1.0.142-147)
 
 - **D-11 queda SUPERADA**: la fila de 2026-12-03 («el motor WSL2 se retira
   de la UI y de la ruta RF; todo nativo en Windows») ya no describe el
@@ -251,26 +251,33 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
   tarjeta «Motor Linux») con la distro BusyBox `uifipill-wps` y kernel WSL
   propio; la ruta Windows nativa (AIC WinUSB/Npcap) sigue existiendo en
   paralelo. No se reescribe la fila histórica: manda esta nota + memory
-  cont.263-298.
+  cont.263-307.
 - **AIC en Linux (1.0.143)**: módulos `aic_load_fw`/`aic8800_fdrv`
   compilados contra el kernel WSL 6.6.84.1 e instalados; el engine
   reutiliza la interfaz por uevent/driver (PRODUCT `a69c/8d83`) sin el
   ciclo detach/attach que dejaba `-110` en `MM_SET_STACK_START_REQ`
   (cont.288-296). Medido 24/12 tras rebind: scan/WPS/clientes 5 GHz OK
   (wash 21 APs WPS, airodump La Fory 5 GHz con 3 clientes).
-- **Deuda abierta — reaver con AIC no asocia**: `Receive timeout` x4 sin
-  `Associated with` en 2,4 y 5 GHz, también manual con `-K 1` y PIN
-  conocido (cont.285/296), pese a que wash/airodump reciben y
-  `aireplay --deauth` transmite con ACKs en 5 GHz. Diagnóstico estático
-  25/12 (`linux_engine.rs::reaver_blocking`): tras `SET_MONITOR` se lanza
-  `reaver -c <canal>` sin fijar el canal antes con `iw dev set channel`;
-  en RT73 sobra, en el driver AIC es la hipótesis principal (junto con
-  estado MLME/auth del fdrv en monitor). Experimento propuesto (requiere
-  aprobación + sesión con AIC adjunto): `iw dev "$iface" set channel N`
-  antes de reaver cuando `channel > 0`, y comparar. Hasta entonces RT73
-  2,4 es la vía WPS PIN validada y el error mostrado es el real.
+- **Reaver/AIC: asociación OK tras parche; sigue sin PSK (cont.299-301):**
+  la causa real era `CONFIG_RWNX_MON_XMIT=n` en el `aic8800_fdrv` +
+  `netif_carrier_off` incondicional en `rwnx_open`, que dejaba el qdisc
+  descartar el TX. El parche (carrier ON en monitor + guard
+  `RX_STAT_FORWARD` si `!CONFIG_RWNX_MON_DATA`) está persistido en
+  `driver_re/aic8800_linux/` (patch, README, `build_install_wsl.sh`);
+  `reaver_blocking` fija el canal con `iw dev set channel` antes de lanzar
+  reaver (cont.299/300). Con AIC limpio (power-cycle/rebind), reaver asocia a
+  La Fory 3H 2,4 (`Associated with ...`, EAPOL start/identity, cont.301),
+  pero el AP responde `WSC NACK` (code 0x02) y no hay PIN/PSK; RT73 2,4 sigue
+  siendo la vía WPS PIN validada y el error mostrado es el real. El camino
+  Windows nativo sin Npcap sigue igual (D-04).
+- **Soft-reset/diagnóstico/default (cont.303-307):** `aic_soft_reset.ps1` +
+  `usb_raw::aic_soft_reset` + botón UI (disable/enable PnP) probado en sesión
+  sana; no afirma curar `-110`; `attach_and_iface` vuelca `dmesg` y sugiere el
+  botón; `build_install_wsl.sh` rebuild/installa el parche; default de antena
+  Linux AIC `a69c:8d83` (backend + JS), RT73 seleccionable.
 - **Sin fallback AIC→RT73 (cont.295, commit `c227f19`)**: retirado el
   cambio automático de antena/selector por fallo; la antena elegida manda
   y 5 GHz nunca cae a RT73 (2,4).
 - **NSIS**: `UIFIPILL_1.0.143_x64-setup.exe` (72.770.226 B) generado el
-  25/12, sin instalar (el instalado sigue en 1.0.140).
+  25/12, sin instalar (el instalado sigue en 1.0.140). No hay instalador para
+  1.0.144-1.0.147; el código actual es 1.0.147.
