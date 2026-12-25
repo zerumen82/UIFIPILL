@@ -9062,3 +9062,6 @@ Sin commit/push.
 - `sin_antena_message`: si detecta `-110/MM_SET_STACK` sugiere el botón "Recuperar AIC (soft, admin)" (experimental) y aclara que solo power-cycle está confirmado. `cargo check` OK. Sin commit.
 ## 2026-12-25 (cont.305) - Script de rebuild/install del parche AIC en WSL
 - Añadido `driver_re/aic8800_linux/build_install_wsl.sh` (reaplica parche, build con CONFIG_RWNX_MON_XMIT=y, instala ko; no recarga módulos automáticamente).
+## 2026-12-25 (cont.306) - Soft-reset AIC probado en vivo (sesión sana)
+- Probado el flujo real: detach WSL limpio -> `aic_soft_reset.ps1` (UAC) -> disable/enable OK (`Status=OK`, device volvió) -> reattach WSL + modprobe -> probe limpio, `wlan0` up, sin `-110`.
+- Evidencia: script completó con `OK:`; `usbipd` volvió a `Shared (forced)` y el attach produjo interfaz normal. No prueba que cure un -110 ya presente (no se reprodujo), pero confirma que el mecanismo funciona y no deja el AIC peor que restart-device.
