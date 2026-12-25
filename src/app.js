@@ -6991,6 +6991,23 @@ async function ensureLinuxAntenna() {
   return window.linuxSetAntenna(id);
 }
 
+window.aicSoftReset = async function () {
+  log('[aic] Intentando recuperación por software (disable/enable PnP, admin/UAC). No garantiza curar -110; si persiste, power-cycle/replug.', 'warn');
+  linuxSetStatus('Recuperando AIC por software (UAC/admin)…');
+  try {
+    const r = await window.__invoke('aic_soft_reset');
+    const msg = (r && r.message) || 'sin respuesta';
+    log('[aic] ' + msg, (r && r.success) ? 'ok' : 'warn');
+    if (r && r.output) log('[aic] ' + String(r.output).trim(), 'muted');
+    linuxSetStatus(msg);
+    return !!(r && r.success);
+  } catch (e) {
+    log('[aic] soft reset error: ' + e, 'error');
+    linuxSetStatus('Error: ' + e);
+    return false;
+  }
+};
+
 window.linuxEngineStatus = async function () {
   linuxSetStatus('Comprobando motor Linux…');
   try {

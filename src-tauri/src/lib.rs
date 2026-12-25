@@ -173,6 +173,7 @@ pub fn run() {
             usb_raw::usb_raw_restore,
             usb_raw::usb_raw_prepare,
             usb_raw::aic_vendor_restore,
+            usb_raw::aic_soft_reset,
             usb_raw::usb_raw_diag,
             usb_raw::usb_raw_scan,
             usb_raw::usb_raw_tx_preflight,

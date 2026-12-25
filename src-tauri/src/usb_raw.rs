@@ -489,6 +489,64 @@ pub async fn aic_vendor_restore() -> UsbRawResult {
 /// termina en result=2. Medido 2026-12-11 12:07: la sesión de medición de
 /// clientes dejaba la antena en WinUSB y toda la UI moría después («sin
 /// adaptadores») hasta pulsar «Restaurar antena» a mano. Idempotente.
+/// Intento de recuperación por software del AIC8800D80 (disable/enable PnP).
+/// Útil cuando el probe AIC en WSL queda en -110 (MM_SET_STACK_START_REQ).
+/// NO garantiza recuperación: solo power-cycle/replug está confirmado (cont.300).
+/// Ejecuta aic_soft_reset.ps1 (auto-eleva UAC) y devuelve salida real.
+#[command]
+pub async fn aic_soft_reset() -> UsbRawResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = match usb_tx_dir() {
+            Some(d) => d,
+            None => {
+                return UsbRawResult {
+                    success: false,
+                    message: "❌ Binarios usb_tx no encontrados: no hay dónde buscar aic_soft_reset.ps1".into(),
+                    output: String::new(),
+                }
+            }
+        };
+        let script = [
+            dir.join("aic_soft_reset.ps1"),
+            dir.join("..").join("driver_re").join("usb_tx").join("aic_soft_reset.ps1"),
+        ]
+        .into_iter()
+        .find(|p| p.exists());
+        let script = match script {
+            Some(p) => p,
+            None => {
+                return UsbRawResult {
+                    success: false,
+                    message: format!("❌ aic_soft_reset.ps1 no está en {}.", dir.display()),
+                    output: String::new(),
+                }
+            }
+        };
+        let out = crate::process_util::hidden_command("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script.to_string_lossy()])
+            .output();
+        match out {
+            Ok(o) => {
+                let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
+                let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
+                let ok = o.status.success() && stdout.contains("OK:");
+                UsbRawResult {
+                    success: ok,
+                    message: if ok {
+                        "AIC: ciclo disable/enable completado (status OK). Si el -110 persiste en WSL, re-adjunta y prueba; si sigue, hace falta power-cycle/replug.".into()
+                    } else {
+                        format!("AIC soft-reset no confirmado (exit {:?}): {}", o.status.code(), stdout.trim())
+                    },
+                    output: format!("{stdout}{}", if stderr.is_empty() { String::new() } else { format!("\n[stderr]\n{stderr}") }),
+                }
+            }
+            Err(e) => UsbRawResult { success: false, message: format!("spawn: {e}"), output: String::new() },
+        }
+    })
+    .await
+    .unwrap_or_else(|_| UsbRawResult { success: false, message: "join error".into(), output: String::new() })
+}
+
 async fn retry_vendor_restore_once() -> bool {
     aic_vendor_restore().await.success
 }
