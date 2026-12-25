@@ -731,17 +731,21 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-23, 1.0.141: flujo automático WPS + Pixie integrado)
+## Estado actual (act. 2026-12-25, 1.0.143: motor Linux AIC/5 GHz + sin fallback)
 
-- **Versión / git.** Manifests en **1.0.141** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); base `e4be0bc`
-  (1.0.140) = `origin/master` antes de este commit. Este commit 1.0.141
-  incluye el flujo automático WPS (M2D/sin respuesta sin reintento, gate de
-  respuesta EAP), la búsqueda de semilla Pixie integrada, PBC primero y la
-  retirada de la UI manual de Pixie offline. Ver memory cont.255-259.
-- **Instalador.** `UIFIPILL_1.0.140_x64-setup.exe` (72.876.452 B, 2026-12-23
-  02:11) corresponde a `e4be0bc` y está instalado. **No** incluye la 1.0.141:
-  no hay instalador de esta versión hasta reconstruirlo.
+- **Versión / git.** Manifests en **1.0.143** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `c227f19` =
+  `origin/master` (pusheado 25/12). Sobre 1.0.141 (flujo automático WPS,
+  Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor
+  Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto) y 1.0.143
+  (AIC8800D80 dual-band en Linux, consola en vivo, MACs/WPS visuales,
+  export de log) y cont.295-297 (retirado el fallback automático
+  AIC→RT73: la app usa la antena elegida en el selector y muestra su
+  error real; commit `c227f19`). Ver memory cont.263-298.
+- **Instalador.** `UIFIPILL_1.0.143_x64-setup.exe` (72.770.226 B, 25/12
+  02:14) generado con `tauri build --bundles nsis` (exit 0). **No instalado
+  todavía**: el instalado sigue siendo el de 1.0.140 (`e4be0bc`); reinstall
+  `/S` cuando se pida.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
   `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
@@ -818,10 +822,10 @@ está cerrada (D-05, 2026-11-19).
   (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD `e4be0bc`; cambios locales sin commitear del flujo
-  automático WPS: `driver_re/usb_tx/src/aic_fw.rs`, `src-tauri/src/usb_raw.rs`,
-  `src-tauri/src/app_config.rs`, `src-tauri/src/lib.rs`, `src/app.js`,
-  `index.html`, `config/uifipill.json` y docs. Sin instalador nuevo.
+- **Árbol de trabajo:** HEAD `c227f19` = `origin/master`, limpio tras push
+  (25/12). La sincronización documental de 25/12 (esta sección, `spec/03`
+  y el índice de `memory.md`) va en commit aparte. NSIS 1.0.143 generado
+  en `src-tauri/target/release/bundle/nsis/`, sin instalar.
 - **Verificación 2026-12-23 (árbol 1.0.140 + flujo automático):** `npm run lint`
   OK (92 invokes / 90 onclicks / 131 handlers, 4/4 policy; se retiró el invoke
   `aic_wps_pixie` y el onclick `aicWpsPixie`); `npx vite build` OK; `cargo test`
@@ -838,12 +842,20 @@ está cerrada (D-05, 2026-11-19).
   Logs `C:\Users\Public\aic_wpsprobe_auto_fory_pbc.log` y
   `aic_wpsloop_auto_fory.log`.
 
-- **Motor Linux (WSL2) integrado (cont.263-264):** `linux_engine.rs` +
+- **Motor Linux (WSL2) integrado (cont.263-298):** `linux_engine.rs` +
   tarjeta UI «Motor Linux»: redes (`iw`), WPS (`wash`), clientes
   (`airodump-ng`) y ataque `reaver` (PIN opcional, Pixie `-K 1`, 20-300 s),
   con los resultados fusionados en la tabla y la columna WPS. Requiere la
-  distro `uifipill-wps` y el kernel WSL propio con USB (ver arriba). Versión
-  1.0.142.
+  distro `uifipill-wps` (BusyBox) y el kernel WSL propio con USB. Desde
+  1.0.143 el AIC8800D80 es la antena dual-band del motor (módulos
+  `aic_load_fw`/`aic8800_fdrv` compilados contra el kernel WSL): reutiliza
+  la interfaz por uevent/driver sin ciclo detach/attach destructivo;
+  scan/WPS/clientes 5 GHz OK tras rebind (cont.296), pero **reaver con AIC
+  no asocia** (`Receive timeout`, 2,4 y 5 GHz) — RT73 2,4 sigue siendo la
+  vía WPS validada. Sin fallback automático AIC→RT73 desde cont.295
+  (commit `c227f19`): manda el selector `linux-antenna` y el error es el
+  real. Consola Linux en vivo (`linux-output`), fila de MACs por red y
+  export de log a `Documents\uifipill_logs\` (cont.288/294).
 
 ### Histórico conservado (act. 2026-10-06, cont. 5)
 

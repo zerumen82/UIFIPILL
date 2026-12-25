@@ -1,7 +1,7 @@
 # spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
-> historia. Última revisión: 2026-12-22.
+> historia. Última revisión: 2026-12-25.
 > Convención: «cerrada» = el texto de la fila dice CERRADA/CERRADO aunque la
 > fila no lleve tachado (el tachado histórico no es uniforme; v1.0.92).
 
@@ -242,3 +242,35 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
 - PBC primero 23/12 (cont.258): con PBC anunciado (o metodos sin medir) se
   sondea PBC antes del bucle PIN en Auto y solo-WPS; `wps.pbcFirst` (default
   true). Riesgo: APs que bloquean tras PBC fallido -> desactivar por config.
+
+## 2026-12-25 - Motor Linux restablecido (1.0.142/143) y sincronización docs
+
+- **D-11 queda SUPERADA**: la fila de 2026-12-03 («el motor WSL2 se retira
+  de la UI y de la ruta RF; todo nativo en Windows») ya no describe el
+  estado. El motor Linux volvió como vía principal (`linux_engine.rs`,
+  tarjeta «Motor Linux») con la distro BusyBox `uifipill-wps` y kernel WSL
+  propio; la ruta Windows nativa (AIC WinUSB/Npcap) sigue existiendo en
+  paralelo. No se reescribe la fila histórica: manda esta nota + memory
+  cont.263-298.
+- **AIC en Linux (1.0.143)**: módulos `aic_load_fw`/`aic8800_fdrv`
+  compilados contra el kernel WSL 6.6.84.1 e instalados; el engine
+  reutiliza la interfaz por uevent/driver (PRODUCT `a69c/8d83`) sin el
+  ciclo detach/attach que dejaba `-110` en `MM_SET_STACK_START_REQ`
+  (cont.288-296). Medido 24/12 tras rebind: scan/WPS/clientes 5 GHz OK
+  (wash 21 APs WPS, airodump La Fory 5 GHz con 3 clientes).
+- **Deuda abierta — reaver con AIC no asocia**: `Receive timeout` x4 sin
+  `Associated with` en 2,4 y 5 GHz, también manual con `-K 1` y PIN
+  conocido (cont.285/296), pese a que wash/airodump reciben y
+  `aireplay --deauth` transmite con ACKs en 5 GHz. Diagnóstico estático
+  25/12 (`linux_engine.rs::reaver_blocking`): tras `SET_MONITOR` se lanza
+  `reaver -c <canal>` sin fijar el canal antes con `iw dev set channel`;
+  en RT73 sobra, en el driver AIC es la hipótesis principal (junto con
+  estado MLME/auth del fdrv en monitor). Experimento propuesto (requiere
+  aprobación + sesión con AIC adjunto): `iw dev "$iface" set channel N`
+  antes de reaver cuando `channel > 0`, y comparar. Hasta entonces RT73
+  2,4 es la vía WPS PIN validada y el error mostrado es el real.
+- **Sin fallback AIC→RT73 (cont.295, commit `c227f19`)**: retirado el
+  cambio automático de antena/selector por fallo; la antena elegida manda
+  y 5 GHz nunca cae a RT73 (2,4).
+- **NSIS**: `UIFIPILL_1.0.143_x64-setup.exe` (72.770.226 B) generado el
+  25/12, sin instalar (el instalado sigue en 1.0.140).
