@@ -318,7 +318,7 @@ u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
            done; \
          fi; \
          sleep 2; \
-         if [ -z \"$iface\" ]; then echo SIN_ANTENA; exit 2; fi; \
+         if [ -z \"$iface\" ]; then echo SIN_ANTENA; if [ '{busid}' = '3-2' ]; then dmesg | grep -iE \"MM_SET_STACK|-110|aicwf_usb_probe|probe of\" | tail -6; fi; exit 2; fi; \\
          echo \"LINUX_IFACE=$iface DRIVER=$(basename \"$(readlink -f \"/sys/class/net/$iface/device/driver\" 2>/dev/null)\")\"; \
          if [ '{busid}' = '3-2' ]; then \
            for i in 1 2 3; do ip link set \"$iface\" up 2>/dev/null && break; sleep 1; done; \
@@ -357,10 +357,14 @@ fn first_lines(text: &str, n: usize) -> String {
 }
 
 fn sin_antena_message(out: &str) -> String {
+    let aic_hint = if out.contains("-110") || out.contains("MM_SET_STACK") {
+        " Detectado fallo de probe AIC (-110): prueba el botón 'Recuperar AIC (soft, admin)' (experimental, UAC); si no basta, power-cycle/replug (única recuperación confirmada)."
+    } else {
+        " Si es AIC, desconecta/reconecta la antena (power-cycle) y reintenta: el detach/attach por software no siempre la recupera."
+    };
     format!(
-        "❌ Antena no visible en Linux (USB/IP sin adjuntar). Salida: {}\n\
-         Si es AIC, desconecta/reconecta la antena (power-cycle) y reintenta: \
-         el detach/attach por software no siempre la recupera.",
+        "Antena no visible en Linux (USB/IP sin adjuntar).{} Salida: {}",
+        aic_hint,
         first_lines(out, 30)
     )
 }

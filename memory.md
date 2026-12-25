@@ -9057,3 +9057,6 @@ Sin commit/push.
 - Añadido `driver_re/usb_tx/aic_soft_reset.ps1`: ciclo `Disable-PnpDevice`/`Enable-PnpDevice` del AIC (VID_A69C&PID_8D83), auto-eleva UAC, devuelve `OK:` solo si el device queda `Status=OK`. No afirma curar `-110` (solo power-cycle/replug confirmado; restart-device ya probado sin efecto en cont.300).
 - Backend: `usb_raw::aic_soft_reset` + registro en `lib.rs`; recurso bundle en `tauri.conf.json`.
 - UI: botón "Recuperar AIC (soft, admin)" en panel Motor Linux + handler `window.aicSoftReset` (log honesto). Verificación: `npm run lint` OK (97 invokes/98 onclicks/122 handlers), `vite build` OK, `cargo check` OK. Sin probar el disable/enable en vivo (AIC estaba sano). Sin commit.
+## 2026-12-25 (cont.304) - Diagnóstico -110 en motor Linux
+- `attach_and_iface` (AIC): cuando no aparece interfaz, vuelca `dmesg` tail filtrado (`MM_SET_STACK|-110|aicwf_usb_probe|probe of`) junto a `SIN_ANTENA` para evidencia.
+- `sin_antena_message`: si detecta `-110/MM_SET_STACK` sugiere el botón "Recuperar AIC (soft, admin)" (experimental) y aclara que solo power-cycle está confirmado. `cargo check` OK. Sin commit.
