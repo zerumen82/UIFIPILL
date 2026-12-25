@@ -9060,3 +9060,5 @@ Sin commit/push.
 ## 2026-12-25 (cont.304) - Diagnóstico -110 en motor Linux
 - `attach_and_iface` (AIC): cuando no aparece interfaz, vuelca `dmesg` tail filtrado (`MM_SET_STACK|-110|aicwf_usb_probe|probe of`) junto a `SIN_ANTENA` para evidencia.
 - `sin_antena_message`: si detecta `-110/MM_SET_STACK` sugiere el botón "Recuperar AIC (soft, admin)" (experimental) y aclara que solo power-cycle está confirmado. `cargo check` OK. Sin commit.
+## 2026-12-25 (cont.305) - Script de rebuild/install del parche AIC en WSL
+- Añadido `driver_re/aic8800_linux/build_install_wsl.sh` (reaplica parche, build con CONFIG_RWNX_MON_XMIT=y, instala ko; no recarga módulos automáticamente).
