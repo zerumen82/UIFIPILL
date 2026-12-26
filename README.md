@@ -191,7 +191,9 @@ código (1.0.136-1.0.140), sin PSK real todavía; la detección WPS sí funciona
   bloquea WSL. Con PIN 7/8 y AIC no vendor/WinUSB, la sonda enruta a
   `linux_reaver` (RT73 2,4/AIC 5 GHz, 90 s, sin Pixie); PBC devuelve mensaje
   (reaver Linux no hace PBC). Éxito solo con PSK real. Live: RT73 reaver falla
-  MAC/USBIP y wash no ve APs en este env; sin PSK.
+  MAC/USBIP y wash no ve APs en este env; sin PSK. Live RT73 con MAC fijado
+  antes de monitor: reaver asocia sagemcomDEF0, M1/M3/M4 y WSC NACK 0x0012
+  para 12345670, sin PSK.
 Motor Linux: AIC 5 GHz scan/WPS/clientes OK; reaver/AIC asocia tras el parche
 MON_XMIT/carrier+RX guard (cont.301) pero el AP responde `WSC NACK`, sin
 PIN/PSK; RT73 2,4 sigue validado; default AIC, sin fallback automático.

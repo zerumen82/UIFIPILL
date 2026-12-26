@@ -183,3 +183,12 @@
   a MAC address` y wash no ve APs (RX USBIP/kernel limitado en este env); no
   hay PSK. El ruteo está implementado; validación live pendiente en el entorno
   del usuario/app. No se simuló éxito.
+
+## 2026-12-26 (cont.315) - RT73 reaver monitor MAC fix + AP NACK
+
+- RT73 wlan0 monitor necesita MAC fijado mientras down/managed antes de
+  monitor; con `ip link set address` reaver funciona: asocia sagemcomDEF0,
+  recibe M1/M3/M4 y responde WSC NACK 0x0012 al PIN 12345670; no hay PSK.
+  `reaver_blocking` ahora usa `SET_MONITOR_MAC` (sets address before monitor).
+  Tests/build; live NACK. D-04 sigue AP-side para ese PIN; necesita PIN
+  real/otro AP.

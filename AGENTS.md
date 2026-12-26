@@ -827,6 +827,9 @@ está cerrada (D-05, 2026-11-19).
   tests freq/service; app build/clippy 0, harness preexistente. Live: RT73
   reaver falla `Failed to retrieve a MAC address` y wash no ve APs (RX USBIP/
   kernel limitado en este env); sin PSK. cont.314.
+  Live RT73 2.4: fijar MAC del iface antes de monitor hace que reaver funcione
+  (asocia sagemcomDEF0, M1/M3/M4, WSC NACK 0x0012 para 12345670, sin PSK);
+  `reaver_blocking` usa `SET_MONITOR_MAC`. cont.315.
   **Flujo automático (23/12, local):** en `aic_fw.rs` el M2D válido se contesta
   con WSC_ACK y termina el intento (`inconclusive = "M2D …"`), sin el bucle de
   reset de 10 s; nuevo gate de respuesta EAP (`wps.responseTimeoutMs` 6000,
