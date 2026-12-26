@@ -820,6 +820,13 @@ está cerrada (D-05, 2026-11-19).
   desconectar (wlan0 AIC/wlan1 RT73); el binding host VBoxUSB no bloquea el
   motor Linux. `wps_binding_hint` ruta a Motor Linux/RT73 sin forzar rebind
   (cont.313).
+  Ruteo WPS 1.0.148+: `aic_wps_probe` detecta que el AIC no es
+  vendor/WinUSB y, con PIN 7/8, corre `linux_reaver` (RT73 2,4 / AIC 5 GHz,
+  90 s, sin Pixie) y mapea PSK real; PBC devuelve mensaje (reaver Linux no
+  hace PBC). `linux_reaver_antenna`/`freq_to_channel`/`aic_windows_native`;
+  tests freq/service; app build/clippy 0, harness preexistente. Live: RT73
+  reaver falla `Failed to retrieve a MAC address` y wash no ve APs (RX USBIP/
+  kernel limitado en este env); sin PSK. cont.314.
   **Flujo automático (23/12, local):** en `aic_fw.rs` el M2D válido se contesta
   con WSC_ACK y termina el intento (`inconclusive = "M2D …"`), sin el bucle de
   reset de 10 s; nuevo gate de respuesta EAP (`wps.responseTimeoutMs` 6000,

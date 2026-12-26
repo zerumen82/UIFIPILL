@@ -169,3 +169,17 @@
   0xc0000139 preexistente). Siguiente: rutear WPS nativo → Motor Linux cuando
   VBoxUSB/USBIP y validar reaver/wash con AP de control (AIC 5 GHz; RT73 2,4
   tras arreglar canal en este kernel). No forzar rebind.
+
+## 2026-12-26 (cont.314) - Ruteo WPS VBoxUSB/USBIP → Linux reaver (working)
+
+- `linux_reaver_antenna` (sets/restores `LINUX_ANTENNA`), `freq_to_channel`,
+  `aic_windows_native` (PowerShell service aicusbwifi/WinUSB) y ruteo en
+  `aic_wps_probe`: si no es vendor/WinUSB y el PIN es 7/8 dígitos, corre
+  `linux_reaver` con RT73 2,4 / AIC 5 GHz (90 s, sin Pixie) y mapea a
+  `AicWpsProbeResult` (éxito solo con PSK; PIN sin M8 no es PSK). PBC devuelve
+  mensaje: reaver Linux no hace PBC. Tests freq/service; app lib compila/clippy
+  0/build 0 warnings; app lib harness 0xc0000139 preexistente; aic_fw 81.
+- Live: WSL USBIP AIC wlan1/RT73 wlan0; RT73 reaver falla `Failed to retrieve
+  a MAC address` y wash no ve APs (RX USBIP/kernel limitado en este env); no
+  hay PSK. El ruteo está implementado; validación live pendiente en el entorno
+  del usuario/app. No se simuló éxito.

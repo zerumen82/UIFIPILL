@@ -188,7 +188,10 @@ código (1.0.136-1.0.140), sin PSK real todavía; la detección WPS sí funciona
   La sonda manual reintenta M2D 2x/1 s con sesión WPS nueva; el bucle PIN/Auto
   sigue cortando en M2D. Si el AIC está `VBoxUSB/USBIP`, la app avisa y
   apunta al Motor Linux (WSL)/RT73 sin desconectar; el binding host no
-  bloquea WSL.
+  bloquea WSL. Con PIN 7/8 y AIC no vendor/WinUSB, la sonda enruta a
+  `linux_reaver` (RT73 2,4/AIC 5 GHz, 90 s, sin Pixie); PBC devuelve mensaje
+  (reaver Linux no hace PBC). Éxito solo con PSK real. Live: RT73 reaver falla
+  MAC/USBIP y wash no ve APs en este env; sin PSK.
 Motor Linux: AIC 5 GHz scan/WPS/clientes OK; reaver/AIC asocia tras el parche
 MON_XMIT/carrier+RX guard (cont.301) pero el AP responde `WSC NACK`, sin
 PIN/PSK; RT73 2,4 sigue validado; default AIC, sin fallback automático.

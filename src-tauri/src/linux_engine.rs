@@ -887,6 +887,27 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
     }
 }
 
+/// 1.0.148: ejecuta reaver con una antena concreta sin cambiar el selector
+/// global de la UI. Usado por el ruteo WPS cuando el AIC no es vendor/WinUSB.
+pub async fn linux_reaver_antenna(
+    bssid: String,
+    channel: u8,
+    antenna_id: String,
+    pin: Option<String>,
+    pixie: bool,
+    seconds: u64,
+) -> LinuxReaverResult {
+    let prev = LINUX_ANTENNA.lock().ok().and_then(|g| g.clone());
+    if let Err(e) = linux_set_antenna(antenna_id) {
+        return LinuxReaverResult { message: format!("❌ {e}"), ..Default::default() };
+    }
+    let r = linux_reaver(bssid, channel, pin, Some(pixie), Some(seconds)).await;
+    if let Ok(mut g) = LINUX_ANTENNA.lock() {
+        *g = prev;
+    }
+    r
+}
+
 /// Ataque WPS con reaver en Linux (acotado por `seconds`, 20-300 s). Requiere
 /// red propia/autorizada: los intentos PIN pueden activar el bloqueo del AP.
 #[command]

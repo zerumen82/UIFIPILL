@@ -1789,6 +1789,61 @@ pub async fn aic_wps_scan(
     Ok(parse_wps_from_raw_dlt105_pcap(&bytes))
 }
 
+/// 1.0.148: canal 802.11 desde MHz (2,4/5 GHz).
+fn freq_to_channel(freq: u16) -> u8 {
+    match freq {
+        2412..=2472 => ((freq - 2407) / 5) as u8,
+        5170..=5825 => ((freq - 5000) / 5) as u8,
+        _ => 0,
+    }
+}
+
+/// El servicio del AIC en Windows debe ser vendor/WinUSB para el probe nativo;
+/// USBIP/VBoxUSB/otro se enruta al Motor Linux (WSL) sin desconectar.
+fn service_is_windows_native(service: &str) -> bool {
+    let s = service.to_lowercase();
+    s.contains("aicusbwifi") || s.contains("winusb")
+}
+
+fn aic_windows_native() -> bool {
+    let ps = r"$d=Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB\VID_A69C*PID_8D83*' }; if ($d) { $d | ForEach-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data } }";
+    let out = crate::process_util::hidden_command("powershell")
+        .args(["-NoProfile", "-Command", ps])
+        .output();
+    match out {
+        Ok(o) => {
+            let text = String::from_utf8_lossy(&o.stdout);
+            text.lines().any(service_is_windows_native)
+        }
+        Err(_) => false,
+    }
+}
+
+/// 1.0.148: traduce el resultado de reaver Linux al contrato de la sonda
+/// nativa. Éxito solo con PSK real; el PIN sin M8 no se marca como PSK.
+fn linux_reaver_to_probe(r: crate::linux_engine::LinuxReaverResult, ssid: String, antenna: &str) -> AicWpsProbeResult {
+    let credential = r.psk.as_ref().map(|psk| AicWpsCredential {
+        ssid: ssid.clone(),
+        psk: psk.clone(),
+        psk_hex: psk.bytes().map(|b| format!("{b:02x}")).collect(),
+        auth_type: 0,
+        encr_type: 0,
+    });
+    AicWpsProbeResult {
+        success: r.psk.is_some(),
+        pin_first_half_ok: false,
+        associated: r.pin.is_some() || r.psk.is_some(),
+        m2: false, m3: false, m4: false, m5: false, m6: false, m7: false, m8: false,
+        eap_success: false,
+        setup_locked: false,
+        cfg_error: None,
+        credential,
+        restored_vendor: false,
+        message: format!("Motor Linux ({antenna}): {}", r.message),
+        output: r.output,
+    }
+}
+
 /// 1.0.148: si el AIC está en VBoxUSB/USBIP, el script nativo Windows lo
 /// rechaza. Explica el enrutado sin exigir desconectar: el AIC compartido por
 /// USB/IP se usa desde el Motor Linux (WSL); RT73 2,4 para 2,4 GHz.
@@ -2045,6 +2100,28 @@ pub async fn aic_wps_probe(
         }
         d
     };
+
+    // 1.0.148: si el AIC no es vendor/WinUSB (USBIP/VBoxUSB), el probe nativo
+    // Windows no puede tomarlo. Enruta a reaver Linux (RT73 2,4 / AIC 5 GHz)
+    // sin desconectar el dispositivo compartido por USB/IP.
+    if !aic_windows_native() {
+        if is_pbc {
+            return fail("⚠️ El AIC no es vendor/WinUSB (USBIP/VBoxUSB), así que el probe nativo PBC no puede tomarlo. El reaver Linux no hace PBC; usa el botón PBC del AP con el motor Linux/wash o deja el AIC en vendor/WinUSB para el probe nativo. No lo desconectes si está compartido por USB/IP.".into());
+        }
+        let antenna = if freq < 3000 { "148f:2573" } else { "a69c:8d83" };
+        let channel = freq_to_channel(freq);
+        let secs = crate::app_config::num("linux.reaverSeconds", 90).clamp(20, 300);
+        let r = crate::linux_engine::linux_reaver_antenna(
+            bssid.clone(),
+            channel,
+            antenna.to_string(),
+            Some(pin_digits.clone()),
+            false,
+            secs,
+        )
+        .await;
+        return linux_reaver_to_probe(r, ssid.clone(), antenna);
+    }
 
     let root = match usb_tx_root() {
         Some(d) => d,
@@ -3291,6 +3368,22 @@ mod tests {
         let arg = "AIC_WPS_PROBE_RESULT error=arg_inv pin=123 ssid_len=0";
         assert!(parse_wps_probe_result(arg).expect("resultado").arg_error);
         assert!(parse_wps_probe_result("ruido sin resultado").is_none());
+    }
+
+    #[test]
+    fn freq_to_channel_and_native_service() {
+        assert_eq!(freq_to_channel(2412), 1);
+        assert_eq!(freq_to_channel(2437), 6);
+        assert_eq!(freq_to_channel(2472), 13);
+        assert_eq!(freq_to_channel(5180), 36);
+        assert_eq!(freq_to_channel(5500), 100);
+        assert_eq!(freq_to_channel(5745), 149);
+        assert_eq!(freq_to_channel(5825), 165);
+        assert_eq!(freq_to_channel(2400), 0);
+        assert!(service_is_windows_native("aicusbwifi"));
+        assert!(service_is_windows_native("WinUSB"));
+        assert!(!service_is_windows_native("usbip"));
+        assert!(!service_is_windows_native("VBoxUSB"));
     }
 
     #[test]
