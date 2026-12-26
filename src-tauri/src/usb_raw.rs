@@ -1789,6 +1789,17 @@ pub async fn aic_wps_scan(
     Ok(parse_wps_from_raw_dlt105_pcap(&bytes))
 }
 
+/// 1.0.148: si el AIC está en VBoxUSB/USBIP, el script nativo Windows lo
+/// rechaza. Explica el enrutado sin exigir desconectar: el AIC compartido por
+/// USB/IP se usa desde el Motor Linux (WSL); RT73 2,4 para 2,4 GHz.
+fn wps_binding_hint(log_text: &str) -> Option<String> {
+    if log_text.contains("VBoxUSB") || log_text.contains("Binding vendor inesperado") {
+        Some("⚠️ El AIC está en VBoxUSB/USBIP (no vendor/WinUSB), así que el probe nativo Windows no puede tomarlo. No lo desconectes: está compartido por USB/IP y el Motor Linux (WSL) lo usa (wlan0/wlan1). Para 2,4 GHz usa RT73 (wlan1) o el motor Linux; el reintento M2D nativo aplica solo con el AIC en vendor/WinUSB. Revisa el log para el binding exacto.".to_string())
+    } else {
+        None
+    }
+}
+
 // ── E0-44: sonda WPS nativa (1 intento de PIN) por AIC WinUSB ────────────────
 
 #[derive(Debug, Default, PartialEq)]
@@ -2098,6 +2109,11 @@ pub async fn aic_wps_probe(
     let output = std::fs::read_to_string(format!("{result_file}.out")).unwrap_or_default();
     let log_text = std::fs::read_to_string(log).unwrap_or_default();
     let combined = if output.is_empty() { log_text.clone() } else { format!("{output}\n--- log ---\n{log_text}") };
+    if let Some(hint) = wps_binding_hint(&log_text) {
+        let mut r = fail(hint);
+        r.output = combined.clone();
+        return r;
+    }
     let mut restored_vendor = log_text.contains("Vendor restored:");
     let result_code = match result_code {
         Some(c) => c,
@@ -3275,6 +3291,14 @@ mod tests {
         let arg = "AIC_WPS_PROBE_RESULT error=arg_inv pin=123 ssid_len=0";
         assert!(parse_wps_probe_result(arg).expect("resultado").arg_error);
         assert!(parse_wps_probe_result("ruido sin resultado").is_none());
+    }
+
+    #[test]
+    fn wps_binding_hint_routes_vboxusb_to_linux_engine() {
+        let log = "Initial binding: VBoxUSB / oem367.inf\nERROR: Binding vendor inesperado; rechazo rebind";
+        let h = wps_binding_hint(log).expect("hint");
+        assert!(h.contains("VBoxUSB") && h.contains("Motor Linux") && h.contains("No lo desconectes"));
+        assert!(wps_binding_hint("Initial binding: aicusbwifi / oem410.inf").is_none());
     }
 
     #[test]

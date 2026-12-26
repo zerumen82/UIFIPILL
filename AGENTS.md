@@ -815,7 +815,11 @@ está cerrada (D-05, 2026-11-19).
   PIN/Auto sigue cortando en M2D. aic_fw 81 tests, app release 0 warnings y
   app lib clippy 0; hardware pendiente AP de control (BSSID/canal/método).
   Live 26/12 bloqueado: sagemcom no produjo PSK (UAC y, con UAC aceptado, AIC
-  en `VBoxUSB/oem367.inf` y script rechaza rebind; cont.311-312).
+  en `VBoxUSB/oem367.inf` y script rechaza rebind; cont.311-312). El AIC
+  3-2/RT73 3-3 está `Shared (forced)` en usbipd y WSL USB/IP los adjunta sin
+  desconectar (wlan0 AIC/wlan1 RT73); el binding host VBoxUSB no bloquea el
+  motor Linux. `wps_binding_hint` ruta a Motor Linux/RT73 sin forzar rebind
+  (cont.313).
   **Flujo automático (23/12, local):** en `aic_fw.rs` el M2D válido se contesta
   con WSC_ACK y termina el intento (`inconclusive = "M2D …"`), sin el bucle de
   reset de 10 s; nuevo gate de respuesta EAP (`wps.responseTimeoutMs` 6000,

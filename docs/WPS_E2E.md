@@ -154,3 +154,18 @@
 - Hardware pendiente: AP de control propio (BSSID/canal/método) para M8; sagemcom
   12345670 sin PBC/panel y M2D antes de PIN. Sin bump/instalador hasta
   validación.
+
+## 2026-12-26 (cont.313) - AIC USBIP/VBoxUSB: no desconectar; hint/routing
+
+- `usbipd list`: AIC 3-2 y RT73 3-3 `Shared (forced)`. WSL USB/IP attach sin
+  desconectar: AIC 3-2 → wlan0 (monitor 5 GHz OK; 2,4 `set channel` disabled
+  en este build), RT73 3-3 → wlan1 (rt2x00 built-in; `set channel` EBUSY/
+  disabled en este env). El binding host `VBoxUSB/oem367.inf` bloquea el probe
+  nativo Windows, no el uso WSL. No hace falta desconectar físicamente para el
+  Motor Linux.
+- Código 1.0.147+: `wps_binding_hint` detecta VBoxUSB/Binding vendor y devuelve
+  mensaje a Motor Linux (WSL)/RT73 sin forzar rebind; test añadido. app release
+  build 0 warnings; app lib clippy 0; app lib tests compilan (`--no-run`; harness
+  0xc0000139 preexistente). Siguiente: rutear WPS nativo → Motor Linux cuando
+  VBoxUSB/USBIP y validar reaver/wash con AP de control (AIC 5 GHz; RT73 2,4
+  tras arreglar canal en este kernel). No forzar rebind.

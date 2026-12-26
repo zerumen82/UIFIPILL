@@ -186,7 +186,9 @@ registrador 1.0.139 la asociación raw asocia en el intento 2 (status 0,
 sin emitir Auth/Assoc (IND status=1). WPS nativo está en
 código (1.0.136-1.0.140), sin PSK real todavía; la detección WPS sí funciona.
   La sonda manual reintenta M2D 2x/1 s con sesión WPS nueva; el bucle PIN/Auto
-  sigue cortando en M2D.
+  sigue cortando en M2D. Si el AIC está `VBoxUSB/USBIP`, la app avisa y
+  apunta al Motor Linux (WSL)/RT73 sin desconectar; el binding host no
+  bloquea WSL.
 Motor Linux: AIC 5 GHz scan/WPS/clientes OK; reaver/AIC asocia tras el parche
 MON_XMIT/carrier+RX guard (cont.301) pero el AP responde `WSC NACK`, sin
 PIN/PSK; RT73 2,4 sigue validado; default AIC, sin fallback automático.
