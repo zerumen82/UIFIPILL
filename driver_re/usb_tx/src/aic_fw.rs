@@ -1600,6 +1600,8 @@ struct WpsAttemptReport {
     eap_success: bool,
     /// El AP respondio M2D y se le contesto con WSC_ACK (no prueba el PIN).
     m2d: bool,
+    /// Reintentos de M2D ya hechos en la sonda manual (0 en el bucle/Auto).
+    m2d_retries: u32,
     data_ap: u32,
     assoc_status: Option<u16>,
     first_half_rejected: Option<u16>,
@@ -1734,6 +1736,32 @@ fn wps_response_timeout_now(step_timeout: Duration) -> Duration {
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok());
     wps_response_timeout(step_timeout, env_ms)
+}
+
+/// 1.0.148: la sonda manual puede reintentar un M2D con una sesión WPS nueva
+/// (nuevo nonce/UUID) antes de rendirse. El bucle PIN/Auto no lo usa: sigue
+/// cortando en M2D para no quemar intentos. Default 0 en CLI directo; la app
+/// inyecta `wps.m2dRetries` (default 2).
+fn wps_m2d_retries() -> u32 {
+    std::env::var("AIC_WPS_M2D_RETRIES")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+        .clamp(0, 5)
+}
+
+fn wps_m2d_retry_delay_ms() -> u64 {
+    std::env::var("AIC_WPS_M2D_RETRY_DELAY_MS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(1000)
+        .clamp(0, 10_000)
+}
+
+/// La sonda manual sigue reintentando M2D solo con presupuesto y mientras el
+/// último intento recibió M2D. El bucle PIN/Auto no usa esta función.
+fn wps_m2d_retry_should_continue(rep: &WpsAttemptReport, done: u32, max: u32) -> bool {
+    rep.m2d && done < max
 }
 
 /// Solo se reintenta el mismo PIN si el AP llegó a participar en el
@@ -4099,8 +4127,25 @@ fn main() {
                 return;
             }
             let pin = single_pin.unwrap();
-            let rep = wps_pin_attempt(&h, &link, &pin, timeout);
-            keep_assoc_status(&mut assoc_status, rep.assoc_status);
+            let max_m2d_retries = wps_m2d_retries();
+            let retry_delay_ms = wps_m2d_retry_delay_ms();
+            let mut rep = wps_pin_attempt(&h, &link, &pin, timeout);
+            // 1.0.148: M2D manual -> sesión WPS nueva con el mismo PIN. No toca
+            // el bucle PIN/Auto (que sigue cortando en M2D).
+            let mut m2d_retries_done = 0u32;
+            while wps_m2d_retry_should_continue(&rep, m2d_retries_done, max_m2d_retries) {
+                m2d_retries_done += 1;
+                println!(
+                    "AIC_WPS_M2D_RETRY intento={} max={} pin={} cfg_error={:?}",
+                    m2d_retries_done, max_m2d_retries, wps_mask(&pin), rep.cfg_error
+                );
+                if retry_delay_ms > 0 {
+                    std::thread::sleep(Duration::from_millis(retry_delay_ms));
+                }
+                rep = wps_pin_attempt(&h, &link, &pin, timeout);
+                keep_assoc_status(&mut assoc_status, rep.assoc_status);
+            }
+            rep.m2d_retries = m2d_retries_done;
             single_rep = Some(rep);
             loop_stop = None;
         }
@@ -4174,7 +4219,7 @@ fn main() {
             println!("AIC_WPS_PIN={}", p);
         }
         println!(
-            "AIC_WPS_PROBE_RESULT assoc={:?} identity={} m1={} m2={} pubr_len={} m3={} m4={} cfg_error={:?} eap_fail={} data_ap={} m5={} m6={} m7={} m8={} cred={} eap_success={} attempts={} loop={} pin={} pin_ok={} m2d={}",
+            "AIC_WPS_PROBE_RESULT assoc={:?} identity={} m1={} m2={} pubr_len={} m3={} m4={} cfg_error={:?} eap_fail={} data_ap={} m5={} m6={} m7={} m8={} cred={} eap_success={} attempts={} loop={} pin={} pin_ok={} m2d={} m2d_retries={}",
             assoc_status,
             rep.identity,
             rep.m1,
@@ -4195,7 +4240,8 @@ fn main() {
             loop_token,
             if let Some(p) = &single_pin { wps_mask(p) } else { "auto".to_string() },
             pin_ok.as_deref().unwrap_or("none"),
-            rep.m2d
+            rep.m2d,
+            rep.m2d_retries
         );
         if let Some(reason) = stop_reason {
             println!(
@@ -5684,7 +5730,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{WpsAttemptReport, PinAttemptOutcome, CFG_DEV_PWD_AUTH_FAILURE, retry_inconclusive, build_wps_assoc_req_ie_full, select_wps_assoc_ie, keep_assoc_status, wps_response_timeout, wps_should_retry_inconclusive};
+    use super::{WpsAttemptReport, PinAttemptOutcome, CFG_DEV_PWD_AUTH_FAILURE, retry_inconclusive, build_wps_assoc_req_ie_full, select_wps_assoc_ie, keep_assoc_status, wps_response_timeout, wps_should_retry_inconclusive, wps_m2d_retry_should_continue};
     use std::time::Duration;
     use super::{
         build_msg, build_monitor_params, build_me_config_params, build_me_chan_config_params,
@@ -6415,6 +6461,15 @@ mod tests {
             "outcome inesperado: {:?}",
             outcome
         );
+    }
+
+    #[test]
+    fn m2d_retry_stops_without_m2d_or_budget() {
+        let m2d = WpsAttemptReport { m2d: true, ..Default::default() };
+        assert!(wps_m2d_retry_should_continue(&m2d, 0, 2));
+        assert!(wps_m2d_retry_should_continue(&m2d, 1, 2));
+        assert!(!wps_m2d_retry_should_continue(&m2d, 2, 2));
+        assert!(!wps_m2d_retry_should_continue(&WpsAttemptReport::default(), 0, 2));
     }
 
     #[test]

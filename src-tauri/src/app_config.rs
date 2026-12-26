@@ -69,6 +69,9 @@ mod tests {
         assert_eq!(num("wps.inconclusiveRetries", 0), 3);
         // 1.0.141: ventana corta de respuesta EAP inicial (gate de Auto).
         assert_eq!(num("wps.responseTimeoutMs", 0), 6000);
+        // 1.0.148: reintentos M2D solo en la sonda manual (sesión WPS nueva).
+        assert_eq!(num("wps.m2dRetries", 0), 2);
+        assert_eq!(num("wps.m2dRetryDelayMs", 0), 1000);
         // Pixie por semilla PRNG.
         assert_eq!(num("wps.pixieSeedCount", 0), 3600);
         assert_eq!(num("wps.pixieSeedWindowSecs", 0), 3600);

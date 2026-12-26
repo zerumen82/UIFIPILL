@@ -137,3 +137,20 @@
   pixie_none=sin_m7 inconclusive=Some("sin M7")`, result=0, vendor
   restaurado (`aicusbwifi/oem410.inf`). Sin PSK: el AP es registrador (no
   enrollee), no envía M1–M7. Sin commit/push ni instalador nuevo.
+
+## 2026-12-25 (cont.310) - Reintento M2D en sonda manual (working, sin bump)
+
+- Sonda manual `aic_wps_probe`: tras WSC_ACK de M2D, reintenta el mismo PIN con
+  sesión WPS nueva (nonce/UUID nuevo) hasta `wps.m2dRetries` (default 2) y
+  `wps.m2dRetryDelayMs` (default 1000 ms). Log `AIC_WPS_M2D_RETRY`, token
+  `m2d_retries` en `AIC_WPS_PROBE_RESULT` y message que cuenta los reintentos.
+  El bucle PIN/Auto sigue cortando en M2D (decisión 23/12). Helper
+  `wps_m2d_retry_should_continue` + test `m2d_retry_stops_without_m2d_or_budget`.
+- Verificación: aic_fw 81 pass (80 anteriores + nuevo); app release build 0
+  warnings; app lib clippy 0. `cargo test --lib` compila pero el harness sale
+  `0xc0000139` (subsystem GUI preexistente); app_config no se ejecuta por
+  harness, JSON validado (`m2dRetries=2`, `m2dRetryDelayMs=1000`). aic_fw
+  clippy tiene lints previos (wps_proto/aic_fw) sin nuevos.
+- Hardware pendiente: AP de control propio (BSSID/canal/método) para M8; sagemcom
+  12345670 sin PBC/panel y M2D antes de PIN. Sin bump/instalador hasta
+  validación.

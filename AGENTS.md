@@ -809,6 +809,13 @@ está cerrada (D-05, 2026-11-19).
   (el RSN real del beacon en el AssocReq impedía la asociación); el modo
   registrador no recibe M1–M7 del AP (es registrador, no enrollee) y reporta
   `assoc=Some(0)` sin PSK. `M2D`/sin PSK sigue en el camino enrollee.
+  **D-04 cont.310 (25/12, working):** la sonda manual `aic_wps_probe`
+  reintenta M2D 2 veces/1 s con sesión WPS nueva (nonce/UUID nuevo), con log
+  `AIC_WPS_M2D_RETRY`, token `m2d_retries` y message que lo cuenta; el bucle
+  PIN/Auto sigue cortando en M2D. aic_fw 81 tests, app release 0 warnings y
+  app lib clippy 0; hardware pendiente AP de control (BSSID/canal/método).
+  Live 26/12 bloqueado: sagemcom no produjo PSK (UAC y, con UAC aceptado, AIC
+  en `VBoxUSB/oem367.inf` y script rechaza rebind; cont.311-312).
   **Flujo automático (23/12, local):** en `aic_fw.rs` el M2D válido se contesta
   con WSC_ACK y termina el intento (`inconclusive = "M2D …"`), sin el bucle de
   reset de 10 s; nuevo gate de respuesta EAP (`wps.responseTimeoutMs` 6000,

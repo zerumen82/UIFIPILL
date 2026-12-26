@@ -1816,6 +1816,8 @@ pub(crate) struct WpsProbeSummary {
     pub loop_kind: String,
     /// PIN confirmado (M4+M6) reportado por el worker, si lo hubo.
     pub pin_ok: Option<String>,
+    /// Reintentos M2D de la sonda manual (0 en bucle/Auto).
+    pub m2d_retries: u32,
 }
 
 /// Motivo real de una asociación 802.11 no completada (sin mensajes obsoletos
@@ -1863,6 +1865,7 @@ pub(crate) fn parse_wps_probe_result(out: &str) -> Option<WpsProbeSummary> {
         attempts: get("attempts=").and_then(|v| v.parse().ok()).unwrap_or(0),
         loop_kind: get("loop=").unwrap_or("").to_string(),
         pin_ok: get("pin_ok=").and_then(|v| if v == "none" { None } else { Some(v.to_string()) }),
+        m2d_retries: get("m2d_retries=").and_then(|v| v.parse().ok()).unwrap_or(0),
     })
 }
 
@@ -2061,11 +2064,16 @@ pub async fn aic_wps_probe(
     let result_file = "C:\\Users\\Public\\aic_deauth_app.result";
 
     let response_timeout_ms = crate::app_config::num("wps.responseTimeoutMs", 6000).clamp(500, 120_000);
+    // 1.0.148: reintentos M2D de la sonda manual (sesión WPS nueva).
+    let m2d_retries = crate::app_config::num("wps.m2dRetries", 2).clamp(0, 5) as u32;
+    let m2d_retry_delay_ms = crate::app_config::num("wps.m2dRetryDelayMs", 1000).clamp(0, 10_000);
     let q = |s: &str| s.replace('\'', "''");
     let inner = format!(
-        "$env:AIC_WPS_RESPONSE_TIMEOUT_MS = {}; & '{}' -Mode wpsprobe -Bssid '{}' -Freq {} -SsidHex '{}' -Pin '{}' \
+        "$env:AIC_WPS_RESPONSE_TIMEOUT_MS = {}; $env:AIC_WPS_M2D_RETRIES = {}; $env:AIC_WPS_M2D_RETRY_DELAY_MS = {}; & '{}' -Mode wpsprobe -Bssid '{}' -Freq {} -SsidHex '{}' -Pin '{}' \
          -Exe '{}' -UsbInf '{}' -LogPath '{}' -ResultPath '{}'",
         response_timeout_ms,
+        m2d_retries,
+        m2d_retry_delay_ms,
         q(&script), q(&bssid), freq, q(&ssid_hex), q(&pin_digits),
         q(&exe), q(&usb_inf), q(log), q(result_file),
     );
@@ -2131,7 +2139,16 @@ pub async fn aic_wps_probe(
         if combined.contains("sin_respuesta_eap") {
             "⚠️ Asociado, pero el AP no respondió al inicio WPS dentro de la ventana de respuesta (sin EAP-Request/Identity/WSC_Start/M2/M2D → no hubo M1→M2). No es fallo del PIN ni del código.".into()
         } else if combined.contains("AIC_WPS_PROBE m2d") {
-            "⚠️ El AP respondió M2D (registrador WPS sin sesión activa ahora; no concede PIN). El WSC_ACK se envió automáticamente y la sonda se detuvo sin reintentar; sin M2 no hay M4/M6. No es fallo del PIN ni del código.".into()
+            let retries = sum.m2d_retries;
+            let retry_txt = if retries > 0 {
+                format!("Se reintentó {} veces con sesión WPS nueva; sigue M2D.", retries)
+            } else {
+                "La sonda se detuvo sin reintentar.".to_string()
+            };
+            format!(
+                "⚠️ El AP respondió M2D (registrador WPS sin sesión activa ahora; no concede PIN). El WSC_ACK se envió automáticamente; {} sin M2 no hay M4/M6. No es fallo del PIN ni del código.",
+                retry_txt
+            )
         } else {
             "⚠️ Asociado, pero el AP no respondió al inicio WPS (sin EAP-Request/Identity → no hubo M1→M2). No es fallo del PIN ni del código.".into()
         }

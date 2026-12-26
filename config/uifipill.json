@@ -35,12 +35,14 @@
     "mcuKick": 1
   },
   "wps": {
-    "note": "E0-46 F4: límites del bucle PIN nativo por mitades (P1 0000-9999 / P2 000-999). pinDelayMs espera entre intentos; stepTimeoutMs acota cada intercambio M1-M8; responseTimeoutMs es la ventana corta para que el AP muestre la primera evidencia EAP (Identity/WSC_Start/M2/M2D) tras el EAPOL-Start: si no llega, el intento se corta sin reintentar y Auto cae al handshake; maxAttempts es el tope duro por ejecución (el planificador se detiene ante ConfigError=15/lockout o cancelación aunque no se alcance). inconclusiveRetries reintenta el mismo PIN solo si el AP participó (M2/M4/M6/M8); M2D (registrador sin sesión) y la ausencia de respuesta EAP se detienen sin reintentar. Pixie: pixieSeedCount semillas desde (ahora - pixieSeedWindowSecs) con el modelo pixiePrng (sha256|mt) para recuperar la clave DH del AP por PRNG débil.",
+    "note": "E0-46 F4: límites del bucle PIN nativo por mitades (P1 0000-9999 / P2 000-999). pinDelayMs espera entre intentos; stepTimeoutMs acota cada intercambio M1-M8; responseTimeoutMs es la ventana corta para que el AP muestre la primera evidencia EAP (Identity/WSC_Start/M2/M2D) tras el EAPOL-Start: si no llega, el intento se corta sin reintentar y Auto cae al handshake; maxAttempts es el tope duro por ejecución (el planificador se detiene ante ConfigError=15/lockout o cancelación aunque no se alcance). inconclusiveRetries reintenta el mismo PIN solo si el AP participó (M2/M4/M6/M8); M2D (registrador sin sesión) y la ausencia de respuesta EAP se detienen sin reintentar. La sonda manual M2D reintenta el mismo PIN con sesión WPS nueva hasta m2dRetries (default 2, 1 s) antes de rendirse; el bucle PIN/Auto sigue cortando en M2D. Pixie: pixieSeedCount semillas desde (ahora - pixieSeedWindowSecs) con el modelo pixiePrng (sha256|mt) para recuperar la clave DH del AP por PRNG débil.",
     "pinDelayMs": 200,
     "stepTimeoutMs": 15000,
     "maxAttempts": 100,
     "inconclusiveRetries": 3,
     "responseTimeoutMs": 6000,
+    "m2dRetries": 2,
+    "m2dRetryDelayMs": 1000,
     "pixieSeedCount": 3600,
     "pixieSeedWindowSecs": 3600,
     "pixiePrng": "sha256",
