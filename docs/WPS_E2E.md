@@ -203,3 +203,12 @@
 - Live RT73 monitor con MAC fijado: reaver asocia sagemcomDEF0, M1/M3/M4 y
   WSC NACK 0x0012 para 12345670, sin PSK. Auto/sonda con PIN real/otro AP
   pendiente. PBC sigue sin ruta Linux (reaver upstream no -S). cont.316.
+
+## 2026-12-26 (cont.317) - Post-reboot RT73 reaver + SET_MONITOR_MAC corrected
+
+- Tras reinicio: AIC/RT73 Shared (forced) OK, WSL stopped; USB/IP reattach
+  los devuelve (wlan0 RT73 2,4 / wlan1 AIC). `SET_MONITOR_MAC` tenía managed/up
+  antes de monitor (EBUSY/stay managed); corregido a down/address/monitor/up
+  (secuencia que sí funciona). Reaver post-reboot: asocia sagemcomDEF0, M1/M3/
+  M4, NACK 0x0012 y luego rate-limit 60 s; no PSK. Build/clippy 0; harness
+  preexistente. cont.317.

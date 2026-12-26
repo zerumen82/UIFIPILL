@@ -328,7 +328,7 @@ u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
 
 
 const SET_MONITOR: &str = "ip link set \"$iface\" down 2>/dev/null; for i in 1 2 3; do iw dev \"$iface\" set type monitor && break; sleep 1; done; ip link set \"$iface\" up; ";
-const SET_MONITOR_MAC: &str = "ip link set \"$iface\" down 2>/dev/null; ip link set \"$iface\" address \"$(cat /sys/class/net/$iface/address 2>/dev/null)\" 2>/dev/null; iw dev \"$iface\" set type managed 2>/dev/null; ip link set \"$iface\" up 2>/dev/null; iw dev \"$iface\" set type monitor 2>/dev/null; ip link set \"$iface\" up 2>/dev/null; ";
+const SET_MONITOR_MAC: &str = "ip link set \"$iface\" down 2>/dev/null; ip link set \"$iface\" address \"$(cat /sys/class/net/$iface/address 2>/dev/null)\" 2>/dev/null; iw dev \"$iface\" set type monitor 2>/dev/null; ip link set \"$iface\" up 2>/dev/null; ";
 const SET_MANAGED: &str = "ip link set \"$iface\" down 2>/dev/null; iw dev \"$iface\" set type managed 2>/dev/null; ip link set \"$iface\" up; ";
 
 #[tauri::command]

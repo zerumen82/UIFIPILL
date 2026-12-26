@@ -196,6 +196,9 @@ código (1.0.136-1.0.140), sin PSK real todavía; la detección WPS sí funciona
   para 12345670, sin PSK. Auto WPS en USBIP salta nativo/Pixie Windows y usa
   `linux_reaver_auto` (RT73 2,4/AIC 5 GHz); sonda manual enruta con PIN.
   cont.316.
+  Post-reboot cont.317: AIC/RT73 OK/USBIP, WSL stopped; reattach works.
+  `SET_MONITOR_MAC` corregido a down/address/monitor/up; reaver asocia
+  sagemcom, M1/M3/M4, NACK 0x0012 y rate-limit 60 s; sin PSK.
 Motor Linux: AIC 5 GHz scan/WPS/clientes OK; reaver/AIC asocia tras el parche
 MON_XMIT/carrier+RX guard (cont.301) pero el AP responde `WSC NACK`, sin
 PIN/PSK; RT73 2,4 sigue validado; default AIC, sin fallback automático.
