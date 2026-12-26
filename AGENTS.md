@@ -749,23 +749,26 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-25, 1.0.147: reaver/AIC real + UI/motor alineados)
+## Estado actual (act. 2026-12-26, 1.0.147 + D-04 cont.310-319: reaver/AIC real + UI/motor alineados)
 
 - **Versión / git.** Manifests en **1.0.147** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `01f3c8d` =
-  `origin/master` (pusheado 25/12). Sobre 1.0.141 (flujo automático WPS,
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `992062c` =
+  `origin/master` (pusheado 26/12). Sobre 1.0.141 (flujo automático WPS,
   Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor
   Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto), 1.0.143
   (AIC8800D80 dual-band en Linux, consola en vivo, MACs/WPS visuales,
   export de log), 1.0.144 (fix reaver/AIC TX monitor MON_XMIT+carrier y
   parche persistido), 1.0.145 (soft-reset AIC), 1.0.146 (diagnóstico -110)
   y 1.0.147 (default antena Linux AIC), más cont.295-307 (fallback retirado,
-  parche driver, soft-reset, diagnóstico, build script y default AIC).
-  Ver memory cont.263-307.
+  parche driver, soft-reset, diagnóstico, build script y default AIC), más
+  D-04 cont.310-319 (commits `804497f`, `7b01ca2`, `d7bf887`, `6e230de`,
+  `0f71dee`, `1bcc989`, cierre `992062c`) sin bump/instalador; D-04 cerrado
+  como AP-side. Ver memory cont.263-319.
 - **Instalador.** `UIFIPILL_1.0.147_x64-setup.exe` (72.778.080 B, 25/12)
-  generado con `tauri build --bundles nsis` (exit 0). **No instalado**:
-  el instalado sigue siendo el de 1.0.140 (`e4be0bc`); reinstall `/S`
-  cuando se pida.
+  generado con `tauri build --bundles nsis` (exit 0). **No instalado** y
+  predatea los cambios D-04 (cont.310-319); no hay instalador 1.0.148/D-04.
+  El instalado sigue siendo el de 1.0.140 (`e4be0bc`); reinstall `/S` cuando
+  se pida.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
   `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
@@ -877,11 +880,18 @@ está cerrada (D-05, 2026-11-19).
   (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD `01f3c8d` = `origin/master` (1.0.147, 25/12),
-  limpio antes de esta revisión. La sincronización documental de esta pasada
-  (esta sección, `spec/03`, README e índice de `memory.md`) está en working
-  working tree y se publica en master. NSIS 1.0.147 generado en
-  `src-tauri/target/release/bundle/nsis/`, sin instalar.
+- **Árbol de trabajo:** HEAD `992062c` = `origin/master` (D-04 cerrado,
+  26/12), limpio y pusheado. Commits D-04: `804497f` (M2D retry), `7b01ca2`
+  (ruteo hint), `d7bf887` (ruteo Linux reaver), `6e230de` (RT73 MAC),
+  `0f71dee` (Auto skip/auto antena), `1bcc989` (post-reboot SET_MONITOR_MAC),
+  `992062c` (cierre AP-side). NSIS 1.0.147 generado en
+  `src-tauri/target/release/bundle/nsis/`, predatea D-04 y sin instalar.
+- **Verificación 2026-12-26 (D-04 cont.310-319):** `npm run lint` OK (99 invokes /
+  98 onclicks / 124 handlers, 4/4), `npx vite build` OK,
+  `cargo build --release` OK 0 warnings, app lib clippy 0; aic_fw 81 tests.
+  `cargo test --lib` compila pero harness `0xc0000139` preexistente. Live:
+  RT73 reaver MAC fix asocia sagemcom/M1-M3-M4/NACK 0x0012, luego rate-limit;
+  scan 2,4/5 GHz y La Fory Pixie/default PIN sin PSK. D-04 cerrado AP-side.
 - **Verificación 2026-12-25 (1.0.147):** `npm run lint` OK (97 invokes /
   98 onclicks / 122 handlers, 4/4 policy), `npx vite build` OK,
   `cargo build --release` OK 0 warnings, `npx tauri build --bundles nsis` OK
