@@ -40,7 +40,9 @@
   lanzado `-a 6 rockyou.txt ?d?d`: 1.434.439.100 candidatos, 510,7 kH/s,
   ETA 46m48s, sesión `sagemcom_rockyou2d`; pendiente. 26/12 22:42
   `rockyou+?d?d` terminó `Exhausted 0/5` (47m37s, 501,3 kH/s, potfile vacío);
-  no clave. Siguiente rockyou+3d (~8 h) o TP-Link/client real/máscaras. | Siguiente: rockyou+2 dígitos (~50 min) o TP-Link/client real; WPA exige 8–63 caracteres, `?d×8` ya agotado y quedan `?d×9`/`?d×10`. No se afirma clave ni agotamiento hasta que termine. |
+  no clave. Siguiente rockyou+3d (~8 h) o TP-Link/client real/máscaras. 26/12
+  23:17 lanzado `rockyou+?d?d?d`: 14.344.391.000 candidatos, 515,8 kH/s,
+  ETA 7h43m, sesión `sagemcom_rockyou3d`; pendiente. | Siguiente: rockyou+2 dígitos (~50 min) o TP-Link/client real; WPA exige 8–63 caracteres, `?d×8` ya agotado y quedan `?d×9`/`?d×10`. No se afirma clave ni agotamiento hasta que termine. |
 | D-24 | 1.0.120–1.0.123 sin verificación al aire | Los cambios de banda real (1.0.120), presupuesto de etapa (1.0.121), triaje OUI/SSID (1.0.122) y reglas/markov (1.0.123) solo están verificados por tests; falta la prueba con UAC y hardware | Re-medir clientes con la app instalada: canales 5 GHz omitidos→AIC, motivos por canal, etapas de crack que ya no mueren por presupuesto, preview con perfil/rendición y orden markov/hcstat2 en máscaras. **Nota 2026-12-18:** sigue abierta; la 1.0.127 tampoco tiene instalador ni verificación E2E de app instalada (la única prueba con UAC de esta fecha es la sonda `aic_sm_probe`, cont. 153, sin asociación). |
 
 ## Riesgos operativos (no deudas, pero vigentes)
