@@ -841,6 +841,9 @@ está cerrada (D-05, 2026-11-19).
   stay managed); corregido a down/address/monitor/up. Reaver asocia sagemcom,
   M1/M3/M4, NACK 0x0012 y luego rate-limit 60 s; sin PSK. Build/clippy 0;
   harness preexistente.
+  D-04 cerrado como AP-side cont.319: scan 2,4/5 GHz y La Fory Pixie/default
+  PIN no dan PSK; sagemcom test PIN NACK 0x0012/rate-limit. PBC Linux/mode
+  switch Windows no implementados; reabrir con PIN real/AP/PBC.
   **Flujo automático (23/12, local):** en `aic_fw.rs` el M2D válido se contesta
   con WSC_ACK y termina el intento (`inconclusive = "M2D …"`), sin el bucle de
   reset de 10 s; nuevo gate de respuesta EAP (`wps.responseTimeoutMs` 6000,

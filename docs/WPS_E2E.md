@@ -212,3 +212,11 @@
   (secuencia que sí funciona). Reaver post-reboot: asocia sagemcomDEF0, M1/M3/
   M4, NACK 0x0012 y luego rate-limit 60 s; no PSK. Build/clippy 0; harness
   preexistente. cont.317.
+
+## 2026-12-26 (cont.319) - D-04 cerrado como AP-side
+
+- Decisión del usuario: cerrar D-04 como AP-side para los APs/PINs probados.
+  Scan 2,4/5 GHz; La Fory 3H Pixie/default PIN no da PSK; sagemcom test PIN
+  NACK 0x0012/rate-limit. Código D-04: ruteo USBIP→Linux reaver, RT73
+  MAC/monitor fix, Auto skip/auto antenna, M2D retry; sin PSK. PBC Linux y
+  mode switch Windows no implementados. Reabrir con PIN real/AP/PBC. cont.319.
