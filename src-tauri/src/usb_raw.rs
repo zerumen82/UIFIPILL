@@ -1805,18 +1805,28 @@ fn service_is_windows_native(service: &str) -> bool {
     s.contains("aicusbwifi") || s.contains("winusb")
 }
 
-fn aic_windows_native() -> bool {
+fn aic_windows_binding_state() -> &'static str {
     let ps = r"$d=Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB\VID_A69C*PID_8D83*' }; if ($d) { $d | ForEach-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data } }";
     let out = crate::process_util::hidden_command("powershell")
         .args(["-NoProfile", "-Command", ps])
         .output();
-    match out {
-        Ok(o) => {
-            let text = String::from_utf8_lossy(&o.stdout);
-            text.lines().any(service_is_windows_native)
-        }
-        Err(_) => false,
+    let Ok(o) = out else { return "unknown" };
+    let text = String::from_utf8_lossy(&o.stdout);
+    let mut native = false;
+    let mut other = false;
+    for line in text.lines() {
+        let s = line.trim();
+        if s.is_empty() { continue; }
+        if service_is_windows_native(s) { native = true; } else { other = true; }
     }
+    if native { "native" } else if other { "usbip" } else { "unknown" }
+}
+
+/// Estado para la UI: "native" (probe Windows), "usbip" (Motor Linux) o
+/// "unknown" (no detectado; el caller debe ser conservador y usar nativo).
+#[command]
+pub fn wps_aic_binding_state() -> String {
+    aic_windows_binding_state().to_string()
 }
 
 /// 1.0.148: traduce el resultado de reaver Linux al contrato de la sonda
@@ -2104,7 +2114,7 @@ pub async fn aic_wps_probe(
     // 1.0.148: si el AIC no es vendor/WinUSB (USBIP/VBoxUSB), el probe nativo
     // Windows no puede tomarlo. Enruta a reaver Linux (RT73 2,4 / AIC 5 GHz)
     // sin desconectar el dispositivo compartido por USB/IP.
-    if !aic_windows_native() {
+    if aic_windows_binding_state() == "usbip" {
         if is_pbc {
             return fail("⚠️ El AIC no es vendor/WinUSB (USBIP/VBoxUSB), así que el probe nativo PBC no puede tomarlo. El reaver Linux no hace PBC; usa el botón PBC del AP con el motor Linux/wash o deja el AIC en vendor/WinUSB para el probe nativo. No lo desconectes si está compartido por USB/IP.".into());
         }

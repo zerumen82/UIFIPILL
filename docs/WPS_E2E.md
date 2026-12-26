@@ -192,3 +192,14 @@
   `reaver_blocking` ahora usa `SET_MONITOR_MAC` (sets address before monitor).
   Tests/build; live NACK. D-04 sigue AP-side para ese PIN; necesita PIN
   real/otro AP.
+
+## 2026-12-26 (cont.316) - Auto WPS: salto nativo en USBIP + reaver auto antena
+
+- `wps_aic_binding_state` (Tauri) devuelve native/usbip/unknown; app.js Auto
+  WPS salta PBC/PIN loop y Pixie registrar Windows cuando usbip y va a
+  `linux_reaver_auto`; `choose_reaver_antenna` usa RT73 2,4 / AIC 5 GHz.
+  Sonda manual sigue enrutando a Linux reaver con PIN (cont.314). Lint 99/98/
+  124, vite OK, app clippy/build 0; harness preexistente; aic_fw 81.
+- Live RT73 monitor con MAC fijado: reaver asocia sagemcomDEF0, M1/M3/M4 y
+  WSC NACK 0x0012 para 12345670, sin PSK. Auto/sonda con PIN real/otro AP
+  pendiente. PBC sigue sin ruta Linux (reaver upstream no -S). cont.316.

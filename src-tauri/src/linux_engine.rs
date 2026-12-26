@@ -909,6 +909,33 @@ pub async fn linux_reaver_antenna(
     r
 }
 
+/// 1.0.148: 2,4 GHz usa RT73 (el AIC 2,4 canal está limitado en este build
+/// WSL); 5 GHz usa AIC. Evita que Auto/reaver use AIC en 2,4 por defecto.
+fn choose_reaver_antenna(channel: u8) -> &'static str {
+    if channel <= 14 { "148f:2573" } else { "a69c:8d83" }
+}
+
+/// 1.0.148: como `linux_reaver` pero eligiendo RT73 en 2,4 y AIC en 5 GHz.
+#[command]
+pub async fn linux_reaver_auto(
+    bssid: String,
+    channel: u8,
+    pin: Option<String>,
+    pixie: Option<bool>,
+    seconds: Option<u64>,
+) -> LinuxReaverResult {
+    let antenna = choose_reaver_antenna(channel);
+    linux_reaver_antenna(
+        bssid,
+        channel,
+        antenna.to_string(),
+        pin,
+        pixie.unwrap_or(true),
+        seconds.unwrap_or(90),
+    )
+    .await
+}
+
 /// Ataque WPS con reaver en Linux (acotado por `seconds`, 20-300 s). Requiere
 /// red propia/autorizada: los intentos PIN pueden activar el bloqueo del AP.
 #[command]
@@ -929,6 +956,14 @@ pub async fn linux_reaver(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choose_reaver_antenna_2g_rt73_5g_aic() {
+        assert_eq!(choose_reaver_antenna(1), "148f:2573");
+        assert_eq!(choose_reaver_antenna(14), "148f:2573");
+        assert_eq!(choose_reaver_antenna(36), "a69c:8d83");
+        assert_eq!(choose_reaver_antenna(149), "a69c:8d83");
+    }
 
     #[test]
     fn iw_scan_parses_bss_signal_ssid_and_security() {
