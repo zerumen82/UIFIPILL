@@ -632,3 +632,15 @@ t3070_vendor_scan.pcap) demuestra que netr28ux escribe TODO con SINGLE_WRITE 16-
      PIN vacio y Auto lanza la fase Pixie tras el WPS enrollee. Tests
      sinteticos de M1+M3 -> semilla -> PIN -> M4-M7. Sin AP vulnerable no se
      puede validar al aire; no se simula PSK.
+
+## 2026-12-27 — 1.0.148: RF solo Linux (WSL2)
+
+- **E0-46 / D-04:** el bloqueo AP-side (M2D sin M4/M6/M8/PSK) sigue vigente;
+  el motor Linux usa reaver/wash/airodump/aireplay-ng. Las rutas Windows nativas
+  (AIC WinUSB/Npcap/USB raw) ya no son el camino ni quedan registradas.
+- **Alcance RF:** scan, WPS, clientes, captura/deauth, PMF y reaver en Linux;
+  `linux_airplay` para aireplay-ng. PBC/beacon/rogue sin implementación Linux
+  se retiran del UI (no se simulan). Windows solo UI/control, crack/keygen.
+- **Verificación 27/12:** lint 87/91/79 OK, vite OK, cargo build/clippy 0
+  warnings, test lib compile OK (harness preexistente). Sin E2E al aire en este
+  entorno; pendiente hardware. memory.md cont.324.

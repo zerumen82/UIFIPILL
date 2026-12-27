@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)](#requisitos)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2-orange?logo=tauri)](#arquitectura)
 [![Frontend](https://img.shields.io/badge/frontend-Vanilla%20JS-F7DF1E?logo=javascript)](#arquitectura)
-[![Version](https://img.shields.io/badge/version-1.0.147-0a7)](#instalación)
+[![Version](https://img.shields.io/badge/version-1.0.148-0a7)](#instalación)
 [![License](https://img.shields.io/badge/license-unspecified-lightgrey)](#licencia-y-política)
 [![Scope](https://img.shields.io/badge/scope-authorized)](#política-de-uso)
 
@@ -72,7 +72,7 @@ flowchart LR
 | **Keygen** | routers Comtrend + Thomson |
 | **USB crudo RT3070** | WinUSB: init (sin kick `FIRMWARE(8)`), scan hopping, sniff/captura, preflight canal, restore. TX/deauth: hitos medidos 2026-09/10; re-medición 2026-12 de esta unidad sin TX radiante (ver tabla y D-04) |
 | **AIC8800D80** | fullmac `txdesc_api` + EP1; **TX 5 GHz**; **spoofing de SA**; **deauth 2,4/5 GHz**; rebind reversible `aicusbwifi/oem410.inf` ↔ WinUSB |
-| **Motor Linux (WSL2)** | Integrado: redes/WPS/clientes/reaver (`linux_engine.rs`); AIC `a69c:8d83` default, RT73 2,4 alternativa; sin fallback automático. Windows nativo (Npcap/AIC WinUSB) en paralelo; VirtualHere opcional |
+| **Motor Linux (WSL2)** | Integrado: redes/WPS/clientes/reaver (`linux_engine.rs`); AIC `a69c:8d83` default, RT73 2,4 alternativa; sin fallback automático. RF exclusivamente motor Linux (WSL2); Windows solo UI/control y crack/keygen. USB raw/AIC WinUSB/Npcap retirados; VirtualHere opcional |
 | **Perfilado / WPA3 / Evil Twin** | `profiler`, `wpa3`, `eviltwin` |
 | **Ataque UI** | flujo único por red, auto-attack, quick-attack, `applyHardwareGates` informativo |
 
@@ -172,8 +172,7 @@ Dot11 o USB crudo compatible · **AIC8800D80** vendor `aicusbwifi/oem410.inf` (+
 testsigning para rebind WinUSB) · **netr28ux parcheado** para canal en monitor en RT3070 (rollback incluido).
 
 **Herramientas:** **hashcat v8.1.0** + wordlist (`tools/`, `rockyou.txt`; **139,9 MB / 133,4 MiB · 14.344.391 líneas**) · reaver/wash port Windows ·
-airodump/aireplay/mdk3/airbase/aircrack (Windows nativo) · hcx* / bully / mdk3 / pixiewps
-(sin port Windows) · **WSL2 opcional**, no obligatorio · USBPcap (investigación).
+airodump-ng/aireplay-ng/reaver/wash (WSL2) · hashcat/keygen/pcap_to_22000 (Windows) · **WSL2 opcional**, no obligatorio · USBPcap (investigación).
 
 **Estado honesto hardware (resumen, 2026-12-25):** RT3070+Npcap pasiva y crack
 OK, **inyección NO** (Npcap #85). RT3070+WinUSB: el RX crudo de octubre se
@@ -236,6 +235,8 @@ Instalador **NSIS** generado en `src-tauri/target/release/bundle/nsis/`:
 UIFIPILL_1.0.147_x64-setup.exe
 ```
 
+**Nota 2026-12-27:** el código es **1.0.148** (RF solo Linux); no hay instalador 1.0.148 generado/instalado. El NSIS 1.0.147 predatea este cambio.
+
 Último instalador generado (72.778.080 B, SHA256 `36D33BBF...`, 25/12),
 **sin instalar**. Instala
 `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,
@@ -243,9 +244,7 @@ UIFIPILL_1.0.147_x64-setup.exe
 **aplana** recursos en `<inst>\_up_\...` (cubierto por `install_dirs` /
 `resolve_bin_abs` / `usb_tx_root`). Instalado en esta máquina: **1.0.140**
 (`e4be0bc`). La versión actual del
-código es **1.0.147** (motor Linux WSL2 integrado: redes, WPS, clientes y
-reaver desde la UI; default AIC), que se empaqueta con
-`npx tauri build --bundles nsis`.
+código es **1.0.148** (RF exclusivamente motor Linux WSL2: redes, WPS, clientes, captura/deauth/PMF y reaver desde la UI; default AIC; Windows solo UI/control y crack/keygen). Las rutas Npcap/AIC WinUSB/USB raw están retiradas/deshabilitadas. Se empaqueta con `npx tauri build --bundles nsis`.
 
 ---
 

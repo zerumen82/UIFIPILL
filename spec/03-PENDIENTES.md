@@ -1,7 +1,7 @@
 # spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
-> historia. Última revisión: 2026-12-25.
+> historia. Última revisión: 2026-12-27.
 > Convención: «cerrada» = el texto de la fila dice CERRADA/CERRADO aunque la
 > fila no lleve tachado (el tachado histórico no es uniforme; v1.0.92).
 
@@ -297,3 +297,29 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
   SHA256 `36D33BBFDDA89DCFAAB020E501F4FE37DBFF7BB25E4F5F8910C5BBFCAC4A3A98`,
   25/12) generado con `tauri build --bundles nsis` (exit 0), sin instalar
   (el instalado sigue en 1.0.140). `uifipill.exe` 1.0.147.
+
+## 2026-12-27 — 1.0.148: RF solo Linux (WSL2)
+
+- **Alcance:** todo RF (scan, WPS, clientes, captura/deauth, PMF, reaver,
+  aireplay-ng) pasa por `linux_engine.rs` en WSL2. La UI/control y crack/keygen
+  siguen en Windows. Se retiran/deshabilitan del UI y del puente las rutas
+  Windows: USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3 legacy,
+  PBC/beacon/rogue sin implementación Linux. `linux_airplay` nuevo; cazador,
+  cazador masivo y hardware gates sobre Linux; panel USB raw/AIC oculto
+  (`windows-legacy`) y banner Linux-only.
+- **Backend:** se quitan 29 registros de `generate_handler!` de comandos RF
+  Windows (`scan_wifi`, `deauth_inject`, `pmkid_capture_bg`, `monitor_mode::*`,
+  `usb_raw::*`, `usb_raw_rx`, `wifi_reset_admin`, etc.); quedan `linux_*`,
+  `wsl_*`, crack/keygen/convert y control. `#![allow(dead_code)]` para el código
+  legacy no registrado (no se expone por Tauri). `linux_backend.rs` eliminado.
+- **Audit:** `scripts/audit-wiring.cjs` exige bloqueo/ocultamiento de rutas
+  Windows, ausencia de registros Windows y uso de `linux_capture_pcap`,
+  `linux_airplay`, `linux_reaver_auto`, `linux_scan_networks`, `linux_wps_scan`,
+  `linux_clients_scan`, `linux_engine_status`; sobrevive el check de cazador/
+  masivo/clientes/WPS. `npm run lint` OK (87 invokes / 91 onclicks /
+  79 handlers).
+- **Build/test 27/12:** `npx vite build` OK; `cargo build --release` 0 warnings;
+  `cargo clippy --release --lib` 0; `cargo test --lib --no-run` OK (harness
+  `0xc0000139` preexistente en runtime). No E2E al aire en este entorno.
+- **Versión:** manifests 1.0.148; sin instalador nuevo (el NSIS 1.0.147
+  predatea; instalado 1.0.140). Cont.324 de memory.md.

@@ -8,6 +8,10 @@
        el cableado existente (botones + eventosTauri) funciona. -->
   <title>UIFIPILL</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#x1F4F6;</text></svg>">
+<style>
+.windows-legacy{display:none!important}
+.linux-only-banner{background:rgba(34,197,94,.10);border:1px solid rgba(34,197,94,.35);color:var(--green);padding:8px 12px;border-radius:8px;font-size:12px;margin:8px 0}
+</style>
 </head>
 <body>
   <div id="app" class="app">
@@ -49,7 +53,7 @@
           <header class="phead">
             <div>
               <h1>Redes Wi-Fi Cercanas</h1>
-              <p class="sub">Escaneadas vía netsh · Windows 10 / 11</p>
+              <p class="sub">Escaneadas por motor Linux (WSL2) · Windows 10/11</p>
             </div>
             <div class="phead-actions">
               <button class="scan-btn" id="scanBtn" onclick="doScan()">
@@ -58,20 +62,16 @@
               <button class="scan-btn" id="scanRescanBtn" onclick="window.rescanNow()" title="Volver a escanear (F5 bloqueado; NO recarga la app ni borra logs)" style="background:var(--green)">
                 &#x21BB; Rescan / refrescar
               </button>
-              <button class="scan-btn" id="scanUsbBtn" onclick="usbRawScan()" style="background:var(--green)"
-                      title="Escaneo directo con la antena (canales 1-13) — funciona aunque Windows no la vea como WiFi">
-                &#x1F4E1; Escanear (directo)
-              </button>
               <button class="scan-btn" id="scanClientsBtn" onclick="scanClientsNow()" style="background:#3a3a52"
                       title="Recuento pasivo de clientes por red (sin TX). Se lanza tras cada escaneo; este botón lo repite.">
                 &#x1F465; Contar clientes
               </button>
               <button class="scan-btn" id="scanWpsBtn" onclick="doCmd('wps_scan', doWpsScanAny)" style="background:#5a4a2b"
-                      title="Detección WPS (AIC raw WinUSB si hay AIC8800D80; si no, Wash + monitor): el resultado va al log y a la columna WPS de la tabla. El ataque WPS no tiene ruta nativa en Windows.">
+                      title="Detección WPS por motor Linux (wash). El resultado va al log y a la columna WPS de la tabla.">
                 &#x1F511; WPS
               </button>
               <button class="scan-btn" id="scanClientsStopBtn" onclick="stopClientsScan()" style="background:#7a2b2b;display:none"
-                      title="Detiene el recuento al terminar el canal actual; la antena vuelve a managed">
+                      title="Detiene el recuento al terminar el canal actual">
                 &#x23F9; Detener
               </button>
               <label id="autoClientsWrap" title="Si lo desactivas, los escaneos no lanzan el recuento pasivo de clientes ni la medición WPS automática (puedes medirlos con «Contar clientes»)"
@@ -79,26 +79,7 @@
                 <input type="checkbox" id="autoClientsChk" checked style="accent-color:var(--green)"> medir clientes
               </label>
               <span id="clients-scan-status" style="font-size:11px;color:var(--muted);max-width:230px"></span>
-              <input id="monChan" type="number" min="1" max="165" placeholder="CH" title="Canal a fijar al activar (verificado por lectura; algunos drivers lo ignoran sin admin)"
-                     style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit;width:60px;outline:none">
-              <button class="scan-btn sm" id="monitorBtn" onclick="doMonitor()" style="background:var(--orange)">
-                &#x1F4E2; Modo monitor
-              </button>
-              <button class="scan-btn sm" id="restoreBtn" onclick="doRestoreManaged()" style="background:#3a3a52" title="Devuelve el adaptador a modo managed">
-                &#x1F504; Restaurar managed
-              </button>
-              <button class="scan-btn" id="captureBtn" onclick="doCapture()" style="background:var(--green);min-width:150px">
-                &#x1F4F6; Capturar PMKID
-              </button>
-              <button class="scan-btn sm" id="ifaceStatusBtn" onclick="doIfaceStatus()" style="background:#3a3a52">
-                &#x1F4F1; Info adaptador
-              </button>
-              <button class="scan-btn sm" id="procBtn" onclick="doListProcs()" style="background:#3a3a52">
-                &#x1F4CB; Procesos
-              </button>
-              <button class="scan-btn sm" id="cleanupBtn" onclick="doCleanup()" style="background:#3a3a52" title="Elimina temporales de captura; conserva resultados crackeados">
-                &#x1F9F9; Limpiar temporales
-              </button>
+              <!-- Rutas Windows nativas retiradas (migración a motor Linux WSL2): scanUsb/monitor/restore/capture/iface/proc/cleanup/monChan -->
             </div>
           </header>
 
@@ -116,7 +97,7 @@
                   <th class="th-num th-signal" style="text-align:right">% Señal</th>
                   <th class="th-num th-channel" style="text-align:right">Canal</th>
                   <th class="th-num th-clients" style="text-align:right" title="Clientes vistos en una captura pasiva (cota inferior; un cliente dormido puede no verse)">Clientes</th>
-                  <th class="th-num th-wps" style="text-align:right" title="WPS detectado en la misma captura pasiva (IE WPS del beacon): «abierta»/«LOCKED» con métodos, «sin WPS» = AP visto sin IE WPS (medido), «–» = sin medir. Solo detección: el ataque WPS no tiene ruta nativa en Windows">WPS</th>
+                  <th class="th-num th-wps" style="text-align:right" title="WPS detectado en la misma captura pasiva (IE WPS del beacon): «abierta»/«LOCKED» con métodos, «sin WPS» = AP visto sin IE WPS (medido), «–» = sin medir. Solo detección: el ataque WPS usa Linux/reaver">WPS</th>
                   <th class="th-security">Seguridad</th>
                   <th class="th-bssid">BSSID</th>
                 </tr>
@@ -231,12 +212,61 @@
             </div>
           </div>
 
+                  <!-- Motor Linux (WSL2): la antena USB en Linux real -->
+                  <div class="wiz-step wiz-step--green" id="linux-engine-panel">
+                    <div class="wiz-head">
+                      <span class="wiz-n wiz-n--green">LX</span>
+                      <div>
+                        <h3 class="wiz-title">Motor Linux (WSL2) &#8212; antena USB en Linux real</h3>
+                        <p class="wiz-desc">Arranca la distro mínima <code>uifipill-wps</code> (Alpine, headless), pasa la antena USB por USB/IP y ejecuta herramientas Linux reales: <code>iw</code> para redes, <code>wash</code> para WPS y <code>airodump-ng</code> para clientes. Los resultados se fusionan en la tabla de redes y en la columna WPS; la distro se apaga sola al terminar. La RT73 es 2,4 GHz; el 5 GHz solo con el AIC en Linux/Windows. Selecciona la antena: RT73 (2,4) o AIC (5/2,4). El AIC añade 5 GHz; monitor/clientes/deauth 5 GHz funcionan; reaver 5 GHz no asocia en la prueba; para WPS 2,4 usa RT73.</p>
+                      </div>
+                    </div>
+                    <div class="atk-fields" style="margin-top:8px">
+                      <div class="field-row">
+                        <label>Antena Linux:</label>
+                        <select id="linux-antenna" onchange="linuxSetAntenna(this.value)">
+                          <option value="148f:2573">RT73 2,4 GHz (148f:2573)</option>
+                          <option value="a69c:8d83" selected>AIC8800D80 5/2,4 GHz (a69c:8d83)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div id="linux-status" class="wiz-status">Motor Linux: sin comprobar.</div>
+                    <div class="wiz-btns">
+                      <button class="atk-btn" onclick="linuxEngineStatus()">&#x1F50D; Estado motor Linux</button>
+                      <button class="atk-btn" onclick="aicSoftReset()" title="Intento de recuperación por software del AIC (disable/enable PnP, admin/UAC). No garantiza curar el -110; si persiste, power-cycle/replug.">&#x1F504; Recuperar AIC (soft, admin)</button>
+                      <button class="atk-btn atk-btn--green" onclick="linuxScanNetworks()">&#x1F4E1; Redes (iw)</button>
+                      <button class="atk-btn atk-btn--blue" onclick="linuxWpsScan()">&#x1F511; WPS (wash)</button>
+                      <button class="atk-btn atk-btn--blue" onclick="linuxClientsScan()">&#x1F465; Clientes (airodump)</button>
+                      <button class="atk-btn atk-btn--red" onclick="linuxReaverAttack()">&#x2694; WPS con reaver (Linux)</button>
+                    </div>
+                    <div class="atk-fields" style="margin-top:8px">
+                      <div class="field-row">
+                        <label>Segundos de escucha (WPS/clientes):</label>
+                        <input id="linux-secs" type="number" min="5" max="120" value="20">
+                      </div>
+                      <div class="field-row">
+                        <label>reaver - PIN opcional (7-8 d&iacute;gitos):</label>
+                        <input id="linux-reaver-pin" type="text" maxlength="8" placeholder="vac&iacute;o = probar">
+                      </div>
+                      <div class="field-row">
+                        <label><input id="linux-reaver-pixie" type="checkbox" checked> Modo Pixie (-K 1)</label>
+                      </div>
+                      <div class="field-row">
+                        <label>Segundos de ataque reaver:</label>
+                        <input id="linux-reaver-secs" type="number" min="20" max="300" value="90">
+                      </div>
+                    </div>
+                    <pre id="linux-out" class="wiz-status" style="max-height:180px;overflow:auto;white-space:pre-wrap"></pre>
+                  </div>
+
           <!-- select oculto requerido por la lógica existente (syncTargetList/getSelectedBssid) -->
           <select id="attack-bssid" onchange="onTargetChange()" style="display:none"><option value="">--</option></select>
 
           <!-- UI avanzada oculta: conserva todos los ids para compatibilidad JS -->
           <div id="attack-advanced" style="display:none">
           <div class="attack-body" style="flex:1;min-height:0;overflow-y:auto;padding:18px 26px 20px;position:relative">
+
+                <div class="linux-only-banner">Motor RF: solo Linux (WSL2). Las rutas Windows (USB raw, AIC WinUSB, Npcap/monitor, aireplay/mdk3) están deshabilitadas; la UI/control y crack/keygen siguen en Windows.</div>
             <!-- Barra de objetivo fija (sticky): el objetivo elegido + acciones
                  directas SIEMPRE visibles al hacer scroll por el tab Ataque.
                  Oculta hasta que hay selección (renderTargetBar en app.js). -->
@@ -315,7 +345,7 @@
               </div>
               <div class="hero-btns" id="hero-btns">
                 <button class="atk-btn atk-btn--green" onclick="showTab('scan')">&#x1F50D; Escanear redes</button>
-                <button class="atk-btn" onclick="usbRawStatus()">&#x1F50D; Verificar antena</button>
+                <button class="atk-btn" onclick="linuxEngineStatus()">&#x1F50D; Verificar antena</button>
               </div>
               <pre id="flow-result"></pre>
             </div>
@@ -369,67 +399,23 @@
                     <span class="wiz-n wiz-n--green">ANT</span>
                     <div>
                       <h3 class="wiz-title">Antenas / motor &#8212; primario Linux</h3>
-                      <p class="wiz-desc">Motor RF de WPS/clientes/reaver: Linux (WSL2) con la RT73 (2,4 GHz) y el AIC8800D80 (5/2,4 GHz) seleccionables. Windows queda en modo normal con la RT3070 (netr28ux); el USB raw RT3070 es avanzado y requiere WinUSB; no es el modo normal. <details class="wiz-more"><summary>Detalle técnico</summary>Linux: <code>iw</code>/<code>wash</code>/<code>airodump-ng</code>/<code>reaver</code> en <code>uifipill-wps</code> por usbipd. Windows: AIC8800D80 nativo + RT3070 netr28ux; restaurar con <code>aic_restore_vendor.ps1</code>/<code>restore_netr28ux.ps1</code>.</details></p>
+                      <p class="wiz-desc">Motor RF de WPS/clientes/reaver: Linux (WSL2) con la RT73 (2,4 GHz) y el AIC8800D80 (5/2,4 GHz) seleccionables. Windows solo control/crack; el RF queda exclusivamente en el motor Linux (WSL2). No hay rutas Npcap/WinUSB/AIC en el flujo. <details class="wiz-more"><summary>Detalle técnico</summary>Linux: <code>iw</code>/<code>wash</code>/<code>airodump-ng</code>/<code>reaver</code> en <code>uifipill-wps</code> por usbipd. Windows: AIC8800D80 nativo + RT3070 netr28ux; restaurar con <code>aic_restore_vendor.ps1</code>/<code>restore_netr28ux.ps1</code>.</details></p>
                     </div>
                   </div>
-                  <!-- Motor Linux (WSL2): la antena USB en Linux real -->
-                  <div class="wiz-step wiz-step--green" id="linux-engine-panel">
-                    <div class="wiz-head">
-                      <span class="wiz-n wiz-n--green">LX</span>
-                      <div>
-                        <h3 class="wiz-title">Motor Linux (WSL2) &#8212; antena USB en Linux real</h3>
-                        <p class="wiz-desc">Arranca la distro mínima <code>uifipill-wps</code> (Alpine, headless), pasa la antena USB por USB/IP y ejecuta herramientas Linux reales: <code>iw</code> para redes, <code>wash</code> para WPS y <code>airodump-ng</code> para clientes. Los resultados se fusionan en la tabla de redes y en la columna WPS; la distro se apaga sola al terminar. La RT73 es 2,4 GHz; el 5 GHz solo con el AIC en Linux/Windows. Selecciona la antena: RT73 (2,4) o AIC (5/2,4). El AIC añade 5 GHz; monitor/clientes/deauth 5 GHz funcionan; reaver 5 GHz no asocia en la prueba; para WPS 2,4 usa RT73.</p>
-                      </div>
-                    </div>
-                    <div class="atk-fields" style="margin-top:8px">
-                      <div class="field-row">
-                        <label>Antena Linux:</label>
-                        <select id="linux-antenna" onchange="linuxSetAntenna(this.value)">
-                          <option value="148f:2573">RT73 2,4 GHz (148f:2573)</option>
-                          <option value="a69c:8d83" selected>AIC8800D80 5/2,4 GHz (a69c:8d83)</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div id="linux-status" class="wiz-status">Motor Linux: sin comprobar.</div>
-                    <div class="wiz-btns">
-                      <button class="atk-btn" onclick="linuxEngineStatus()">&#x1F50D; Estado motor Linux</button>
-                      <button class="atk-btn" onclick="aicSoftReset()" title="Intento de recuperación por software del AIC (disable/enable PnP, admin/UAC). No garantiza curar el -110; si persiste, power-cycle/replug.">&#x1F504; Recuperar AIC (soft, admin)</button>
-                      <button class="atk-btn atk-btn--green" onclick="linuxScanNetworks()">&#x1F4E1; Redes (iw)</button>
-                      <button class="atk-btn atk-btn--blue" onclick="linuxWpsScan()">&#x1F511; WPS (wash)</button>
-                      <button class="atk-btn atk-btn--blue" onclick="linuxClientsScan()">&#x1F465; Clientes (airodump)</button>
-                      <button class="atk-btn atk-btn--red" onclick="linuxReaverAttack()">&#x2694; WPS con reaver (Linux)</button>
-                    </div>
-                    <div class="atk-fields" style="margin-top:8px">
-                      <div class="field-row">
-                        <label>Segundos de escucha (WPS/clientes):</label>
-                        <input id="linux-secs" type="number" min="5" max="120" value="20">
-                      </div>
-                      <div class="field-row">
-                        <label>reaver - PIN opcional (7-8 d&iacute;gitos):</label>
-                        <input id="linux-reaver-pin" type="text" maxlength="8" placeholder="vac&iacute;o = probar">
-                      </div>
-                      <div class="field-row">
-                        <label><input id="linux-reaver-pixie" type="checkbox" checked> Modo Pixie (-K 1)</label>
-                      </div>
-                      <div class="field-row">
-                        <label>Segundos de ataque reaver:</label>
-                        <input id="linux-reaver-secs" type="number" min="20" max="300" value="90">
-                      </div>
-                    </div>
-                    <pre id="linux-out" class="wiz-status" style="max-height:180px;overflow:auto;white-space:pre-wrap"></pre>
-                  </div>
+                  <div class="windows-legacy" id="usbraw-legacy">
+
                   <h4 style="margin:12px 0 4px">USB raw RT3070 &#8212; avanzado (Windows, 2,4 GHz, WinUSB)</h4>
                   <div id="usbraw-status" class="wiz-status">Chip USB: sin verificar — pulsa «Estado chip»</div>
                   <div class="wiz-btns">
                     <button class="atk-btn atk-btn--green" onclick="usbRawScan()">&#x1F4E1; Escanear redes (USB crudo)</button>
-                    <button class="atk-btn" onclick="usbRawStatus()">&#x1F50D; Estado chip</button>
+                    <button class="atk-btn" onclick="linuxEngineStatus()">&#x1F50D; Estado chip</button>
                     <button class="atk-btn atk-btn--blue" onclick="usbRawInit()">&#x26A1; Init radio (canal, sin kick)</button>
                     <button class="atk-btn atk-btn--green" onclick="usbRawTxBeacon()">&#x1F4E1; TX beacons de prueba</button>
                     <button class="atk-btn atk-btn--red" onclick="usbRawDeauth()">&#x26A1; Deauth objetivo</button>
                     <button class="atk-btn atk-btn--blue" onclick="usbRawSniff()">&#x1F4E1; Sniff (RX mismo chip)</button>
                     <button class="atk-btn atk-btn--blue" onclick="usbRawSniffLong()">&#x1F3A7; Escucha larga (sostenida, cancelable)</button>
                     <button class="atk-btn" onclick="usbRawRestore()">&#x21A9;&#xFE0F; Restaurar antena (WiFi normal)</button>
-                    <button class="atk-btn atk-btn--green" onclick="usbRawHandshake()">&#x1F3AF; Handshake: deauth+captura UNA antena</button>
+                    <button class="atk-btn atk-btn--green" onclick="linuxCaptureTarget()">&#x1F3AF; Handshake: deauth+captura UNA antena</button>
                     <button class="atk-btn atk-btn--red" onclick="prepareTx()">&#x26A1; Preparar TX (WinUSB)</button>
                     <button class="atk-btn atk-btn--red" onclick="usbRawAttackCycle()">&#x1F300; CICLO: deauth + aviso captura</button>
                     <button class="atk-btn" onclick="usbRawDiag()">&#x1FA79; Diagnóstico</button>
@@ -469,8 +455,10 @@
                   </div>
                   
 
+                  </div>
+
                   <!-- E0-32: AIC8800D80; Windows normal por defecto, WinUSB reversible para deauth/handshake -->
-                  <div class="wiz-step" id="aic-deauth-panel" style="margin-top:12px;border-top:1px solid var(--border,#333);padding-top:10px">
+                  <div class="wiz-step windows-legacy" id="aic-deauth-panel" style="margin-top:12px;border-top:1px solid var(--border,#333);padding-top:10px">
                     <h4 style="margin:4px 0">AIC8800D80 — Linux 5 GHz (WSL)</h4>
                     <p class="wiz-desc" style="margin:4px 0">Antena Wi-Fi 6 en WSL/Linux: monitor 5 GHz, clientes y deauth 5 GHz funcionan (prueba con <code>wash -c 36</code>/<code>airodump -c 36</code>/<code>aireplay</code>). Reaver/WPS 5 GHz no asocia en la prueba (receive timeout); para WPS 2,4 usa la RT73. El motor la selecciona para 5 GHz; el deauth 5 GHz manual con aireplay funciona.</p>
                     <p class="wiz-desc" style="margin:6px 0">Deauth 5 GHz manual: en la distro Linux, con la antena AIC seleccionada, <code>aireplay-ng --deauth N -a &lt;BSSID&gt; -c &lt;CLIENTE&gt; wlan0</code> en el canal 5 GHz. El reaver 5 GHz queda como l&iacute;mite medido; el WPS 2,4 con RT73 sigue disponible.</p>
@@ -506,8 +494,8 @@
                   <div class="wiz-head">
                     <span class="wiz-n">A</span>
                     <div>
-                      <h3 class="wiz-title">WSL2 verbose &#8212; RT3070 legacy</h3>
-                      <p class="wiz-desc">Ruta verbose antigua: el RT3070 se pasa a WSL2 por usbipd y los ataques corren all&iacute;. El motor principal de Linux es el bloque «Antenas / motor» con la RT73 (2,4 GHz). Medido: por usbipd la RX del RT3070 llega MUERTA a WSL2 en este equipo (0 pkts, re-medido 3 veces) &#8212; si «Salud RF» dice RX muerta, usa la captura Windows nativa (paso B).</p>
+                      <h3 class="wiz-title">Motor Linux (WSL2)</h3>
+                      <p class="wiz-desc">Motor RF en WSL2 (distro uifipill-wps) con la RT73 (2,4 GHz) y el AIC8800D80 (5/2,4 GHz) seleccionables. «Salud RF» verifica wlan0/monitor/RX; los streams y attach/detach son Linux. La UI/control y crack/keygen siguen en Windows.</p>
                     </div>
                   </div>
                   <div id="wsl-health-line" class="wiz-status">Estado WSL2: sin verificar &#8212; pulsa &#171;Salud RF&#187;</div>
@@ -561,16 +549,16 @@
                   <div class="wiz-head">
                     <span class="wiz-n">B</span>
                     <div>
-                      <h3 class="wiz-title">Capturar en Windows nativo (Npcap)</h3>
-                      <p class="wiz-desc">Npcap captura pasiva 802.11 (requiere modo monitor activo en el modal del tab Escanear). Sin inyecci&oacute;n: solo escucha.</p>
+                      <h3 class="wiz-title">Capturar en Linux (airodump-ng + aireplay-ng)</h3>
+                      <p class="wiz-desc">Captura con deauth dirigido/broadcast en el canal objetivo, guarda el .pcap en Windows y lo muestra para convertir. La antena la selecciona el motor Linux (RT73/AIC).</p>
                     </div>
                   </div>
                   <div class="wiz-btns">
-                    <button class="atk-btn atk-btn--blue" onclick="doCmd('native_capture',captureNative)">&#x25BC; Capturar 60s (Npcap)</button>
+                    <button class="atk-btn atk-btn--blue" onclick="linuxCaptureTarget()">&#x25BC; Capturar 60s (Linux + deauth)</button>
 
                   </div>
-                  <details class="wiz-more">
-                    <summary>Avanzado: duraci&oacute;n e interfaz concretas, captura con hcxdumptool (si existiera en Windows)</summary>
+                  <details class="wiz-more windows-legacy">
+                    <summary>Avanzado: rutas Windows Npcap/hcxdumptool (deshabilitadas)</summary>
                     <div class="atk-fields" style="margin-top:8px">
                       <div class="field-row">
                         <label>Duraci&oacute;n:</label>
@@ -578,7 +566,7 @@
                       </div>
                       <div class="field-row">
                         <label>Interfaz:</label>
-                        <input id="pmkid-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                        <input id="pmkid-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                       </div>
                       <div class="field-row">
                         <label>Canal:</label>
@@ -586,7 +574,7 @@
                       </div>
                       <div class="field-row">
                         <label>Interfaz HS:</label>
-                        <input id="handshake-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                        <input id="handshake-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                       </div>
                       <div class="field-row">
                         <label>Duraci&oacute;n HS:</label>
@@ -698,7 +686,7 @@
                       </div>
                       <div class="field-row">
                         <label>Interfaz auto:</label>
-                        <input id="auto-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                        <input id="auto-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                       </div>
                       <input id="auto-bssid" type="hidden">
                     </div>
@@ -934,7 +922,7 @@
 
             <!-- ══════════════════ INYECCIÓN AIREPLAY-NG ══════════════════ -->
             <details class="atk-section" id="sec-inject">
-              <summary class="section-title">Avanzado &#183; &#x26A1; Inyecci&oacute;n aireplay-ng <span style="font-size:10px;font-weight:600;color:var(--orange);border:1px solid var(--orange);border-radius:99px;padding:2px 10px;vertical-align:middle">&#9888; TX bloqueada en RT3070+Npcap</span></summary>
+              <summary class="section-title">Avanzado &#183; &#x26A1; Inyecci&oacute;n aireplay-ng <span style="font-size:10px;font-weight:600;color:var(--orange);border:1px solid var(--orange);border-radius:99px;padding:2px 10px;vertical-align:middle">&#9888; aireplay-ng en Linux (WSL2)</span></summary>
               <div class="wizard">
 
                 <!-- Injection Test -->
@@ -949,7 +937,7 @@
                   <div class="atk-fields">
                     <div class="field-row">
                       <label>Interface:</label>
-                      <input id="injtest-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                      <input id="injtest-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                     </div>
                   </div>
                   <div class="wiz-btns">
@@ -981,7 +969,7 @@
                     </div>
                     <div class="field-row">
                       <label>Interface:</label>
-                      <input id="deauth-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                      <input id="deauth-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                     </div>
                   </div>
                   <div class="wiz-btns">
@@ -1014,7 +1002,7 @@
                     </div>
                     <div class="field-row">
                       <label>Interface:</label>
-                      <input id="airodump-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                      <input id="airodump-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                     </div>
                   </div>
                   <div class="wiz-btns">
@@ -1049,7 +1037,7 @@
                         </div>
                         <div class="field-row">
                           <label>Interface:</label>
-                          <input id="fakeauth-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                          <input id="fakeauth-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                         </div>
                       </div>
                       <div class="wiz-btns">
@@ -1071,7 +1059,7 @@
                         </div>
                         <div class="field-row">
                           <label>Interface:</label>
-                          <input id="arpreply-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                          <input id="arpreply-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                         </div>
                       </div>
                       <div class="wiz-btns">
@@ -1093,7 +1081,7 @@
                         </div>
                         <div class="field-row">
                           <label>Interface:</label>
-                          <input id="chopchop-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                          <input id="chopchop-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                         </div>
                       </div>
                       <div class="wiz-btns">
@@ -1111,7 +1099,7 @@
                         </div>
                         <div class="field-row">
                           <label>Interface:</label>
-                          <input id="frag-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                          <input id="frag-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                         </div>
                       </div>
                       <div class="wiz-btns">
@@ -1119,13 +1107,13 @@
                       </div>
                     </div>
 
-                    <div class="wiz-sub">
-                      <h4 style="color:var(--blue)">Interactive Inject</h4>
+                    <div class="wiz-sub windows-legacy">
+                      <h4 style="color:var(--blue)">Interactive Inject (no disponible en Linux)</h4>
                       <p class="atk-desc">Inyección interactiva de tramas 802.11 personalizadas (aireplay-ng --interactive)</p>
                       <div class="atk-fields">
                         <div class="field-row">
                           <label>Interface:</label>
-                          <input id="inter-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                          <input id="inter-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                         </div>
                       </div>
                       <div class="wiz-btns">
@@ -1147,7 +1135,7 @@
                         </div>
                         <div class="field-row">
                           <label>Interface:</label>
-                          <input id="latte-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                          <input id="latte-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                         </div>
                       </div>
                       <div class="wiz-btns">
@@ -1166,8 +1154,8 @@
               <summary class="section-title">Avanzado &#183; &#x1F525; DoS / Flood</summary>
               <div class="wizard">
 
-                <!-- Beacon Flood (airbase-ng) -->
-                <div class="wiz-step wiz-step--orange">
+                <!-- Beacon Flood: sin ruta Linux en esta build -->
+                <div class="wiz-step wiz-step--orange windows-legacy">
                   <div class="wiz-head">
                     <span class="wiz-n wiz-n--orange">&#x1F525;</span>
                     <div>
@@ -1190,7 +1178,7 @@
                     </div>
                     <div class="field-row">
                       <label>Interfaz:</label>
-                      <input id="beacon-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                      <input id="beacon-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                     </div>
                   </div>
                   <div class="wiz-btns">
@@ -1269,8 +1257,8 @@
                   </details>
                 </div>
 
-                <!-- Rogue AP clásico -->
-                <div class="wiz-step wiz-step--red">
+                <!-- Rogue AP clásico: sin ruta Linux en esta build -->
+                <div class="wiz-step wiz-step--red windows-legacy">
                   <div class="wiz-head">
                     <span class="wiz-n wiz-n--red">&#x1F480;</span>
                     <div>
@@ -1293,7 +1281,7 @@
                     </div>
                     <div class="field-row">
                       <label>Interface:</label>
-                      <input id="rogue-iface" type="text" placeholder="NPF_{GUID} o nombre">
+                      <input id="rogue-iface" type="text" placeholder="wlan0/wlan1 (vacío = Linux)">
                     </div>
                   </div>
                   <div class="wiz-btns">
@@ -1583,57 +1571,7 @@
       }
 
       async function doCapture() {
-        // Use BSSID from the last scan (attack-tab selector), not a hardcoded broadcast
-        const bssidEl = document.getElementById('attack-bssid');
-        if (!bssidEl || !bssidEl.value) {
-          log('Captura cancelada: no hay BSSID seleccionado. Escanea primero y elige un objetivo, o activa el modo monitor.', 'warn');
-          // Auto-activate monitor mode if no BSSID is selected yet
-          log('Intenta primero "Escanear ahora" y luego elige una red.', 'info');
-          return;
-        }
-        const bssid = bssidEl.value.trim();
-        const log3 = (id) => { const e = document.getElementById(id); return e && e.value ? e.value.trim() : undefined; };
-        const iface = log3('pmkid-iface');
-        const chRaw = log3('pmkid-chan');
-        const ch = chRaw ? parseInt(chRaw) : (window.selectedChannel ? window.selectedChannel() : undefined);
-        // hcxdumptool.exe NO tiene port Windows: si falta, el pmkid_capture
-        // síncrono solo bloquearía 30s para fallar. Se deriva a la captura
-        // Npcap nativa (funciona con modo monitor) sin bloquear en vano.
-        let hasHcx = false;
-        try {
-          const chk = await window.__invoke('check_tool', { name: 'hcxdumptool.exe' });
-          hasHcx = !!(chk && chk.success);
-        } catch (e) { hasHcx = false; }
-        if (!hasHcx) {
-          if (!iface) {
-            log('hcxdumptool.exe no existe en Windows y no hay GUID NPF en «Interfaz»: activa el modo monitor y usa el botón «Npcap nativo» de la tarjeta PMKID.', 'error');
-            return;
-          }
-          log(`hcxdumptool.exe ausente: captura Npcap nativa de ${bssid} (60s, modo monitor requerido)…`, 'warn');
-          try {
-            const r = await window.__invoke('native_capture', { ifaceGuid: iface, durationSecs: 60 });
-            log(r.message || JSON.stringify(r), r.success ? 'ok' : 'error');
-            if (r.success && r.output_file) {
-              const conv = document.getElementById('convert-native-pcap');
-              if (conv) conv.value = r.output_file;
-            }
-          } catch (err) {
-            log(`[capture] FATAL: ${err}`, 'error');
-          }
-          return;
-        }
-        log(`Capturando PMKID de ${bssid}${ch ? ' CH' + ch : ''}…`, 'info');
-        try {
-          const result = await window.__invoke('pmkid_capture', {
-            bssid,
-            channel: ch,
-            durationSeconds: 30,
-            iface
-          });
-          log(`[${result.success ? 'OK' : 'ERROR'}] ${result.output}`, result.success ? 'ok' : 'warn');
-        } catch (err) {
-          log(`[capture] FATAL: ${err}`, 'error');
-        }
+        return window.linuxCaptureTarget ? window.linuxCaptureTarget() : false;
       }
     </script>
   <script>

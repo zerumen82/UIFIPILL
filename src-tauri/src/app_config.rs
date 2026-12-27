@@ -80,7 +80,7 @@ mod tests {
         assert_eq!(parse().unwrap()["wps"]["pbcFirst"], serde_json::json!(true));
         // Motor Linux (WSL2): distro y antena USB.
         assert_eq!(text("linux.distro", ""), "uifipill-wps");
-        assert_eq!(text("linux.antennaId", ""), "148f:2573");
+        assert_eq!(text("linux.antennaId", ""), "a69c:8d83");
         assert_eq!(num("linux.reaverSeconds", 0), 90);
         assert_eq!(parse().unwrap()["linux"]["autoReaver"], serde_json::json!(true));
         assert_eq!(text("wps.noExiste", "fallback"), "fallback");

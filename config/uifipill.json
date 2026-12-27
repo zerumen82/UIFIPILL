@@ -50,9 +50,9 @@
     "pbcFirst": true
   },
   "linux": {
-    "note": "Motor Linux headless en WSL2: distro mínima importada y antena WiFi USB pasada por USB/IP (usbipd). Las operaciones adjuntan la antena si hace falta y apagan la distro al terminar. autoReaver integra reaver (Pixie) en el ataque automático tras el WPS de Windows; reaverSeconds acota esa fase.",
+    "note": "Motor Linux headless en WSL2 (uifipill-wps): antena WiFi USB por USB/IP. RF/ataques (scan, clientes, WPS, captura/deauth/reaver) corren en Linux; la UI solo visualiza. Crack hashcat queda en Windows. antennaId por defecto: AIC8800D80 (a69c:8d83, 2,4/5 GHz); RT73 (148f:2573) alternativa 2,4 GHz.",
     "distro": "uifipill-wps",
-    "antennaId": "148f:2573",
+    "antennaId": "a69c:8d83",
     "autoReaver": true,
     "reaverSeconds": 90
   }

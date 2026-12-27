@@ -749,11 +749,13 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-26, 1.0.147 + D-04 cont.310-319: reaver/AIC real + UI/motor alineados)
+## Estado actual (act. 2026-12-27, 1.0.148 — RF solo Linux)
 
-- **Versión / git.** Manifests en **1.0.147** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD `992062c` =
-  `origin/master` (pusheado 26/12). Sobre 1.0.141 (flujo automático WPS,
+- **Estado 2026-12-27.** RF exclusivamente motor Linux WSL2 (`linux_engine.rs`): scan/WPS/clientes/captura-deauth/PMF/reaver y `linux_airplay`. Las rutas Windows (USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3, PBC/beacon/rogue) están retiradas del UI y bloqueadas en el puente; la UI/control y crack/keygen siguen en Windows. `linux_airplay` nuevo; cazador/masivo/hardware overrides Linux; audit con blocklist/paneles ocultos y sin registros Windows. Commit 1.0.148: hash en cont.324. Sin instalador 1.0.148; el instalado sigue 1.0.140 y el NSIS 1.0.147 predatea este cambio.
+
+- **Versión / git.** Manifests en **1.0.148** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD = commit de
+  release 1.0.148 (hash en cont.324) = `origin/master` (pusheado 27/12). Sobre 1.0.141 (flujo automático WPS,
   Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor
   Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto), 1.0.143
   (AIC8800D80 dual-band en Linux, consola en vivo, MACs/WPS visuales,
@@ -766,7 +768,7 @@ está cerrada (D-05, 2026-11-19).
   como AP-side. Ver memory cont.263-319.
 - **Instalador.** `UIFIPILL_1.0.147_x64-setup.exe` (72.778.080 B, 25/12)
   generado con `tauri build --bundles nsis` (exit 0). **No instalado** y
-  predatea los cambios D-04 (cont.310-319); no hay instalador 1.0.148/D-04.
+  predatea los cambios D-04 (cont.310-319); no hay instalador 1.0.148 (el NSIS 1.0.147 predatea este cambio).
   El instalado sigue siendo el de 1.0.140 (`e4be0bc`); reinstall `/S` cuando
   se pida.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
@@ -880,8 +882,8 @@ está cerrada (D-05, 2026-11-19).
   (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD `992062c` = `origin/master` (D-04 cerrado,
-  26/12), limpio y pusheado. Commits D-04: `804497f` (M2D retry), `7b01ca2`
+- **Árbol de trabajo:** HEAD = commit de release 1.0.148 (hash en cont.324)
+  = `origin/master`, limpio y pusheado 27/12. Commits D-04: `804497f` (M2D retry), `7b01ca2`
   (ruteo hint), `d7bf887` (ruteo Linux reaver), `6e230de` (RT73 MAC),
   `0f71dee` (Auto skip/auto antena), `1bcc989` (post-reboot SET_MONITOR_MAC),
   `992062c` (cierre AP-side). NSIS 1.0.147 generado en
@@ -892,6 +894,14 @@ está cerrada (D-05, 2026-11-19).
   `cargo test --lib` compila pero harness `0xc0000139` preexistente. Live:
   RT73 reaver MAC fix asocia sagemcom/M1-M3-M4/NACK 0x0012, luego rate-limit;
   scan 2,4/5 GHz y La Fory Pixie/default PIN sin PSK. D-04 cerrado AP-side.
+- **Verificación 2026-12-27 (1.0.148, Linux-only):** `npm run lint` OK
+  (87 invokes / 91 onclicks / 79 handlers; blocklist/panels/registros),
+  `npx vite build` OK, `cargo build --release` OK 0 warnings,
+  `cargo clippy --release --lib` OK 0, `cargo test --lib --no-run` OK
+  (harness `0xc0000139` preexistente en runtime). No E2E al aire en este
+  entorno; pendiente scan/WPS/clientes/capture/PMF/airplay con hardware.
+  `linux_backend.rs` eliminado; 29 registros Windows RF removidos; panel
+  Windows oculto y bloqueado. D-04 sigue cerrado AP-side.
 - **Verificación 2026-12-25 (1.0.147):** `npm run lint` OK (97 invokes /
   98 onclicks / 122 handlers, 4/4 policy), `npx vite build` OK,
   `cargo build --release` OK 0 warnings, `npx tauri build --bundles nsis` OK

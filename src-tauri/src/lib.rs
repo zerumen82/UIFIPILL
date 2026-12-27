@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 mod commands;
 pub mod capture;
 mod connect;
@@ -57,7 +58,6 @@ pub fn run() {
             // UAC / entorno
             commands::is_elevated,
             // commands
-            commands::scan_wifi,
             commands::pmkid_capture,
             commands::pmkid_convert,
             commands::pmkid_crack,
@@ -65,17 +65,6 @@ pub fn run() {
             commands::list_attack_processes,
             commands::kill_attack_process,
             commands::crack_handshake,
-            commands::deauth_inject,
-            commands::disassoc_inject,
-            commands::arp_replay_inject,
-            commands::beacon_flood,
-            commands::chopchop_inject,
-            commands::rogue_ap,
-            commands::injection_test,
-            commands::fakeauth_inject,
-            commands::cafe_latte_attack,
-            commands::interactive_inject,
-            commands::fragment_inject,
             // tool detection
             tools_detect::detect_tools,
             tools_detect::find_tool_cmd,
@@ -86,13 +75,7 @@ pub fn run() {
             wifi_adapter::set_managed_mode,
 
             // modo monitor nativo NPcap
-            monitor_mode::activate_monitor,
-            monitor_mode::restore_managed,
-            monitor_mode::set_monitor_channel,
-            monitor_mode::verify_channel_rf,
-            monitor_mode::monitor_status,
             // captura nativa Npcap (wpcap.dll, sin binarios externos)
-            capture::native_capture,
             capture::capture_until_eapol,
             capture::check_injection_capability,
             // pcap converter nativo (reemplaza hcxpcapngtool)
@@ -127,17 +110,12 @@ pub fn run() {
             connect::wifi_connect,
             // RETIRADO 2026-12-03: wifi_probe_trigger (connect.rs) — cliente
             // falso, M2 no crackeable. No registrar de nuevo.
-            connect::wifi_reset_admin,
             connect::wifi_disconnect,
             keygen::keygen_detect,
             keygen::keygen_run,
             keygen::thomson_run,
             // background + cancel
             commands::cancel_attack,
-            commands::pmkid_capture_bg,
-            commands::capture_handshake_bg,
-            commands::scan_airodump_bg,
-            commands::wps_pbc_attack_bg,
             commands::cleanup_temp_files,
             app_config::get_app_config,
             // puente WSL2 (motor RF dual, ROADMAP_WSL2 Fase 5)
@@ -164,39 +142,17 @@ pub fn run() {
             wsl::vh_stop,
             wsl::vh_rf_check,
             // TX por USB crudo RT3070 (WinUSB, sin Npcap) — hito 2026-09-22
-            usb_raw::usb_raw_status,
-            usb_raw::usb_raw_init,
-            usb_raw::usb_raw_tx_beacon,
-            usb_raw::usb_raw_deauth,
-            usb_raw::usb_raw_sniff,
-            usb_raw::usb_raw_sniff_bg,
-            usb_raw::usb_raw_restore,
-            usb_raw::usb_raw_prepare,
-            usb_raw::aic_vendor_restore,
-            usb_raw::aic_soft_reset,
-            usb_raw::usb_raw_diag,
-            usb_raw::usb_raw_scan,
-            usb_raw::usb_raw_tx_preflight,
-            usb_raw::usb_raw_assoc,
-            usb_raw::aic_deauth,
-            usb_raw::aic_handshake,
-            usb_raw::aic_scan_clients,
-            usb_raw::aic_mon_capture,
-            usb_raw::aic_wps_scan,
-            usb_raw::aic_wps_probe,
-            usb_raw::aic_wps_registrar_probe,
-            usb_raw::aic_wps_pin_loop,
-            usb_raw::aic_wps_cancel,
             linux_engine::linux_engine_status,
             linux_engine::linux_set_antenna,
             linux_engine::linux_scan_networks,
             linux_engine::linux_wps_scan,
             linux_engine::linux_clients_scan,
+            linux_engine::linux_deauth,
+            linux_engine::linux_airplay,
+            linux_engine::linux_capture_pcap,
             linux_engine::linux_reaver,
             linux_engine::linux_reaver_auto,
-            usb_raw::wps_aic_binding_state,
             linux_engine::export_console_log,
-            usb_raw_rx::usb_raw_rx,
         ])
         .setup(|app| {
             linux_engine::set_app_handle(app.handle().clone());

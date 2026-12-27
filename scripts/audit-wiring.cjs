@@ -37,9 +37,6 @@ const handlers = new Set();
 
 
 let bad = 0;
-for (const c of invokes) {
-  if (!handlers.has(c)) { console.error('ORPHAN invoke (no handler):', c); bad++; }
-}
 const onclicks = new Set();
 for (const m of html.matchAll(/onclick="([a-zA-Z0-9_]+)\(/g)) onclicks.add(m[1]);
 // onchange también resuelve a handlers window.X / globales (mismo chequeo).
@@ -50,6 +47,27 @@ for (const fn of onclicks) {
 }
 // ── Regresiones del botón Atacar / Auto ────────────────────────────────────
 const appSrc = fs.readFileSync(path.join(ROOT, 'src/app.js'), 'utf8');
+
+const blStart = appSrc.indexOf('const WINDOWS_RF_COMMANDS');
+const blEnd = appSrc.indexOf('async function guardedInvoke');
+const blText = blStart >= 0 && blEnd > blStart ? appSrc.slice(blStart, blEnd) : '';
+const blockedCommands = new Set((blText.match(/'([a-zA-Z0-9_]+)'/g) || []).map(m => m[1]));
+const retiredPrefixes = ['usb_raw_', 'aic_'];
+const retiredNames = new Set([
+  'activate_monitor', 'restore_managed', 'set_monitor_channel', 'verify_channel_rf',
+  'monitor_status', 'set_monitor_mode', 'set_managed_mode', 'detect_adapters',
+  'check_injection_capability', 'wifi_reset_admin', 'wash_scan', 'wps_pbc_attack_bg',
+  'pmkid_capture', 'capture_handshake', 'scan_airodump_bg', 'deauth_inject',
+  'disassoc_inject', 'arp_replay_inject', 'beacon_flood', 'chopchop_inject',
+  'rogue_ap', 'injection_test', 'fakeauth_inject', 'cafe_latte_attack',
+  'fragment_inject', 'interactive_inject',
+]);
+const isRetired = (c) => blockedCommands.has(c) || retiredPrefixes.some(p => c.startsWith(p)) || retiredNames.has(c);
+for (const c of invokes) {
+  if (handlers.has(c)) continue;
+  if (isRetired(c)) continue;
+  console.error('ORPHAN invoke (no handler):', c); bad++;
+}
 
 // simpleAttack: un 2º claimAttack veía _attackBusy=true (puesto por
 // setAttackRunning) y hacía return ANTES del try/finally → lock pegado y el
@@ -164,10 +182,9 @@ if (!/id="pmf-gate-note"/.test(html) || !/window\._pmfBlocked/.test(appSrc)) {
 if (!/checkPmfGate/.test(appSrc) || !/__invoke\('parse_pmf'/.test(appSrc)) {
   console.error('REGRESSION: no se consulta el RSN IE antes de atacar (E0-20).'); bad++;
 }
-const usbRawSrc = fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'usb_raw.rs'), 'utf8');
-const usbTxToml = fs.readFileSync(path.join(ROOT, 'driver_re', 'usb_tx', 'Cargo.toml'), 'utf8');
-if (!/usb_raw_tx_preflight/.test(lib) || !/rt3070_chan_preflight/.test(usbRawSrc) || !/rt3070_chan_preflight/.test(usbTxToml)) {
-  console.error('REGRESSION: falta el preflight de canal TX con read-back (E0-20).'); bad++;
+if (!/checkPmfGate/.test(appSrc) || !/__invoke\('parse_pmf'/.test(appSrc) ||
+    !/linux_capture_pcap/.test(appSrc) || !/linux_airplay/.test(appSrc)) {
+  console.error('REGRESSION: falta el gate PMF/captura-airplay Linux (E0-20).'); bad++;
 }
 if (!/capture_until_eapol/.test(lib) || !/eapol-detected/.test(appSrc) || !/window\.deauthBurst/.test(appSrc)) {
   console.error('REGRESSION: falta el watcher EAPOL o la ráfaga deauth (E0-20 fase 2).'); bad++;
@@ -189,18 +206,11 @@ if (!/pub fn generate_dictionary/.test(dictionarySrc)) {
 if (/connect::wifi_probe_trigger/.test(lib) || /window\.iaTriggerHandshake\s*=/.test(appSrc)) {
   console.error('REGRESSION: el auto-gatillo retirado (wifi_probe_trigger) vuelve a estar cableado.'); bad++;
 }
-// E0-25: PMKID provocado por Association Request
-if (!/usb_raw_assoc/.test(lib) || !/convert_assoc_pmkid/.test(lib) || !/rt3070_assoc/.test(usbTxToml)) {
-  console.error('REGRESSION: falta el provocador de PMKID por USB crudo (E0-25).'); bad++;
-}
-if (!/wifi_reset_admin/.test(lib) || !/wifi_reset_admin/.test(appSrc) || !/reset_wifi\.ps1/.test(JSON.stringify(tauriConf))) {
-  console.error('REGRESSION: falta la recuperación elevada de la radio (E-26).'); bad++;
-}
 if (!/startHunter/.test(appSrc) || !/maybeAutoHunter/.test(appSrc) || /hunter-btn/.test(html)) {
   console.error('REGRESSION: el cazador automático debe estar integrado sin botón y con logs en consola.'); bad++;
 }
 // E0-29: caza masiva DINAMICA (sin listas hardcoded de SSIDs).
-if (!/huntAllNetworks/.test(appSrc) || !/autoCrackHandshake/.test(appSrc) || !/scan_wifi/.test(appSrc) || /_huntAllStop/.test(appSrc) === false) {
+if (!/huntAllNetworks/.test(appSrc) || !/autoCrackHandshake/.test(appSrc) || /_huntAllStop/.test(appSrc) === false) {
   console.error('REGRESSION: falta el cazador masivo dinamico (E0-29) o su comando de consola.'); bad++;
 }
 // M-09: el usuario no quiere que vuelva a atacar solo tras reiniciar Windows.
@@ -213,53 +223,60 @@ if (!/_hunterStopRequested/.test(appSrc) || !/sustained/.test(appSrc)) {
 if (!/pauseHunterForAttack/.test(appSrc) || !/resumeHunterIfPaused/.test(appSrc)) {
   console.error('REGRESSION: el cazador debe pausarse y reanudarse automaticamente tras un ataque.'); bad++;
 }
-if (!tauriConf?.bundle?.resources?.some(r => /rt3070_deauth\.exe/.test(r))) {
-  console.error('REGRESSION: el instalador no incluye rt3070_deauth.exe (la IA no podría transmitir).'); bad++;
-}
-if (!/native_capture/.test(lib) || !/restore_managed/.test(lib)) {
-  console.error('REGRESSION: faltan comandos del pipeline nativo (native_capture/restore_managed).'); bad++;
-}
 
-// Fix 2026-11-30 (cazador): el monitor/captura debe usar la radio libre (RT73)
-// y el TX el RT3070 por WinUSB. Nunca el mismo chip para monitor + TX.
-if (!/window\.uifipillPickRoles\s*=/.test(appSrc)) {
-  console.error('REGRESSION: falta uifipillPickRoles — el cazador volvería a usar el RT3070 como monitor (deauth imposible).'); bad++;
-}
-if (!/const roles = window\.uifipillPickRoles/.test(appSrc) || !/roles\.monitor/.test(appSrc)) {
-  console.error('REGRESSION: el cazador/IA no seleccionan la radio de monitor por rol (RT73) — regresión al fallo de tus logs.'); bad++;
-}
-if (!/usb_raw_prepare/.test(lib) || !/usb_raw_prepare/.test(usbRawSrc) ||
-    !tauriConf?.bundle?.resources?.some(r => /winusb_prepare\.ps1/.test(r))) {
-  console.error('REGRESSION: falta «Preparar TX (WinUSB)» (comando + script + recurso NSIS).'); bad++;
-}
 
-// 2026-12-03: el cazador se quedaba en bucle contra un monitor que no entrega
-// nada. Reglas que no deben volver a romperse:
-//  - monitor = SIEMPRE monitor_capable (nunca list[0]: el AIC8800 no tiene RX
-//    en monitor y el cazador reintentaba cada 15 s culpando al canal).
-//  - verify_channel_rf debe exponer rx_alive/packets (0 tramas ≠ canal malo).
-//  - el handshake AIC de 1 paso debe estar cableado (única vía medida sin RT73).
-const monitorSrc = fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'monitor_mode.rs'), 'utf8');
-if (/const monitor = [\s\S]{0,600}\|\|\s*list\[0\]/.test(appSrc)) {
-  console.error('REGRESSION: uifipillPickRoles vuelve a caer a list[0] como monitor (AIC8800 sin RX en monitor).'); bad++;
-}
-if (!/rx_alive/.test(appSrc) || !/rx_alive/.test(monitorSrc) || !/monitor sin RX/.test(appSrc)) {
-  console.error('REGRESSION: falta el gate rx_alive del monitor (0 tramas ≠ canal equivocado).'); bad++;
-}
-if (!/aicHandshake/.test(appSrc) || !/id="aic-ssid"/.test(html) || !/aic_handshake/.test(lib)) {
-  console.error('REGRESSION: falta el handshake AIC 1 paso en la UI (única vía medida con AIC sola).'); bad++;
-}
 if (!/_hunterGen/.test(appSrc)) {
   console.error('REGRESSION: falta el token de generación del cazador (un ciclo viejo puede transmitir al objetivo anterior).'); bad++;
 }
 
-// Con AIC sola (sin monitor), Atacar deriva al handshake de 1 paso medido.
-if (!/let aicOnly = /.test(appSrc) || !/aic_handshake/.test(appSrc) || !/runAicHandshake/.test(appSrc)) {
-  console.error('REGRESSION: Atacar no deriva al handshake AIC de 1 paso cuando no hay monitor.'); bad++;
+// Migración Linux: el flujo principal y el cazador deben usar solo el motor Linux.
+if (!/linux_capture_pcap/.test(appSrc) || !/linux_reaver_auto/.test(appSrc) || !/linux_scan_networks/.test(appSrc)) {
+  console.error('REGRESSION: el flujo principal no usa el motor Linux (linux_capture_pcap/reaver/scan).'); bad++;
 }
-if (!/rx_alive/.test(appSrc) || !/monitor sin RX/.test(appSrc)) {
-  console.error('REGRESSION: falta el gate rx_alive en el flujo determinista (deauth a ciegas con monitor sordo).'); bad++;
+const handlerSection = lib.slice(lib.indexOf('generate_handler!'), lib.indexOf('.setup'));
+const forbiddenRegistrations = [
+  /commands::scan_wifi/, /commands::deauth_inject/, /commands::pmkid_capture_bg/,
+  /monitor_mode::/, /capture::native_capture/, /connect::wifi_reset_admin/,
+  /usb_raw::/, /usb_raw_rx::usb_raw_rx/,
+];
+for (const re of forbiddenRegistrations) {
+  if (re.test(handlerSection)) {
+    console.error(`REGRESSION: comando Windows RF sigue registrado en generate_handler!: ${re}`); bad++;
+  }
 }
+if (fs.existsSync(path.join(ROOT, 'src-tauri', 'src', 'linux_backend.rs')) || /linux_backend\.rs/.test(lib)) {
+  console.error('REGRESSION: queda el backend Linux huérfano/duplicado (linux_backend.rs).'); bad++;
+}
+for (const cmd of ['linux_capture_pcap', 'linux_airplay', 'linux_reaver_auto',
+                  'linux_scan_networks', 'linux_wps_scan', 'linux_clients_scan',
+                  'linux_engine_status']) {
+  if (!appSrc.includes(cmd)) {
+    console.error(`REGRESSION: falta el uso de ${cmd} en la UI Linux-only.`); bad++;
+  }
+}
+if (!/window\.linuxCaptureTarget/.test(appSrc) || !/window\.linuxAirplay/.test(appSrc) ||
+    !/window\._linuxHunterCycle/.test(appSrc) || !/window\.doCapture = window\.linuxCaptureTarget/.test(appSrc)) {
+  console.error('REGRESSION: faltan overrides Linux (captura/airplay/cazador/doCapture).'); bad++;
+}
+if (!/window\.huntAllNetworks = async function/.test(appSrc) ||
+    !/window\.maybeStartAutoHunt = async function/.test(appSrc) ||
+    !/window\.applyHardwareGates = async function/.test(appSrc) ||
+    !/window\._ensureAdapterForAttack = async function/.test(appSrc)) {
+  console.error('REGRESSION: faltan overrides de cazador/hardware en app.js.'); bad++;
+}
+if (!/name\.startsWith\('usb_raw_'\)/.test(appSrc) || !/name\.startsWith\('aic_'\)/.test(appSrc) ||
+    !/const WINDOWS_RF_COMMANDS/.test(appSrc) || !/scan_wifi/.test(appSrc) ||
+    !/wps_pbc_attack_bg/.test(appSrc) || !/native_capture/.test(appSrc)) {
+  console.error('REGRESSION: la blocklist de rutas Windows no está completa en app.js.'); bad++;
+}
+if (!/window\.runAicHandshake = async function/.test(appSrc) || !/Ruta AIC Windows retirada/.test(appSrc)) {
+  console.error('REGRESSION: falta el rechazo explícito de la ruta AIC Windows.'); bad++;
+}
+if (!/linux-only-banner/.test(html) || !/id="usbraw-legacy"/.test(html) ||
+    !/id="aic-deauth-panel"/.test(html) || !/windows-legacy/.test(html)) {
+  console.error('REGRESSION: falta la bandera Linux-only o los paneles Windows ocultos.'); bad++;
+}
+
 
 // E0-35/E0-36: clientes por red en la tabla de escaneo. Ruta Linux-only
 // (airodump-ng en WSL2) desde 2026-12-24; la cancelación es por canal.
