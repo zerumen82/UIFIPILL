@@ -882,8 +882,7 @@ está cerrada (D-05, 2026-11-19).
   (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD `343315b` = `origin/master`
-  = `origin/master`, limpio y pusheado 27/12. Commits D-04: `804497f` (M2D retry), `7b01ca2`
+- **Árbol de trabajo:** HEAD `343315b` = `origin/master`, limpio y pusheado 27/12. Commits D-04: `804497f` (M2D retry), `7b01ca2`
   (ruteo hint), `d7bf887` (ruteo Linux reaver), `6e230de` (RT73 MAC),
   `0f71dee` (Auto skip/auto antena), `1bcc989` (post-reboot SET_MONITOR_MAC),
   `992062c` (cierre AP-side). NSIS 1.0.147 generado en
