@@ -751,11 +751,11 @@ está cerrada (D-05, 2026-11-19).
 
 ## Estado actual (act. 2026-12-27, 1.0.148 — RF solo Linux)
 
-- **Estado 2026-12-27.** RF exclusivamente motor Linux WSL2 (`linux_engine.rs`): scan/WPS/clientes/captura-deauth/PMF/reaver y `linux_airplay`. Las rutas Windows (USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3, PBC/beacon/rogue) están retiradas del UI y bloqueadas en el puente; la UI/control y crack/keygen siguen en Windows. `linux_airplay` nuevo; cazador/masivo/hardware overrides Linux; audit con blocklist/paneles ocultos y sin registros Windows. Commit 1.0.148: hash en cont.324. Sin instalador 1.0.148; el instalado sigue 1.0.140 y el NSIS 1.0.147 predatea este cambio.
+- **Estado 2026-12-27.** RF exclusivamente motor Linux WSL2 (`linux_engine.rs`): scan/WPS/clientes/captura-deauth/PMF/reaver y `linux_airplay`. Las rutas Windows (USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3, PBC/beacon/rogue) están retiradas del UI y bloqueadas en el puente; la UI/control y crack/keygen siguen en Windows. `linux_airplay` nuevo; cazador/masivo/hardware overrides Linux; audit con blocklist/paneles ocultos y sin registros Windows. Commit 1.0.148: `343315b`. Sin instalador 1.0.148; el instalado sigue 1.0.140 y el NSIS 1.0.147 predatea este cambio.
 
 - **Versión / git.** Manifests en **1.0.148** (`src-tauri/tauri.conf.json`,
   `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD = commit de
-  release 1.0.148 (hash en cont.324) = `origin/master` (pusheado 27/12). Sobre 1.0.141 (flujo automático WPS,
+  release 1.0.148 (`343315b`) = `origin/master` (pusheado 27/12). Sobre 1.0.141 (flujo automático WPS,
   Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor
   Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto), 1.0.143
   (AIC8800D80 dual-band en Linux, consola en vivo, MACs/WPS visuales,
@@ -882,7 +882,7 @@ está cerrada (D-05, 2026-11-19).
   (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD = commit de release 1.0.148 (hash en cont.324)
+- **Árbol de trabajo:** HEAD `343315b` = `origin/master`
   = `origin/master`, limpio y pusheado 27/12. Commits D-04: `804497f` (M2D retry), `7b01ca2`
   (ruteo hint), `d7bf887` (ruteo Linux reaver), `6e230de` (RT73 MAC),
   `0f71dee` (Auto skip/auto antena), `1bcc989` (post-reboot SET_MONITOR_MAC),

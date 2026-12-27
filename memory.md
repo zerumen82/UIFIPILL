@@ -9188,5 +9188,5 @@ NACK. D-04 sigue AP-side para ese PIN; necesita PIN
   warnings, `cargo clippy --release --lib` 0, `cargo test --lib --no-run` OK.
   `cargo test --lib` runtime sigue `0xc0000139` (harness preexistente). No E2E
   al aire en este entorno; pendiente scan/WPS/clientes/capture/PMF/airplay con
-  hardware. Commit 1.0.148: hash en el commit de docs (cont.325) si se separa.
+  hardware. Commit 1.0.148: `343315b` (push 27/12).
   D-04 sigue cerrado AP-side; D-23 abierto (rockyou+3d).
