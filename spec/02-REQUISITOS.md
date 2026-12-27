@@ -644,3 +644,19 @@ t3070_vendor_scan.pcap) demuestra que netr28ux escribe TODO con SINGLE_WRITE 16-
 - **Verificación 27/12:** lint 87/91/79 OK, vite OK, cargo build/clippy 0
   warnings, test lib compile OK (harness preexistente). Sin E2E al aire en este
   entorno; pendiente hardware. memory.md cont.324.
+
+## 2026-12-27 — 1.0.149: scan Linux en monitor + UI mínima
+
+- `linux_scan_networks` pasa de `SET_MANAGED` a `SET_MONITOR`; el AIC8800
+  escanea 66 redes al aire en monitor (prueba manual WSL 27/12). La tabla de
+  la pestaña Escanear se pobla con el auto-scan/retry; las columnas Clientes/
+  WPS se rellenan con la medición automática.
+- UI simplificada: se ocultan botones/barras extra; quedan lista + Escanear,
+  modo Auto/WPS/Handshake, Atacar/Detener y consola. Sin opciones avanzadas
+  visibles. memory.md cont.325.
+
+## 2026-12-27 — 1.0.150: UI simple + scan por defecto
+
+- App abre en Escanear; `renderScan` definido; paneles avanzados/Linux ocultos.
+  Tabla automática; ataque WPS o handshake. La tabla vacía por `-110` de antena
+  es hardware/degradación, no la UI. memory.md cont.326.

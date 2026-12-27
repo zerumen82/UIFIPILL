@@ -591,7 +591,7 @@ fn scan_networks_blocking() -> LinuxResult {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
-    let script = format!("{}{}iw dev \"$iface\" scan 2>&1; {}", attach_and_iface(&busid), SET_MANAGED, detach_script(&busid));
+    let script = format!("{}{}iw dev \"$iface\" scan 2>&1; {}", attach_and_iface(&busid), SET_MONITOR, detach_script(&busid));
     match run_script(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
@@ -1515,4 +1515,13 @@ let _ = std::fs::write(r"C:\Users\Public\linux_e2e.log", &log);
         let _ = std::fs::write(r"C:\Users\Public\linux_e2e.log", &log);
         println!("{log}");
     }
+}
+
+#[test]
+#[ignore]
+fn hw_linux_scan_networks() {
+    let r = scan_networks_blocking();
+    assert!(r.success, "scan falló: {}", r.message);
+    assert!(!r.networks.is_empty(), "scan sin redes");
+    println!("redes={}", r.networks.len());
 }

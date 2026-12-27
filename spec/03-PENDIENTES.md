@@ -1,7 +1,7 @@
 # spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
-> historia. Última revisión: 2026-12-27.
+> historia. Última revisión: 2026-12-27 (1.0.150).
 > Convención: «cerrada» = el texto de la fila dice CERRADA/CERRADO aunque la
 > fila no lleve tachado (el tachado histórico no es uniforme; v1.0.92).
 
@@ -323,3 +323,28 @@ D-13 no cerrada. `aic_fw aic_deauth` implementa raw 802.11 + `txdesc_api` AIC so
   `0xc0000139` preexistente en runtime). No E2E al aire en este entorno.
 - **Versión:** manifests 1.0.148; sin instalador nuevo (el NSIS 1.0.147
   predatea; instalado 1.0.140). Cont.324 de memory.md.
+
+## 2026-12-27 — 1.0.149: scan Linux en monitor + UI mínima
+
+- **Causa tabla vacía:** `scan_networks_blocking` usaba `SET_MANAGED` +
+  `iw dev scan`; el AIC8800 no escaneaba en managed (0 redes). Cambio a
+  `SET_MONITOR`; prueba manual WSL: 66 redes (2,4/5 GHz) con `freq`/`signal`/
+  `DS Parameter`. Test `hw_linux_scan_networks` (`#[ignore]`) añadido; el
+  harness preexistente `0xc0000139` no lo ejecuta aquí. `linux_scan_networks`
+  es el comando del escaneo automático/retry de la app.
+- **UI:** `.ui-legacy` oculta Rescan/Contar clientes/WPS/Detener/auto clients/
+  quick attack bar y Pwnagotchi/Rescanear/Auto-caza. Quedan tabla + Escanear,
+  Modo Auto/WPS/Handshake, Atacar/Detener y log. Auto-scan/retry y medición
+  automática de clientes/WPS siguen activos (checkbox oculto pero marcado).
+- **Build/install:** 1.0.149 NSIS generado/instalado; reiniciar la app para
+  el auto-scan. Commit/push en cont.326.
+
+## 2026-12-27 — 1.0.150: UI simple + scan por defecto
+
+- `app.js`: init `showTab('scan')`, `renderScan` reparado (llamada antes
+  inexistente), `#attack-advanced` forzado a `display:none`. Queda la tabla y
+  Escanear por defecto; ataque con Modo Auto/WPS/Handshake + Atacar/Detener;
+  botones/paneles extra ocultos. Instalado 1.0.150.
+- La tabla vacía reportada era `renderScan` faltante + pestaña Attack; además
+  la antena AIC puede estar en `-110` (degradada). Replug/power-cycle y
+  auto-scan. memory.md cont.326.

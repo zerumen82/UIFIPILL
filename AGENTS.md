@@ -749,13 +749,13 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-27, 1.0.148 — RF solo Linux)
+## Estado actual (act. 2026-12-27, 1.0.150 — RF solo Linux, UI simple)
 
-- **Estado 2026-12-27.** RF exclusivamente motor Linux WSL2 (`linux_engine.rs`): scan/WPS/clientes/captura-deauth/PMF/reaver y `linux_airplay`. Las rutas Windows (USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3, PBC/beacon/rogue) están retiradas del UI y bloqueadas en el puente; la UI/control y crack/keygen siguen en Windows. `linux_airplay` nuevo; cazador/masivo/hardware overrides Linux; audit con blocklist/paneles ocultos y sin registros Windows. Commit 1.0.148: `343315b`. Sin instalador 1.0.148; el instalado sigue 1.0.140 y el NSIS 1.0.147 predatea este cambio.
+- **Estado 2026-12-27.** RF exclusivamente motor Linux WSL2 (`linux_engine.rs`): scan/WPS/clientes/captura-deauth/PMF/reaver y `linux_airplay`. Las rutas Windows (USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3, PBC/beacon/rogue) están retiradas del UI y bloqueadas en el puente; la UI/control y crack/keygen siguen en Windows. `linux_airplay` nuevo; cazador/masivo/hardware overrides Linux; audit con blocklist/paneles ocultos y sin registros Windows. Commit 1.0.150: hash en cont.326. Sin instalador 1.0.148; el instalado sigue 1.0.140 y el NSIS 1.0.147 predatea este cambio.
 
-- **Versión / git.** Manifests en **1.0.148** (`src-tauri/tauri.conf.json`,
+- **Versión / git.** Manifests en **1.0.150** (`src-tauri/tauri.conf.json`,
   `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD = commit de
-  release 1.0.148 (`343315b`) = `origin/master` (pusheado 27/12). Sobre 1.0.141 (flujo automático WPS,
+  release 1.0.150 (hash en cont.326) = `origin/master` (pusheado 27/12). Sobre 1.0.141 (flujo automático WPS,
   Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor
   Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto), 1.0.143
   (AIC8800D80 dual-band en Linux, consola en vivo, MACs/WPS visuales,
@@ -882,7 +882,7 @@ está cerrada (D-05, 2026-11-19).
   (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD `343315b` = `origin/master`, limpio y pusheado 27/12. Commits D-04: `804497f` (M2D retry), `7b01ca2`
+- **Árbol de trabajo:** HEAD (hash en cont.326) = `origin/master`, limpio y pusheado 27/12. Commits D-04: `804497f` (M2D retry), `7b01ca2`
   (ruteo hint), `d7bf887` (ruteo Linux reaver), `6e230de` (RT73 MAC),
   `0f71dee` (Auto skip/auto antena), `1bcc989` (post-reboot SET_MONITOR_MAC),
   `992062c` (cierre AP-side). NSIS 1.0.147 generado en
@@ -893,6 +893,20 @@ está cerrada (D-05, 2026-11-19).
   `cargo test --lib` compila pero harness `0xc0000139` preexistente. Live:
   RT73 reaver MAC fix asocia sagemcom/M1-M3-M4/NACK 0x0012, luego rate-limit;
   scan 2,4/5 GHz y La Fory Pixie/default PIN sin PSK. D-04 cerrado AP-side.
+- **Verificación 2026-12-27 (1.0.150, UI simple):** `npm run lint` OK;
+  `npx vite build` OK; `cargo build --release`/clippy 0 warnings. La app se
+  abre en Escanear por defecto; `renderScan` reparado; `#attack-advanced`
+  forzado a `display:none`; botones/paneles extra ocultos. La tabla queda
+  vacía solo si la antena AIC falla con `-110` (degradada); la prueba manual
+  WSL antes de la degradación dio 66 redes. Replug/power-cycle y auto-scan.
+- **Verificación 2026-12-27 (1.0.149, Linux-only):** `npm run lint` OK;
+  `npx vite build` OK; `cargo build --release`/clippy 0 warnings; el test
+  `hw_linux_scan_networks` (ignored) cubre el scan en monitor; el harness
+  preexistente `0xc0000139` no lo ejecuta en este entorno. Prueba manual WSL:
+  `iw dev <AIC> scan` en monitor lista 66 redes (2,4/5 GHz) con señal/frecuencia.
+  La causa de la tabla vacía era `SET_MANAGED` + `iw scan`; ahora usa
+  `SET_MONITOR`. UI: ocultos botones/barras extra; quedan tabla + Escanear +
+  Modo Auto/WPS/Handshake + Atacar/Detener + log. Instalador 1.0.149.
 - **Verificación 2026-12-27 (1.0.148, Linux-only):** `npm run lint` OK
   (87 invokes / 91 onclicks / 79 handlers; blocklist/panels/registros),
   `npx vite build` OK, `cargo build --release` OK 0 warnings,

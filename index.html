@@ -9,7 +9,7 @@
   <title>UIFIPILL</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#x1F4F6;</text></svg>">
 <style>
-.windows-legacy{display:none!important}
+.windows-legacy{display:none!important}.ui-legacy{display:none!important}#attack-advanced{display:none!important}
 .linux-only-banner{background:rgba(34,197,94,.10);border:1px solid rgba(34,197,94,.35);color:var(--green);padding:8px 12px;border-radius:8px;font-size:12px;margin:8px 0}
 </style>
 </head>
@@ -59,26 +59,26 @@
               <button class="scan-btn" id="scanBtn" onclick="doScan()">
                 &#x1F50D; Escanear ahora
               </button>
-              <button class="scan-btn" id="scanRescanBtn" onclick="window.rescanNow()" title="Volver a escanear (F5 bloqueado; NO recarga la app ni borra logs)" style="background:var(--green)">
+              <button class="scan-btn ui-legacy" id="scanRescanBtn" onclick="window.rescanNow()" title="Volver a escanear (F5 bloqueado; NO recarga la app ni borra logs)" style="background:var(--green)">
                 &#x21BB; Rescan / refrescar
               </button>
-              <button class="scan-btn" id="scanClientsBtn" onclick="scanClientsNow()" style="background:#3a3a52"
+              <button class="scan-btn ui-legacy" id="scanClientsBtn" onclick="scanClientsNow()" style="background:#3a3a52"
                       title="Recuento pasivo de clientes por red (sin TX). Se lanza tras cada escaneo; este botón lo repite.">
                 &#x1F465; Contar clientes
               </button>
-              <button class="scan-btn" id="scanWpsBtn" onclick="doCmd('wps_scan', doWpsScanAny)" style="background:#5a4a2b"
+              <button class="scan-btn ui-legacy" id="scanWpsBtn" onclick="doCmd('wps_scan', doWpsScanAny)" style="background:#5a4a2b"
                       title="Detección WPS por motor Linux (wash). El resultado va al log y a la columna WPS de la tabla.">
                 &#x1F511; WPS
               </button>
-              <button class="scan-btn" id="scanClientsStopBtn" onclick="stopClientsScan()" style="background:#7a2b2b;display:none"
+              <button class="scan-btn ui-legacy" id="scanClientsStopBtn" onclick="stopClientsScan()" style="background:#7a2b2b;display:none"
                       title="Detiene el recuento al terminar el canal actual">
                 &#x23F9; Detener
               </button>
-              <label id="autoClientsWrap" title="Si lo desactivas, los escaneos no lanzan el recuento pasivo de clientes ni la medición WPS automática (puedes medirlos con «Contar clientes»)"
+              <label class="ui-legacy" id="autoClientsWrap" title="Si lo desactivas, los escaneos no lanzan el recuento pasivo de clientes ni la medición WPS automática (puedes medirlos con «Contar clientes»)"
                      style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)">
                 <input type="checkbox" id="autoClientsChk" checked style="accent-color:var(--green)"> medir clientes
               </label>
-              <span id="clients-scan-status" style="font-size:11px;color:var(--muted);max-width:230px"></span>
+              <span class="ui-legacy" id="clients-scan-status" style="font-size:11px;color:var(--muted);max-width:230px"></span>
               <!-- Rutas Windows nativas retiradas (migración a motor Linux WSL2): scanUsb/monitor/restore/capture/iface/proc/cleanup/monChan -->
             </div>
           </header>
@@ -119,7 +119,7 @@
           <div id="clients-detail" style="display:none;margin:0 12px 12px;padding:9px 12px;background:var(--surface);border:1px solid var(--border);border-radius:9px;font-size:12px;line-height:1.5"></div>
 
           <!-- quick attack bar (hidden until a network is selected) -->
-          <div id="scan-attack-bar" class="scan-attack-bar" style="display:none;margin:0 12px 12px">
+          <div id="scan-attack-bar" class="scan-attack-bar ui-legacy" style="display:none;margin:0 12px 12px">
             <div class="sab-info">
               <strong id="sab-ssid"></strong>
               <small id="sab-meta"></small>
@@ -169,9 +169,9 @@
               </label>
               <button id="simple-attack-btn" class="atk-btn atk-btn--green" onclick="simpleAttack()" style="padding:12px 22px;font-size:14px;font-weight:700">&#9889; Atacar</button>
               <button id="simple-stop-btn" class="atk-btn atk-stop" onclick="simpleStop()" style="padding:12px 22px;font-size:14px;font-weight:700;background:var(--red)">&#9632; Detener</button>
-              <button id="simple-pwnagotchi-btn" class="atk-btn" onclick="simplePwnagotchiKit()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Guía para capturar con Pwnagotchi (RPi, externo) y crackear aquí">Kit Pwnagotchi</button>
-              <button id="attack-rescan-btn" class="atk-btn" onclick="window.rescanNow()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Volver a escanear redes a la carta (NO recarga la app ni borra los logs)">&#x21BB; Rescanear</button>
-              <label id="auto-hunt-label" title="Auto-caza EAPOL: al lanzar un ataque, el cazador sigue en bucle atacando y buscando EAPOLs hasta capturar. Solo para con Detener." style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)">
+              <button id="simple-pwnagotchi-btn" class="ui-legacy" class="atk-btn" onclick="simplePwnagotchiKit()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Guía para capturar con Pwnagotchi (RPi, externo) y crackear aquí">Kit Pwnagotchi</button>
+              <button id="attack-rescan-btn" class="ui-legacy" class="atk-btn" onclick="window.rescanNow()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Volver a escanear redes a la carta (NO recarga la app ni borra los logs)">&#x21BB; Rescanear</button>
+              <label class="ui-legacy" id="auto-hunt-label" title="Auto-caza EAPOL: al lanzar un ataque, el cazador sigue en bucle atacando y buscando EAPOLs hasta capturar. Solo para con Detener." style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)">
                 <input type="checkbox" id="auto-hunt-toggle" checked onchange="setAutoHunt(this.checked)" />
                 <span>Auto-caza EAPOL</span>
               </label>

@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)](#requisitos)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2-orange?logo=tauri)](#arquitectura)
 [![Frontend](https://img.shields.io/badge/frontend-Vanilla%20JS-F7DF1E?logo=javascript)](#arquitectura)
-[![Version](https://img.shields.io/badge/version-1.0.148-0a7)](#instalación)
+[![Version](https://img.shields.io/badge/version-1.0.150-0a7)](#instalación)
 [![License](https://img.shields.io/badge/license-unspecified-lightgrey)](#licencia-y-política)
 [![Scope](https://img.shields.io/badge/scope-authorized)](#política-de-uso)
 
@@ -235,7 +235,7 @@ Instalador **NSIS** generado en `src-tauri/target/release/bundle/nsis/`:
 UIFIPILL_1.0.147_x64-setup.exe
 ```
 
-**Nota 2026-12-27:** el código es **1.0.148** (RF solo Linux); no hay instalador 1.0.148 generado/instalado. El NSIS 1.0.147 predatea este cambio.
+**Nota 2026-12-27:** el código es **1.0.150** (RF solo Linux; UI simple: Escanear por defecto, tabla automática, ataque WPS/Handshake; paneles/botones extra ocultos). Instalado 1.0.150.
 
 Último instalador generado (72.778.080 B, SHA256 `36D33BBF...`, 25/12),
 **sin instalar**. Instala
@@ -244,7 +244,7 @@ UIFIPILL_1.0.147_x64-setup.exe
 **aplana** recursos en `<inst>\_up_\...` (cubierto por `install_dirs` /
 `resolve_bin_abs` / `usb_tx_root`). Instalado en esta máquina: **1.0.140**
 (`e4be0bc`). La versión actual del
-código es **1.0.148** (RF exclusivamente motor Linux WSL2: redes, WPS, clientes, captura/deauth/PMF y reaver desde la UI; default AIC; Windows solo UI/control y crack/keygen). Las rutas Npcap/AIC WinUSB/USB raw están retiradas/deshabilitadas. Se empaqueta con `npx tauri build --bundles nsis`.
+código es **1.0.150** (RF exclusivamente motor Linux WSL2: redes, WPS, clientes, captura/deauth/PMF y reaver desde la UI; default AIC; Windows solo UI/control y crack/keygen). Las rutas Npcap/AIC WinUSB/USB raw están retiradas/deshabilitadas. Se empaqueta con `npx tauri build --bundles nsis`.
 
 ---
 

@@ -3536,7 +3536,7 @@ window.syncAppVersion = async function () {
 };
 window.syncAppVersion();
 
-window.showTab('attack');
+window.showTab('scan');
 
 // Auto-scan con manejo de errores - no bloquea el inicio
 setTimeout(async () => {
@@ -6425,4 +6425,10 @@ _restorePersistedLogs();
   };
 
   window.doCapture = window.linuxCaptureTarget;
+
+  window.renderScan = function (nets) {
+    renderRows(nets);
+    if (typeof window.syncTargetList === 'function') window.syncTargetList();
+    if (typeof window.renderTargetBar === 'function') window.renderTargetBar();
+  };
 })();
