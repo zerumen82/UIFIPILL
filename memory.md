@@ -9369,15 +9369,15 @@ NACK. D-04 sigue AP-side para ese PIN; necesita PIN
 - **Commit y push:** `AGENTS.md`, `memory.md` (cont.327-329b previamente
   sin commitear), `package.json`, `Cargo.toml`, `tauri.conf.json`, `README.md`
   commiteados y pusheados a `origin/master`.
-- **Instalador (corregido 28/12):** no se generó ni instaló 1.0.154. El
-  instalador más reciente es `UIFIPILL_1.0.153_x64-setup.exe` (72.396.816 B,
-  27/12) y lo instalado sigue siendo 1.0.153
-  (`C:\Users\INdaHouse\AppData\Local\UIFIPILL`, ProductVersion 1.0.153).
-  Pendiente de build/install 1.0.154 si se pide.
+- **Instalador (1.0.154, 28/12):** se generó
+  `UIFIPILL_1.0.154_x64-setup.exe` (72.427.337 B, SHA256
+  `2A0FB86DD66CF2EFA094A20C2B3A67776180F0E1AC375DBB103C75C5E434228B`,
+  16:25) e instalado en silencio (`/S`, currentUser, exit 0). Registro y
+  `uifipill.exe` con ProductVersion 1.0.154 en
+  `C:\Users\INdaHouse\AppData\Local\UIFIPILL`. El 1.0.153 ya no está.
 - **Verificación:** `npm run lint` OK, `npx vite build` OK,
   `cargo build --release` 0 warnings. `cargo test --lib` compila pero el
   harness muere en runtime con `0xc0000139` (preexistente de entorno, no
   regresión). Sin E2E con hardware (pendiente).
-- **Nota (corregida 28/12):** `cargo.lock` NO se incluyó en `c38f4d5`; en
-  HEAD sigue en 1.0.153 (`src-tauri/Cargo.lock:4293`) aunque los manifiestos
-  estén en 1.0.154. Se actualiza y commitea en un commit aparte.
+- **Nota:** `cargo.lock` se actualizó y commiteó en `e387c84` (1.0.154);
+  el bump `c38f4d5` no lo incluía.
