@@ -9224,3 +9224,158 @@ NACK. D-04 sigue AP-side para ese PIN; necesita PIN
   (no es la UI). Prueba manual WSL antes: 66 redes en monitor. Replug/
   power-cycle y auto-scan/retry; el log indica la recuperación. Commit 1.0.150:
   hash en el commit de docs (cont.327) si se separa.
+
+## 2026-12-28 (cont.327) - 1.0.153 WIP: panel Más ataques + revisión 1-5
+
+- **Contexto:** sobre `2624dc8` (1.0.150) hay cambios locales 1.0.153 sin
+  commitear: `iw scan` expone WPS/station_count a la tabla, dBm→%, auto-rescan
+  30 s, fix `scheduleAutoMeasure`, UI modo por segmentos, limpieza de dumps
+  TEMPORAL. Se añadió `<details id="more-attacks">` con botones `mx*`
+  (`mxScanWps`, `mxClients`, `mxDeauth`, `mxDeauthClient`, `mxCapture`,
+  `mxReaverPixie`, `mxReaverPin`, `mxInjectionTest`, `mxAirplay`) y
+  `window.linuxAirplay`; `simpleAttack` pasa `mx-client` a la captura.
+- **Hallazgo grave:** `claimAttack` estaba indefinido en `src/app.js` (la
+  refactorización 1.0.148 borró su definición) aunque había 11 llamadas
+  (`simpleAttack`, WPS, crack, airodump...): lanzaban ReferenceError y los
+  guards `window.attackIsBusy`/`wpsIsKnownActive`/`wpsIsLocked` tampoco
+  existían. Restaurados `claimAttack` (+ `window.claimAttack`) y
+  `window.attackIsBusy`; helpers `wpsIsKnownActive`/`wpsIsLocked` derivados de
+  `lastNets`/`_wpsInfo`.
+- **Revisión puntos 1-5 (implementados en `src/app.js`):**
+  1. Auto-rescan 30 s se salta si `attackIsBusy()` (además de `_scanBusy`,
+     `_simpleOrchestrating`, `_hunterActive`).
+  2. Guard de concurrencia (`claimAttack` + limpieza condicional de
+     `currentAttackId` en `finally`) en `mxCapture`, `mxReaverPixie`,
+     `mxReaverPin`, `mxInjectionTest`, `mxAirplay` y `linuxAirplay`; `mxAirplay`
+     mapea `client`/`sourceMac` según modo y exige MAC para fakeauth/chopchop/
+     cafe-latte.
+  3. Cliente para deauth dirigido: `resolveTargetClient` lee `mx-client`, luego
+     caché `_clientCounts[bssid]`, luego pasada corta `linux_clients_scan` (8 s)
+     y rellena `mx-client`; `simpleAttack` la usa antes de capturar.
+  4. Captura Auto en hasta 3 rondas (dirigido a 1-2 clientes medidos y luego
+     broadcast; o 3 broadcast si no hay clientes), 75-90 s cada una, convierte
+     tras cada ronda, conserva el último `.pcap` (`_ultraPcapLast` e input
+     `convert-native-pcap`) y solo falla al agotar rondas.
+  5. Fase WPS de Auto/WPS usa el PIN de `mx-pin` (7-8 dígitos) o Pixie; en
+     modo WPS hace 2ª pasada sin Pixie; modo solo-WPS ya se detecta y lanza.
+     `linux_reaver_auto` recibe `pin/pixie/seconds`; en éxito PSK llama a
+     `wifi_connect` y muestra `flowResult`; PIN obtenido se guarda en `mx-pin`.
+- **Verificación:** `npm run lint` OK (87 invokes / 100 onclicks / 79 handlers,
+  4/4 policy), `npx vite build` OK, `cargo build --release` OK 0 warnings,
+  `cargo test --lib --no-run` compila (harness runtime `0xc0000139`
+  preexistente). Sin E2E al aire en este entorno. No commit/push; sin
+  instalador nuevo (instalado 1.0.150; NSIS 1.0.147 predata D-04 y 1.0.150+).
+- **Pendiente:** punto 6 de la revisión (Detener no corta captura/airplay) y
+  puntos de baja prioridad; medir con hardware estos flujos.
+
+## 2026-12-28 (cont.328) - 1.0.153 WIP: revisión 6-9, 12-14 (backend + UI)
+
+- **Punto 6 — Detener corta de verdad captura/airplay/reaver.** Nuevo comando
+  `linux_cancel` en `linux_engine.rs` (escribe el fichero de cancelación de
+  `wps_temp_paths()`, el mismo que ya sondeaba reaver) y registrado en
+  `lib.rs`. `capture_pcap_blocking` y `airplay_blocking` ahora lanzan el
+  proceso en background y sondean ese fichero cada 1 s: al aparecer matan
+  airodump-ng/aireplay-ng (`kill` + `pkill` del hijo), no copian como éxito,
+  y devuelven mensaje «cancelado por el usuario (Detener)» (captura conserva
+  pcap parcial solo como diagnóstico). `airplay_blocking` además corta a los
+  120 s (`AIRPLAY_TIMEOUT`) para modos que no terminan solos (`--test`,
+  `--arpreplay`...). En `src/app.js`: `simpleStop()` y `cancelCurrentAttack()`
+  invocan `linux_cancel` (también para ids `mx_*`/`airplay_*`, sin pasar por
+  `cancel_attack`). `reaver_blocking` reutiliza `linux_cancel_paths()`.
+- **Punto 7 — Resultado WPS de los botones nuevos.** `handleWpsToolResult()`
+  común para `mxReaverPixie`/`mxReaverPin`: llama a `renderWpsResult(r.output)`
+  (panel WPS), guarda PIN en `mx-pin`, y si hay PSK real llama a
+  `wifi_connect`, banner y `flowResult` (el `r.success` sin PSK no conecta).
+- **Punto 8 — Validación de MAC en `mxAirplay`.** `fakeauth`/`chopchop`/
+  `cafe-latte` exigen MAC y `validMac()`; MAC inválida en `mx-client` se
+  rechaza con mensaje antes de tocar RF. Tooltips del panel `#more-attacks`
+  aclaran qué botón requiere MAC.
+- **Punto 9 — `station_count` honesto.** `LinuxNetwork.station_count` pasa a
+  `Option<i32>` (serde omite `None`); `parse_iw_scan` deja `None` si no hay
+  `* station count:` y `Some(N)` si el BSS Load existe (incluido 0). La UI
+  (`clientCountCell`/`clientDetailRow` y mapa de `doScan`) muestra «-» si es
+  `None` y «0 (BSS Load)» si es `Some(0)`. Test `iw_scan_parses_wps_and_station_count`
+  actualizado (`None` / `Some(4)`).
+- **Punto 12 — `linux_deauth` retirado.** El comando y su backend no tenían uso
+  (la UI deauth va por `linux_airplay`); eliminados de `linux_engine.rs` y
+  `lib.rs`.
+- **Punto 13 — Logs de herramientas.** Nuevo `logToolOutput(tag, text)`:
+  conserva salida completa en `window._lastToolOutput` + `console.debug` y en
+  la consola de la UI pinta cabecera/cola (o completa si <=24 líneas). Aplicado
+  a captura, reaver (Auto/WPS/Pixie), airplay, airodump, wash.
+- **Punto 14 — `simpleAttack` sin duplicar selección.** Si no hay BSSID usa
+  `autoSelectStrongest()` y relee `getSelectedBssid()`/`targetSsid()`/
+  `selectedChannel()` (elimina el sort duplicado).
+- **Punto 11 diferido:** retirar `#attack-advanced` (~1.100 líneas) choca con
+  regresiones de `scripts/audit-wiring.cjs` que exigen `usbraw-legacy`,
+  `aic-deauth-panel` y `windows-legacy` en `index.html`; requiere limpieza
+  conjunta de audit/JS en otro pase.
+- **Verificación:** `npm run lint` OK (88 invokes / 100 onclicks / 79 handlers,
+  4/4 policy), `npx vite build` OK (`dist/assets/index-BqUZbWtT.js`), `cargo
+  build --release` OK 0 warnings, `cargo test --lib --no-run` compila. El
+  harness `cargo test --lib` sigue muriendo con `0xc0000139`
+  (`STATUS_ENTRYPOINT_NOT_FOUND`, preexistente en este entorno; probado también
+  con el test individual). Sin E2E con hardware. Sin commit/push; sin instalador
+  nuevo (instalado 1.0.150).
+
+## 2026-12-28 (cont.329) - 1.0.153 WIP: punto 11 (limpieza #attack-advanced)
+
+- **Punto 11 - limpieza del panel legacy.** `index.html` queda en 520 líneas
+  (~1.367 líneas retiradas): `#attack-advanced` se sustituye por `#attack-compat`
+  mínimo oculto con los campos que aún usa el JS (`ultra-hash`/`ssid`/`bssid`/
+  `external`, `convert-native-pcap`, `crack-hash`, `crackx-hash`, `insp-hash`,
+  `ultra-plan-out`, `flow-result`, `hw-cap-line`); los paneles Windows legacy
+  (`usbraw-legacy`, `aic-deauth-panel`, `windows-legacy`) desaparecen y solo
+  quedan los botones ocultos de la UI simple más el panel Linux. Retirado el
+  bloque `<script>` inline legacy de monitor/VH. `scripts/audit-wiring.cjs`
+  ahora exige la ausencia de `attack-advanced`/`usbraw-legacy`/`aic-deauth-panel`/
+  `windows-legacy` y la presencia de `attack-compat`/`ultra-hash`/`flow-result`.
+- **Guardas JS:** `renderWpsResult` parsea/loguea PIN/PSK reales, rellena
+  `mx-pin` y llama a `flowResult`; accesos a IDs retirados pasan a opcionales o
+  guardados (`conn-pass`/`et-pass`/`bruta-hash` etc.); `renderProfile` refresca
+  `renderTargetBar()` aunque no exista `#target-verdict`; `renderHero`/
+  `renderRecommendations`/`renderSectionNA` salen sin error si faltan nodos.
+  `keygenRun`/`wifiConnect`/`runBruteforceDigits` fallan cerrados con aviso si
+  faltan campos.
+- **Verificación:** `npm run lint` OK (79 invokes / 35 onclicks / 79 handlers,
+  4/4 policy), `npx vite build` OK (`dist/assets/index-EBXS2h0D.js`),
+  `cargo build --release` OK 0 warnings, `cargo test --lib --no-run` compila
+  (harness runtime `0xc0000139` preexistente). Puntos 1-14 completados; pendiente
+  E2E con hardware. Sin commit/push; sin instalador nuevo (instalado 1.0.150).
+
+## 2026-12-28 (cont.329b) - ejemplo scan_now + causa 0xc0000139 aislada
+
+- **`src-tauri/examples/scan_now.rs`** (temporal, 1.0.153): arreglado el
+  error de compilacion tras el cambio a `Option<i32>` (`station_count` no
+  implementa `Display`; impreso con `{:?}`). Compila OK; su proposito era
+  una prueba E2E de `linux_scan_networks` sin pasar por el harness.
+- **Runtime:** `scan_now.exe` muere al cargar con el mismo `0xc0000139`
+  (`STATUS_ENTRYPOINT_NOT_FOUND`) que el harness `cargo test --lib`, mientras
+  `examples/hello.rs` (que NO enlaza `uifipill_lib`) corre bien. dumpbin
+  muestra import estatico de `TaskDialogIndirect` (tao/wry) desde
+  `comctl32.dll` en todo binario que enlaza la lib; la v5 de comctl32 no lo
+  exporta y solo el binario principal `uifipill.exe` lleva el manifest
+  embebido de Common-Controls v6 (Tauri embed-resource). Hipotesis medida:
+  harness/ejemplos fallan por el manifest ausente, no por regresion del
+  codigo. No se cambia nada del crate (regla: sin fakes; y el fix de
+  manifest para ejemplos no aporta al producto). E2E del scan queda
+  pendiente de hardware/entorno con GUI.
+
+## 2026-12-28 (cont.330) - bump 1.0.154, commit, push e instalador
+
+- **Bump de versión:** 1.0.153 → 1.0.154 en `package.json`, `src-tauri/Cargo.toml`,
+  `src-tauri/tauri.conf.json` y `README.md` (badge). `AGENTS.md` sección
+  "Estado actual" y "Versión / git" actualizadas a 1.0.154.
+- **Commit y push:** `AGENTS.md`, `memory.md` (cont.327-329b previamente
+  sin commitear), `package.json`, `Cargo.toml`, `tauri.conf.json`, `README.md`
+  commiteados y pusheados a `origin/master`.
+- **Instalador:** `npx tauri build --bundles nsis` generó
+  `UIFIPILL_1.0.154_x64-setup.exe` en
+  `src-tauri/target/release/bundle/nsis/`. Instalado silenciosamente (`/S`,
+  currentUser) y verificado que `uifipill.exe` arranca (título UIFIPILL).
+- **Verificación:** `npm run lint` OK, `npx vite build` OK,
+  `cargo build --release` 0 warnings. `cargo test --lib` compila pero el
+  harness muere en runtime con `0xc0000139` (preexistente de entorno, no
+  regresión). Sin E2E con hardware (pendiente).
+- **Nota:** `cargo.lock` se actualiza automáticamente con el bump; se incluye
+  en el commit.

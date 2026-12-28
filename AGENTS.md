@@ -749,13 +749,13 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-27, 1.0.150 — RF solo Linux, UI simple)
+## Estado actual (act. 2026-12-28, 1.0.154 — RF solo Linux, UI simple)
 
-- **Estado 2026-12-27.** RF exclusivamente motor Linux WSL2 (`linux_engine.rs`): scan/WPS/clientes/captura-deauth/PMF/reaver y `linux_airplay`. Las rutas Windows (USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3, PBC/beacon/rogue) están retiradas del UI y bloqueadas en el puente; la UI/control y crack/keygen siguen en Windows. `linux_airplay` nuevo; cazador/masivo/hardware overrides Linux; audit con blocklist/paneles ocultos y sin registros Windows. Commit 1.0.150: hash en cont.326. Sin instalador 1.0.148; el instalado sigue 1.0.140 y el NSIS 1.0.147 predatea este cambio.
+- **Estado 2026-12-27/28.** RF exclusivamente motor Linux WSL2 (`linux_engine.rs`): scan/WPS/clientes/captura-deauth/PMF/reaver y `linux_airplay`. Las rutas Windows (USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3, PBC/beacon/rogue) están retiradas del UI y bloqueadas en el puente; la UI/control y crack/keygen siguen en Windows. `linux_airplay` nuevo; cazador/masivo/hardware overrides Linux; audit con blocklist/paneles ocultos y sin registros Windows. 1.0.150 commiteado (`2624dc8`, cont.326). **1.0.153 (commiteado `a1e3442`, pusheado):** `iw scan` expone WPS/station_count a la tabla; dBm→%; auto-rescan 30 s; fix `scheduleAutoMeasure`; UI modo por segmentos; limpieza de dumps TEMPORAL de debug; panel «Más ataques (Linux / motor WSL2)» (`mx*`/`linuxAirplay`); restaurado `claimAttack`/`window.attackIsBusy` (la 1.0.148 borró la definición y dejó 11 llamadas rotas) con guard de concurrencia en los ataques `mx*` y `linuxAirplay`; auto-rescan bloqueado con ataque RF en curso; Auto resuelve cliente por input→caché→pasada corta de clientes para deauth dirigido, captura en hasta 3 rondas con `.pcap` conservado, y fase WPS con PIN de `mx-pin` o Pixie + detección WPS desde `lastNets`/`_wpsInfo`. **Revisión 1.0.153 (cont.327-329): puntos 1-9, 11 y 12-14 completados en el árbol**: punto 6 `linux_cancel` corta de verdad captura/airplay/reaver (`linux_engine.rs` sondea el fichero de cancelación; la UI lo escribe en Detener/`cancelCurrentAttack`), tope 120 s en aireplay; punto 7 resultado WPS en `mxReaver*` (panel/PIN/PSK/`wifi_connect`); punto 8 validación de MAC en `mxAirplay` + tooltips; punto 9 `station_count: Option<i32>` (None → «-»; Some(0) → «0 (BSS Load)»); punto 12 retirado `linux_deauth` (unificado en `linux_airplay`); punto 13 `logToolOutput` (cabecera+cola, completo en `window._lastToolOutput`/DevTools); punto 14 `simpleAttack` reutiliza `autoSelectStrongest()`. **Punto 11 (cont.329)**: limpieza de `#attack-advanced` legacy hecha: `index.html` queda en 520 líneas con el bloque mínimo oculto `#attack-compat`, retirado el script inline legacy de monitor/VH, `renderProfile` refresca `renderTargetBar` aunque no exista `#target-verdict`, accesos a IDs retirados con optional chaining/guardas y `audit-wiring.cjs` comprueba la ausencia de paneles legacy y la presencia de `attack-compat`. **Pendiente**: E2E con hardware. Instalador pendiente.
 
-- **Versión / git.** Manifests en **1.0.150** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`); HEAD = commit de
-  release 1.0.150 (hash en cont.326) = `origin/master` (pusheado 27/12). Sobre 1.0.141 (flujo automático WPS,
+- **Versión / git.** Manifests en **1.0.154** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`). Bump 1.0.154 commiteado
+  y pusheado a `origin/master` (28/12). Sobre 1.0.141 (flujo automático WPS,
   Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor
   Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto), 1.0.143
   (AIC8800D80 dual-band en Linux, consola en vivo, MACs/WPS visuales,
@@ -882,17 +882,39 @@ está cerrada (D-05, 2026-11-19).
   (`wps.pbcFirst`, default true); si PBC da PIN/PSK no se lanza el bucle.
 - **Config.** `config/lab.json` / `lab_config.rs` fueron sustituidos por
   `config/uifipill.json` / `src-tauri/src/app_config.rs`.
-- **Árbol de trabajo:** HEAD (hash en cont.326) = `origin/master`, limpio y pusheado 27/12. Commits D-04: `804497f` (M2D retry), `7b01ca2`
-  (ruteo hint), `d7bf887` (ruteo Linux reaver), `6e230de` (RT73 MAC),
-  `0f71dee` (Auto skip/auto antena), `1bcc989` (post-reboot SET_MONITOR_MAC),
-  `992062c` (cierre AP-side). NSIS 1.0.147 generado en
-  `src-tauri/target/release/bundle/nsis/`, predatea D-04 y sin instalar.
+- **Árbol de trabajo:** HEAD commiteado `2624dc8` = `origin/master` (27/12). Hay cambios locales 1.0.153 sin commitear (WPS/station_count desde scan, dbm%, auto-rescan 30 s, fix `scheduleAutoMeasure`, UI segmentos, limpieza dumps TEMPORAL). Sin instalar. NSIS 1.0.147 generado en `src-tauri/target/release/bundle/nsis/`, predatea D-04 y 1.0.150+.
 - **Verificación 2026-12-26 (D-04 cont.310-319):** `npm run lint` OK (99 invokes /
   98 onclicks / 124 handlers, 4/4), `npx vite build` OK,
   `cargo build --release` OK 0 warnings, app lib clippy 0; aic_fw 81 tests.
   `cargo test --lib` compila pero harness `0xc0000139` preexistente. Live:
   RT73 reaver MAC fix asocia sagemcom/M1-M3-M4/NACK 0x0012, luego rate-limit;
   scan 2,4/5 GHz y La Fory Pixie/default PIN sin PSK. D-04 cerrado AP-side.
+- **Verificación 2026-12-28 (1.0.153 WIP, revisión 1-5; cont.327):** `npm run lint` OK
+  (87 invokes / 100 onclicks / 79 handlers, 4/4 policy), `npx vite build` OK,
+  `cargo build --release` OK 0 warnings, `cargo test --lib --no-run` compila
+  (harness runtime `0xc0000139` preexistente).
+- **Verificación 2026-12-28 (1.0.153 WIP, revisión 6-9/12-14; cont.328):** `npm run lint`
+  OK (88 invokes / 100 onclicks / 79 handlers, 4/4 policy), `npx vite build` OK
+  (`dist/assets/index-BqUZbWtT.js`), `cargo build --release` OK 0 warnings,
+  `cargo test --lib --no-run` compila; el test `iw_scan_parses_wps_and_station_count`
+  se actualizó a `Option<i32>` (`None`/`Some(4)`) pero el harness runtime sigue
+  muriendo con `0xc0000139` (preexistente, también en este entorno). Sin E2E al
+  aire: probar con hardware Detener en captura/airplay, cliente dirigido,
+  rondas de captura y WPS con PIN/Pixie; medir `station_count` con BSS Load real.
+  Pendiente solo E2E con hardware; instalador pendiente (commiteado `a1e3442`).
+- **Verificación 2026-12-28 (1.0.153 WIP, punto 11; cont.329):** `npm run lint`
+  OK (79 invokes / 35 onclicks / 79 handlers, 4/4 policy; audit-wiring comprueba
+  ausencia de `#attack-advanced`/`usbraw-legacy`/`aic-deauth-panel`/`windows-legacy`
+  y presencia de `attack-compat`/`ultra-hash`/`flow-result`), `npx vite build` OK
+  (`dist/assets/index-EBXS2h0D.js`), `cargo build --release` OK 0 warnings,
+  `cargo test --lib --no-run` compila. Sin E2E (sin hardware); instalador pendiente (commiteado `a1e3442`).
+- **Nota cont.329b (causa del `0xc0000139`):** el ejemplo temporal
+  `src-tauri/examples/scan_now.rs` compila (fix `station_count` `Option<i32>`
+  con `{:?}`) pero muere al cargar igual que el harness; `hello.rs` (sin
+  `uifipill_lib`) corre. dumpbin: import estatico `TaskDialogIndirect`
+  (tao/wry) desde `comctl32.dll`; la v5 no lo exporta y solo `uifipill.exe`
+  lleva el manifest Common-Controls v6. Falla de entorno (manifest ausente en
+  harness/ejemplos), no del codigo; E2E del scan pendiente de hardware/GUI.
 - **Verificación 2026-12-27 (1.0.150, UI simple):** `npm run lint` OK;
   `npx vite build` OK; `cargo build --release`/clippy 0 warnings. La app se
   abre en Escanear por defecto; `renderScan` reparado; `#attack-advanced`
