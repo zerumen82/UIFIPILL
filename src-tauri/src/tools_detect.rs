@@ -141,7 +141,7 @@ const TOOL_LIST: &[(&str, bool)] = &[
     // WPS scanner
     ("wash.exe", true),
     // WPS brute-force opcional (fallback externo/WSL, no bloquea)
-    ("bully.exe", false),
+    ("bully.exe", true), // bully ahora se ejecuta vía motor Linux (linux_bully); en Windows el .exe no es necesario
     // Pixie Dust helper opcional
     ("pixiewps.exe", false),
     // aircrack-ng suite (captura + inyeccion + rogue AP)
