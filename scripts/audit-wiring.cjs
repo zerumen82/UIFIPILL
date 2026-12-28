@@ -272,9 +272,11 @@ if (!/name\.startsWith\('usb_raw_'\)/.test(appSrc) || !/name\.startsWith\('aic_'
 if (!/window\.runAicHandshake = async function/.test(appSrc) || !/Ruta AIC Windows retirada/.test(appSrc)) {
   console.error('REGRESSION: falta el rechazo explícito de la ruta AIC Windows.'); bad++;
 }
-if (!/linux-only-banner/.test(html) || !/id="usbraw-legacy"/.test(html) ||
-    !/id="aic-deauth-panel"/.test(html) || !/windows-legacy/.test(html)) {
-  console.error('REGRESSION: falta la bandera Linux-only o los paneles Windows ocultos.'); bad++;
+if (/id="attack-advanced"/.test(html) || /id="usbraw-legacy"/.test(html) ||
+    /id="aic-deauth-panel"/.test(html) || /class="[^"]*windows-legacy/.test(html) ||
+    !/id="attack-compat"/.test(html) || !/id="ultra-hash"/.test(html) ||
+    !/id="flow-result"/.test(html)) {
+  console.error('REGRESSION: vuelve el panel legacy oculto o falta el bloque de compatibilidad minima (attack-compat).'); bad++;
 }
 
 
@@ -305,7 +307,7 @@ const thCount = (thead.match(/<th[\s>]/g) || []).length;
 if (thCount !== 8) {
   console.error(`REGRESSION: la cabecera de #net-tbody tiene ${thCount} columnas, se esperaban 8 (E0-35 Clientes + WPS detección cont. 111).`); bad++;
 }
-if (!/th-wps/.test(thead) || !/function wpsCell/.test(appSrc) || !/wpsCell\(n\.bssid\)/.test(appSrc)) {
+if (!/th-wps/.test(thead) || !/function wpsCell/.test(appSrc) || !/wpsCell\(n\.bssid(,\s*n)?\)/.test(appSrc)) {
   console.error('REGRESSION: falta la columna WPS de detección (th-wps/wpsCell en la fila).'); bad++;
 }
 if (/<td colspan="6">[\s\S]{0,200}empty-state/.test(html) || /<td colspan="6">[\s\S]{0,200}empty-row/.test(appSrc)) {

@@ -23,7 +23,7 @@ mod wpa3;
 mod wsl;
 mod usb_raw;
 mod usb_raw_rx;
-mod linux_engine;
+pub mod linux_engine;
 mod app_config;
 mod keyspace;
 
@@ -147,11 +147,11 @@ pub fn run() {
             linux_engine::linux_scan_networks,
             linux_engine::linux_wps_scan,
             linux_engine::linux_clients_scan,
-            linux_engine::linux_deauth,
             linux_engine::linux_airplay,
             linux_engine::linux_capture_pcap,
             linux_engine::linux_reaver,
             linux_engine::linux_reaver_auto,
+            linux_engine::linux_cancel,
             linux_engine::export_console_log,
         ])
         .setup(|app| {
