@@ -766,11 +766,12 @@ está cerrada (D-05, 2026-11-19).
   D-04 cont.310-319 (commits `804497f`, `7b01ca2`, `d7bf887`, `6e230de`,
   `0f71dee`, `1bcc989`, cierre `992062c`) sin bump/instalador; D-04 cerrado
   como AP-side. Ver memory cont.263-319.
-- **Instalador.** `UIFIPILL_1.0.147_x64-setup.exe` (72.778.080 B, 25/12)
-  generado con `tauri build --bundles nsis` (exit 0). **No instalado** y
-  predatea los cambios D-04 (cont.310-319); no hay instalador 1.0.148 (el NSIS 1.0.147 predatea este cambio).
-  El instalado sigue siendo el de 1.0.140 (`e4be0bc`); reinstall `/S` cuando
-  se pida.
+- **Instalador.** El más reciente es `UIFIPILL_1.0.153_x64-setup.exe`
+  (72.396.816 B, 27/12) y lo instalado es **1.0.153**
+  (`C:\Users\INdaHouse\AppData\Local\UIFIPILL`, ProductVersion 1.0.153).
+  No hay instalador 1.0.154: el bump está commiteado (`c38f4d5`) pero el NSIS
+  no se regeneró. `UIFIPILL_1.0.147` predatea D-04 y ya no está vigente.
+  Reinstalar `/S` cuando se pida.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
   `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
