@@ -44,7 +44,7 @@ function materialOriginFor(path) {
 }
 // Misma regla que el backend: cuenta el mismo BSSID o el mismo SSID (banda
 // gemela del mismo equipo). Sin datos comparables (ataque solo-material) se
-// acepta para no romper el flujo Pwnagotchi/externo.
+// acepta para no romper el flujo de material externo.
 function materialBelongsToTarget(path, bssid, ssid) {
   const org = materialOriginFor(path);
   if (!org) return true;
@@ -1187,7 +1187,7 @@ function clientCountCell(bssid, net) {
   if (!cc && sc !== null) {
     const tip = sc > 0
       ? `${sc} cliente(s) según BSS Load (station count) del beacon: cota inferior, sin MACs. `
-        + 'Puede haber clientes dormidos o en otra banda; «Contar clientes» las enumera.'
+        + 'Puede haber clientes dormidos o en otra banda; el checkbox «medir clientes» las enumera.'
       : 'El AP publica BSS Load con station count 0: cota inferior real (puede haber clientes dormidos o en otra banda).';
     return `<td class="td-num td-clients" style="text-align:right;color:${sc > 0 ? 'var(--text)' : 'var(--muted)'}" title="${escAttr(tip)}">`
       + `&#128101; ${sc} ${sc === 1 ? 'cliente' : 'clientes'} <span style="color:var(--muted);font-size:.9em">(BSS Load)</span></td>`;
@@ -1222,13 +1222,13 @@ function clientDetailRow(bssid, net) {
     return `<tr class="client-detail-row" data-detail-for="${esc(key)}" style="display:none">`
       + `<td colspan="8" style="${base}"><strong>${esc(key)}</strong> · <strong>${sc}</strong> cliente(s)`
       + ` según BSS Load (station count) del beacon - sin MACs. Cota inferior; `
-      + '«Contar clientes» las enumera (solo STAs que transmitieron).</td></tr>';
+      + 'El checkbox «medir clientes» las enumera (solo STAs que transmitieron).</td></tr>';
   }
   if (!cc) {
     return `<tr class="client-detail-row" data-detail-for="${esc(key)}" style="display:none">`
       + `<td colspan="8" style="${base}"><strong>${esc(key)}</strong>: sin medición`
       + (why ? ` — ${esc(why)}` : '')
-      + '. Usa «Contar clientes».</td></tr>';
+      + '. Usa el checkbox «medir clientes».</td></tr>';
   }
   const list = (cc.clients || []).map(esc).join('<br>');
   const n = (cc.clients || []).length;
@@ -1290,7 +1290,7 @@ window.showClientsDetail = function (bssid) {
   if (!cc) {
     const why = (window._clientSkips || {})[key];
     box.innerHTML = `<strong>${esc(key)}</strong>: sin medición`
-      + (why ? ` — ${esc(why)}` : '') + '. Usa «Contar clientes».';
+      + (why ? ` — ${esc(why)}` : '') + '. Usa el checkbox «medir clientes».';
     box.style.display = 'block';
     return;
   }
@@ -2244,8 +2244,7 @@ window._autoClientsEnabled = function () {
   chk.addEventListener('change', () => {
     try { localStorage.setItem('uifipill.autoClients', chk.checked ? '1' : '0'); } catch (e) { /* sin storage */ }
     if (!chk.checked) clearAutoMeasureTimer(); // F13 cont.88
-    log('[clientes] recuento automático ' + (chk.checked ? 'activado' : 'desactivado')
-      + ' (el botón «Contar clientes» sigue disponible).', 'info');
+    log('[clientes] recuento automático ' + (chk.checked ? 'activado' : 'desactivado'), 'info');
   });
 })();
 
@@ -2303,7 +2302,7 @@ function refreshSabClients() {
 // Recuento pasivo para TODAS las redes del último escaneo. Ruta automática:
 // monitor Npcap si hay adaptador monitor-capable; si no, AIC por WinUSB (un
 // solo UAC). Se lanza tras cada escaneo/rescan/arranque (vía
-// scheduleAutoMeasure, cont. 79) y desde «Contar clientes».
+// scheduleAutoMeasure, cont. 79) y desde el checkbox «medir clientes».
 window.scanAllClientCounts = async function (manual) {
   if (window._clientsScanBusy) {
     log('[clientes] ya hay un recuento en curso; se omite.', 'info');
@@ -2612,7 +2611,6 @@ window.scanAllClientCounts = async function (manual) {
     window._autoMeasuring = false;
     if (stopBtn) stopBtn.style.display = 'none';
     if (status) status.textContent = window._clientsLastStatus || '';
-    if (btn) { btn.disabled = false; btn.innerHTML = '&#x1F465; Contar clientes'; }
   }
 };
 
@@ -2656,7 +2654,7 @@ window.scheduleAutoMeasure = function (delayMs) {
   // F13 cont.88: limpiar SIEMPRE, incluso si el checkbox ya está desactivado.
   clearAutoMeasureTimer();
   if (!window._autoClientsEnabled()) {
-    log('[clientes] recuento automático desactivado (checkbox «medir clientes»): las columnas Clientes/WPS quedan «–» hasta pulsar «Contar clientes» / «WPS».', 'info');
+    log('[clientes] recuento automático desactivado (checkbox «medir clientes»): las columnas Clientes/WPS quedan «–» hasta pulsar el checkbox «medir clientes» / «WPS».', 'info');
     setClientsStatus('clientes: automático desactivado');
     return;
   }
@@ -3798,14 +3796,6 @@ window.simpleStop = function () {
   log('[ataque] Detención solicitada.', 'warn');
 };
 
-window.simplePwnagotchiKit = async function () {
-  try {
-    const bssid = getSelectedBssid() || '';
-    const ssid = targetSsid() || '';
-    const r = await window.__invoke('gen_pwnagotchi_kit', { bssid, ssid });
-    log('[pwnagotchi] ' + (r?.message || JSON.stringify(r)), r?.success ? 'ok' : 'warn');
-  } catch (e) { log('[pwnagotchi] ' + e, 'error'); }
-};
 window._resolveAttackWaiters = function () {
   const payload = { ok: false, detenido: true };
   for (const f of [..._attackWaiters]) { try { f(payload); } catch (e) {} }
