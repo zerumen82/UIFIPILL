@@ -9421,10 +9421,10 @@ NACK. D-04 sigue AP-side para ese PIN; necesita PIN
 - **Commit/push:** `004593c` "Integrate Linux-only attack suite: Normal/WPS
   modes, reaver/bully/pixiewps, real live logs, remove extra buttons/panels;
   bump to 1.0.159" pusheado a origin/master.
-- **Instalador:** `UIFIPILL_1.0.159_x64-setup.exe` (72.413.518 B,
-  SHA256 `A1F1BD21...AE88D3FA2A8`, 29/12) en
-  `src-tauri/target/release/bundle/nsis/`, **no instalado** (instalado
-  sigue 1.0.158).
+- **Instalador:** `UIFIPILL_1.0.159_x64-setup.exe` (72.460.053 B,
+  SHA256 `EDE8F8FB...DF12D9`, 29/12) en
+  `src-tauri/target/release/bundle/nsis/`; regenerado en `d959ad0`
+  (limpieza JS). **No instalado** (instalado sigue 1.0.158).
 - **Limpieza de restos (JS):** eliminado `window.simplePwnagotchiKit`
   (Pwnagotchi sin UI; el comando `gen_pwnagotchi_kit` queda registrado en el
   backend sin referencias de la UI) y actualizadas las menciones de

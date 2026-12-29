@@ -237,7 +237,7 @@ UIFIPILL_1.0.159_x64-setup.exe
 
 **Nota 2026-12-29:** el código en árbol de trabajo es **1.0.159** (UI simplificada a modos Normal/WPS, logs con salida completa del tool, captura con salida en vivo). Instalado: **1.0.158** (el instalador 1.0.159 no se instaló).
 
-Último instalador generado (72.413.518 B, SHA256 `A1F1BD21...`, 29/12),
+Último instalador generado (72.460.053 B, SHA256 `EDE8F8FB...`, 29/12),
 **sin instalar**. Instala
 `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,
 `aic_fw.exe`, `aic_deauth.ps1`, paquete WinUSB AIC, Npcap runtime, DLLs). NSIS
