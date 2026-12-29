@@ -41,6 +41,16 @@ pub struct LinuxNetwork {
     pub wps_locked: bool,
     #[serde(default)]
     pub wps_seen: bool,
+    // Detalle del IE WPS (0x1008/0x1012/0x1041/0x1044): la UI lo usa para
+    // "PIN etiqueta/teclado", "solo PBC", estado y registrar seleccionado.
+    #[serde(default)]
+    pub wps_config_methods: Option<u16>,
+    #[serde(default)]
+    pub wps_password_id: Option<u16>,
+    #[serde(default)]
+    pub wps_state: Option<u8>,
+    #[serde(default)]
+    pub wps_selected_registrar: bool,
     // Clients visibles en el BSS Load (station count) del beacon: cota inferior
     // sin MACs. `None` = el AP no publica BSS Load (→ «–»); `Some(0)` = BSS
     // Load real con 0 clientes (se muestra como 0 (BSS Load), distinto de «-»).
@@ -56,6 +66,16 @@ pub struct LinuxWpsEntry {
     pub wps_version: String,
     pub wps_locked: bool,
     pub vendor: String,
+    #[serde(default)]
+    pub signal: i32,
+    #[serde(default)]
+    pub wps_config_methods: Option<u16>,
+    #[serde(default)]
+    pub wps_password_id: Option<u16>,
+    #[serde(default)]
+    pub wps_state: Option<u8>,
+    #[serde(default)]
+    pub wps_selected_registrar: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -103,6 +123,25 @@ fn valid_busid(s: &str) -> bool {
 
 static LINUX_ANTENNA: Mutex<Option<String>> = Mutex::new(None);
 
+/// Serializa TODAS las operaciones RF sobre la antena USB en WSL: iw, wash,
+/// airodump, reaver, bully, aireplay, captura y estado. Antes wash/airodump
+/// podían solaparse con reaver y pisarse el canal/modo monitor (o quedarse sin
+/// interfaz) porque cada uno adjuntaba y cambiaba de modo por su lado.
+static RF_LOCK: Mutex<()> = Mutex::new(());
+
+fn rf_guard() -> std::sync::MutexGuard<'static, ()> {
+    RF_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Antena Linux activa (selector UI o `linux.antennaId` de la config). Las
+/// operaciones que fuerzan otra antena (p.ej. reaver 2,4 → RT73) la pasan
+/// explícita y NO mutan este global: antes el swap temporal intoxicaba a
+/// cualquier wash/airodump concurrente.
+fn active_antenna_id() -> String {
+    let selected = LINUX_ANTENNA.lock().ok().and_then(|g| g.clone());
+    selected.unwrap_or_else(|| crate::app_config::text("linux.antennaId", "a69c:8d83"))
+}
+
 /// BUSID de la antena WiFi USB en `usbipd list` (por defecto AIC 5/2.4 a69c:8d83; RT73 148f:2573 como alternativa 2.4).
 fn antenna_busid_for(id: &str) -> Result<String, String> {
     let out = crate::process_util::hidden_command("usbipd")
@@ -119,11 +158,7 @@ fn antenna_busid_for(id: &str) -> Result<String, String> {
 }
 
 fn antenna_busid() -> Result<String, String> {
-    let want = match LINUX_ANTENNA.lock() {
-        Ok(g) => g.clone().unwrap_or_else(|| crate::app_config::text("linux.antennaId", "a69c:8d83")),
-        Err(_) => crate::app_config::text("linux.antennaId", "a69c:8d83"),
-    };
-    antenna_busid_for(&want)
+    antenna_busid_for(&active_antenna_id())
 }
 
 /// Selecciona la antena Linux para las siguientes operaciones (RT73 o AIC).
@@ -137,6 +172,12 @@ pub fn linux_set_antenna(id: String) -> Result<String, String> {
         *guard = Some(id.clone());
     }
     Ok(id)
+}
+
+/// Segundos de ataque del motor Linux desde `config/uifipill.json`
+/// (nada de 45/90/300 hardcodeados en cada comando). 20 s mínimo, 3600 s máximo.
+fn linux_cfg_seconds(path: &str, default: u64) -> u64 {
+    crate::app_config::num(path, default).clamp(20, 3600)
 }
 
 static SCRIPT_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -161,13 +202,24 @@ fn emit_linux_line(app: Option<&tauri::AppHandle>, stream: &str, line: &str) {
 }
 
 fn run_script(script: &str) -> Result<String, String> {
+    run_script_opts(script, true)
+}
+
+/// Igual que `run_script` pero sin emitir cada línea a la consola de la UI.
+/// Se usa para salidas masivas (iw scan, CSV de airodump, estado): emitirlas
+/// inundaba la consola y ralentizaba la UI sin aportar nada.
+fn run_script_quiet(script: &str) -> Result<String, String> {
+    run_script_opts(script, false)
+}
+
+fn run_script_opts(script: &str, stream_output: bool) -> Result<String, String> {
     // `wsl.exe ... sh -c` no siempre hereda el PATH de login y, con scripts
     // largos/citados, WSL puede manglearlos. Se escribe el script en un archivo
     // temporal y se ejecuta con `sh <ruta>`: preserva comillas y PATH.
     //
     // Streaming (2026-12-24): cada línea de stdout/stderr se emite por el evento
     // Tauri `linux-output` para que la consola muestre el feedback directo de
-    // Linux mientras iw/wash/airodump/reaver corren. La salida completa sigue
+    // Linux mientras reaver/bully/aireplay corren. La salida completa sigue
     // llegando en `LinuxResult.output` para parsers y para el panel del motor.
     let full = format!(
         "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; {script}"
@@ -209,7 +261,9 @@ fn run_script(script: &str) -> Result<String, String> {
             let Ok(line) = line else { break };
             text.push_str(&line);
             text.push('\n');
-            emit_linux_line(out_app.as_ref(), "stdout", &line);
+            if stream_output {
+                emit_linux_line(out_app.as_ref(), "stdout", &line);
+            }
         }
         *out_data
             .lock()
@@ -226,7 +280,9 @@ fn run_script(script: &str) -> Result<String, String> {
             text.push_str("[stderr] ");
             text.push_str(&line);
             text.push('\n');
-            emit_linux_line(err_app.as_ref(), "stderr", &line);
+            if stream_output {
+                emit_linux_line(err_app.as_ref(), "stderr", &line);
+            }
         }
         *err_data
             .lock()
@@ -405,11 +461,30 @@ fn parse_iw_scan(text: &str) -> Vec<LinuxNetwork> {
         rsn: bool,
         wpa: bool,
         privacy: bool,
-        wps_known: bool,
-        wps_version: String,
-        wps_locked: bool,
         wps_active: bool,
-        station_count: Option<i32>,
+    }
+    fn parse_methods(s: &str) -> u16 {
+        let mut bits = 0u16;
+        for part in s.split(',') {
+            match part.trim() {
+                "USB" => bits |= 1 << 0,
+                "Ethernet" => bits |= 1 << 1,
+                "Label" => bits |= 1 << 2,
+                "Display" => bits |= 1 << 3,
+                "Ext. NFC" => bits |= 1 << 4,
+                "Int. NFC" => bits |= 1 << 5,
+                "NFC Intf." => bits |= 1 << 6,
+                "PBC" => bits |= 1 << 7,
+                "Keypad" => bits |= 1 << 8,
+                _ => {}
+            }
+        }
+        bits
+    }
+    fn parse_hex_u8(s: &str) -> Option<u8> {
+        let t = s.trim();
+        let tok = t.split_whitespace().next()?.trim_start_matches("0x").trim_start_matches("0X");
+        u8::from_str_radix(tok, 16).ok()
     }
     fn flush(cur: &mut Option<Cur>, out: &mut Vec<LinuxNetwork>) {
         if let Some(c) = cur.take() {
@@ -423,13 +498,9 @@ fn parse_iw_scan(text: &str) -> Vec<LinuxNetwork> {
             } else {
                 "Abierta".into()
             };
-            net.wps_known = c.wps_known;
-            net.wps_version = c.wps_version;
-            net.wps_locked = c.wps_locked;
             // iw sólo imprime el bloque WPS si el IE está presente: ausencia = no
             // anuncia WPS (medido), no «sin medir».
-            net.wps_seen = !c.wps_known;
-            net.station_count = c.station_count;
+            net.wps_seen = !net.wps_known;
             out.push(net);
         }
     }
@@ -448,15 +519,17 @@ fn parse_iw_scan(text: &str) -> Vec<LinuxNetwork> {
         let Some(c) = cur.as_mut() else { continue };
         // BSS Load: "* station count: N" (cota inferior de clientes del beacon).
         if let Some(v) = t.strip_prefix("* station count:") {
-            c.station_count = v.trim().parse::<i32>().ok();
+            c.net.station_count = v.trim().parse::<i32>().ok();
             continue;
         }
-        // Bloque WPS de iw: el encabezado lleva la versión y las líneas
-        // " * ..." dentro del bloque hasta la siguiente IE. Sin bloque = no IE WPS.
+        // Bloque WPS de iw: el encabezado ("WPS:") sólo aparece si el IE está
+        // presente; sus líneas " * ..." traen versión, métodos, PIN/PBC, estado,
+        // registrar seleccionado y bloqueo.
         if t.starts_with("WPS:") {
             c.wps_active = true;
+            c.net.wps_known = true;
             if let Some(v) = t.split("Version:").nth(1) {
-                c.wps_version = v.split_whitespace().next().unwrap_or("").to_string();
+                c.net.wps_version = v.split_whitespace().next().unwrap_or("").to_string();
             }
             continue;
         }
@@ -466,11 +539,21 @@ fn parse_iw_scan(text: &str) -> Vec<LinuxNetwork> {
             }
             if t.starts_with('*') {
                 if let Some(v) = t.strip_prefix("* Version:") {
-                    c.wps_version = v.split_whitespace().next().unwrap_or("").to_string();
-                } else if t.contains("Wi-Fi Protected Setup State:") {
-                    c.wps_known = true;
-                } else if t.contains("AP setup locked: 0x01") {
-                    c.wps_locked = true;
+                    c.net.wps_version = v.split_whitespace().next().unwrap_or("").to_string();
+                } else if let Some(v) = t.strip_prefix("* Wi-Fi Protected Setup State:") {
+                    c.net.wps_state = v.split_whitespace().next().and_then(|x| x.parse::<u8>().ok());
+                } else if let Some(v) = t.strip_prefix("* AP setup locked:") {
+                    c.net.wps_locked = parse_hex_u8(v).map(|x| x != 0).unwrap_or(false);
+                } else if let Some(v) = t.strip_prefix("* Device Password ID:") {
+                    c.net.wps_password_id = v.split_whitespace().next().and_then(|x| x.parse::<u16>().ok());
+                } else if let Some(v) = t.strip_prefix("* Selected Registrar Config methods:") {
+                    // Métodos anunciados por el registrar seleccionado; no son
+                    // los del AP (0x1008) y la UI usa wps_config_methods.
+                    let _ = v;
+                } else if let Some(v) = t.strip_prefix("* Config methods:") {
+                    c.net.wps_config_methods = Some(parse_methods(v));
+                } else if let Some(v) = t.strip_prefix("* Selected Registrar:") {
+                    c.net.wps_selected_registrar = parse_hex_u8(v).map(|x| x != 0).unwrap_or(false);
                 }
                 continue;
             }
@@ -502,30 +585,159 @@ fn parse_iw_scan(text: &str) -> Vec<LinuxNetwork> {
     out
 }
 
+fn parse_wash_hex(v: &serde_json::Value) -> Option<u16> {
+    match v {
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            let t = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).unwrap_or(t);
+            u16::from_str_radix(t, 16).ok()
+        }
+        serde_json::Value::Number(n) => n.as_u64().map(|x| x as u16),
+        _ => None,
+    }
+}
+
+/// Fila JSON de `wash -j` (un objeto por línea, ver `wps_data_to_json`).
+fn parse_wash_json_line(line: &str) -> Option<LinuxWpsEntry> {
+    let start = line.find('{')?;
+    let end = line.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(&line[start..=end]).ok()?;
+    let bssid = v.get("bssid")?.as_str()?.trim().to_lowercase();
+    if !valid_mac(&bssid) {
+        return None;
+    }
+    let field = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let essid = {
+        let e = field("essid");
+        if e.is_empty() { field("wps_ssid") } else { e }
+    };
+    let vendor = {
+        let m = field("wps_manufacturer");
+        if m.is_empty() { field("vendor_oui") } else { m }
+    };
+    let channel = v.get("channel").and_then(|x| x.as_u64()).unwrap_or(0) as u8;
+    let wps_version = match v.get("wps_version").and_then(|x| x.as_u64()) {
+        Some(x) if x > 0 => format!("{}.{}", x >> 4, x & 0xf),
+        _ => String::new(),
+    };
+    let wps_locked = v.get("wps_locked").and_then(|x| x.as_u64()).map(|x| x == 1).unwrap_or(false);
+    let wps_state = v.get("wps_state").and_then(|x| x.as_u64()).map(|x| x as u8);
+    let wps_password_id = v.get("wps_device_password_id").and_then(parse_wash_hex);
+    let wps_config_methods = v.get("wps_config_methods").and_then(parse_wash_hex);
+    let wps_selected_registrar = v
+        .get("wps_selected_registrar")
+        .and_then(parse_wash_hex)
+        .map(|x| x != 0)
+        .unwrap_or(false);
+    let signal = v.get("rssi").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+    Some(LinuxWpsEntry {
+        bssid,
+        essid,
+        channel,
+        wps_version,
+        wps_locked,
+        vendor,
+        signal,
+        wps_config_methods,
+        wps_password_id,
+        wps_state,
+        wps_selected_registrar,
+    })
+}
+
+/// Fila de texto de wash. Formato fijo `%17s  %3d  %.2d  %s  %3s  %8s  %s`:
+/// BSSID [0..17], canal [19..22], WPS [29..32], Lck [34..37], vendor [39..47]
+/// (8 espacios si vacío), ESSID desde [49..]. El split por espacios rompía las
+/// filas con vendor en blanco; se corta por columnas y si la fila no encaja se
+/// cae a un split tolerante (filas desalineadas o con Progr de `-p`).
+fn parse_wash_text_line(line: &str) -> Option<LinuxWpsEntry> {
+    let line = line.trim_end_matches(['\r', '\n']);
+    let bssid_fixed = line.get(0..17).map(|s| s.trim().to_lowercase()).unwrap_or_default();
+    let lck_fixed = line.get(34..37).map(|s| s.trim()).unwrap_or("");
+    if valid_mac(&bssid_fixed)
+        && (lck_fixed.eq_ignore_ascii_case("yes") || lck_fixed.eq_ignore_ascii_case("no"))
+    {
+        let channel = line.get(19..22).and_then(|s| s.trim().parse::<u8>().ok()).unwrap_or(0);
+        let wps_version = line.get(29..32).map(|s| s.trim().to_string()).unwrap_or_default();
+        let tail = line.get(39..).unwrap_or("");
+        let blank_vendor = tail.len() >= 10 && tail.as_bytes()[..10].iter().all(|b| *b == b' ');
+        let (vendor, essid) = if blank_vendor {
+            (String::new(), tail.trim().to_string())
+        } else {
+            (
+                tail.get(0..8).unwrap_or("").trim().to_string(),
+                tail.get(8..).unwrap_or("").trim().to_string(),
+            )
+        };
+        let signal = line.get(23..28).and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0);
+        return Some(LinuxWpsEntry {
+            bssid: bssid_fixed,
+            essid,
+            channel,
+            wps_version,
+            wps_locked: lck_fixed.eq_ignore_ascii_case("yes"),
+            vendor,
+            signal,
+            wps_config_methods: None,
+            wps_password_id: None,
+            wps_state: None,
+            wps_selected_registrar: false,
+        });
+    }
+    let p: Vec<&str> = line.split_whitespace().collect();
+    if p.len() < 5 || p[0].len() != 17 || !p[0].contains(':') {
+        return None;
+    }
+    let (vendor, essid) = if p.len() >= 7 {
+        (p[5].to_string(), p[6..].join(" "))
+    } else {
+        (String::new(), p[5..].join(" "))
+    };
+    Some(LinuxWpsEntry {
+        bssid: p[0].to_lowercase(),
+        essid,
+        channel: p[1].parse().unwrap_or(0),
+        wps_version: p[3].to_string(),
+        wps_locked: p[4].eq_ignore_ascii_case("yes"),
+        vendor,
+        signal: p[2].parse().unwrap_or(0),
+        wps_config_methods: None,
+        wps_password_id: None,
+        wps_state: None,
+        wps_selected_registrar: false,
+    })
+}
+
 fn parse_wash(text: &str) -> Vec<LinuxWpsEntry> {
     let mut out = Vec::new();
     for line in text.lines() {
         let t = line.trim();
-        if t.is_empty() || t.starts_with("BSSID") || t.starts_with("---") {
+        if t.is_empty()
+            || t.starts_with("BSSID")
+            || t.starts_with("---")
+            || t.starts_with('[')
+            || t.starts_with("Wash v")
+        {
             continue;
         }
-        let p: Vec<&str> = t.split_whitespace().collect();
-        if p.len() < 5 || p[0].len() != 17 || !p[0].contains(':') {
-            continue;
+        if t.contains('{') {
+            if let Some(e) = parse_wash_json_line(t) {
+                out.push(e);
+                continue;
+            }
         }
-        let (vendor, essid) = if p.len() >= 7 {
-            (p[5].to_string(), p[6..].join(" "))
-        } else {
-            (String::new(), p[5..].join(" "))
-        };
-        out.push(LinuxWpsEntry {
-            bssid: p[0].to_lowercase(),
-            essid,
-            channel: p[1].parse().unwrap_or(0),
-            wps_version: p[3].to_string(),
-            wps_locked: p[4].eq_ignore_ascii_case("yes"),
-            vendor,
-        });
+        if let Some(e) = parse_wash_text_line(line) {
+            out.push(e);
+        }
     }
     out
 }
@@ -597,6 +809,7 @@ fn parse_airodump_aps(text: &str) -> Vec<LinuxAp> {
 
 #[command]
 pub fn linux_engine_status() -> LinuxStatus {
+    let _guard = rf_guard();
     let d = distro();
     let busid = match antenna_busid() {
         Ok(b) => b,
@@ -611,7 +824,7 @@ pub fn linux_engine_status() -> LinuxStatus {
         attach_and_iface(&busid),
         detach_script(&busid)
     );
-    match run_script(&script) {
+    match run_script_quiet(&script) {
         Ok(out) => {
             let kernel = out
                 .lines()
@@ -671,7 +884,7 @@ fn iw_scan_result(out: &str, label: &str) -> LinuxResult {
 
 fn iw_scan_with_mode(busid: &str, mode: &str, label: &str) -> LinuxResult {
     let script = format!("{}{}iw dev \"$iface\" scan 2>&1; {}", attach_and_iface(busid), mode, detach_script(busid));
-    match run_script(&script) {
+    match run_script_quiet(&script) {
         Ok(out) => iw_scan_result(&out, label),
         Err(e) => LinuxResult::fail(e),
     }
@@ -689,30 +902,115 @@ fn scan_with_antenna(busid: &str) -> LinuxResult {
     iw_scan_with_mode(busid, SET_MANAGED, "gestionado")
 }
 
+/// Fusiona redes de varios escaneos por BSSID: conserva la señal más fuerte y
+/// completa datos WPS (si una antena vio el IE WPS y la otra no, gana el IE).
+fn merge_network_lists(acc: &mut Vec<LinuxNetwork>, incoming: Vec<LinuxNetwork>) {
+    for n in incoming {
+        if let Some(cur) = acc.iter_mut().find(|x| x.bssid.eq_ignore_ascii_case(&n.bssid)) {
+            if n.wps_known && (!cur.wps_known || cur.wps_version.is_empty()) {
+                cur.wps_known = true;
+                if !n.wps_version.is_empty() {
+                    cur.wps_version = n.wps_version.clone();
+                }
+                if cur.wps_config_methods.is_none() {
+                    cur.wps_config_methods = n.wps_config_methods;
+                }
+                if cur.wps_password_id.is_none() {
+                    cur.wps_password_id = n.wps_password_id;
+                }
+                if cur.wps_state.is_none() {
+                    cur.wps_state = n.wps_state;
+                }
+                cur.wps_locked = cur.wps_locked || n.wps_locked;
+                cur.wps_selected_registrar = cur.wps_selected_registrar || n.wps_selected_registrar;
+                cur.wps_seen = false;
+            } else if !n.wps_known && !cur.wps_known {
+                cur.wps_seen = cur.wps_seen || n.wps_seen;
+            } else if cur.wps_state.is_none() {
+                cur.wps_state = n.wps_state;
+            }
+            if n.signal > cur.signal {
+                cur.signal = n.signal;
+                if !n.ssid.is_empty() {
+                    cur.ssid = n.ssid.clone();
+                }
+            }
+            if cur.ssid.is_empty() && !n.ssid.is_empty() {
+                cur.ssid = n.ssid.clone();
+            }
+            if cur.channel == 0 && n.channel != 0 {
+                cur.channel = n.channel;
+                cur.freq = n.freq;
+            }
+            if cur.security.is_empty() && !n.security.is_empty() {
+                cur.security = n.security.clone();
+            }
+            if cur.station_count.is_none() {
+                cur.station_count = n.station_count;
+            }
+        } else {
+            acc.push(n);
+        }
+    }
+}
+
 fn scan_networks_blocking() -> LinuxResult {
-    let aic = crate::app_config::text("linux.antennaId", "a69c:8d83");
-    let rt73 = "148f:2573";
-    let ids: Vec<String> = if aic.eq_ignore_ascii_case(rt73) {
-        vec![aic]
-    } else {
-        vec![aic, rt73.to_string()]
-    };
+    let _guard = rf_guard();
+    let active = active_antenna_id();
+    let other = if active.eq_ignore_ascii_case("148f:2573") { "a69c:8d83" } else { "148f:2573" };
+    let mut ids = vec![active];
+    if !other.eq_ignore_ascii_case(&ids[0]) {
+        ids.push(other.to_string());
+    }
+    let mut merged: Vec<LinuxNetwork> = Vec::new();
+    let mut outputs: Vec<String> = Vec::new();
     let mut last = LinuxResult::fail("Sin antenas para escanear".to_string());
-    for id in ids {
-        let busid = match antenna_busid_for(&id) {
+    for (idx, id) in ids.iter().enumerate() {
+        // La segunda antena solo se usa como respaldo o para completar una
+        // banda que la principal no vio (p.ej. RT73 solo da 2,4; AIC completa
+        // 5 GHz, y al revés). Si la principal ya trajo ambas bandas, se acaba.
+        if idx > 0 {
+            let has24 = merged.iter().any(|n| n.channel > 0 && n.channel <= 14);
+            let has5 = merged.iter().any(|n| n.channel > 14);
+            if has24 && has5 {
+                break;
+            }
+        }
+        let busid = match antenna_busid_for(id) {
             Ok(b) => b,
             Err(e) => {
-                last = LinuxResult::fail(e);
+                if idx == 0 {
+                    last = LinuxResult::fail(e);
+                }
                 continue;
             }
         };
         let r = scan_with_antenna(&busid);
+        outputs.push(format!("[antena {id}] {}\n{}", r.message, r.output));
         if r.success && !r.networks.is_empty() {
-            return r;
+            merge_network_lists(&mut merged, r.networks);
+        } else {
+            last = r;
         }
-        last = r;
     }
-    last
+    if merged.is_empty() {
+        return last;
+    }
+    let wps_n = merged.iter().filter(|n| n.wps_known).count();
+    let wps_open = merged.iter().filter(|n| n.wps_known && !n.wps_locked).count();
+    LinuxResult {
+        success: true,
+        message: format!(
+            "Linux (iw): {} red(es) escaneadas · {} con IE WPS ({} abierta(s)), {} medidas sin IE WPS.",
+            merged.len(),
+            wps_n,
+            wps_open,
+            merged.len() - wps_n
+        ),
+        networks: merged,
+        output: outputs.join("\n"),
+        ..Default::default()
+    }
 }
 
 #[command]
@@ -722,16 +1020,74 @@ pub async fn linux_scan_networks() -> LinuxResult {
         .unwrap_or_else(|_| LinuxResult::fail("join error".into()))
 }
 
+/// Deduplica entradas de wash por BSSID conservando la que tenga más datos
+/// (versión no vacía, bloqueo). Evita filas dobles si wash repite un AP entre
+/// la pasada 2,4 GHz y la de 5 GHz.
+fn dedup_wash(entries: Vec<LinuxWpsEntry>) -> Vec<LinuxWpsEntry> {
+    let mut out: Vec<LinuxWpsEntry> = Vec::new();
+    for e in entries {
+        if let Some(cur) = out.iter_mut().find(|x| x.bssid.eq_ignore_ascii_case(&e.bssid)) {
+            if cur.wps_version.is_empty() && !e.wps_version.is_empty() {
+                cur.wps_version = e.wps_version.clone();
+            }
+            if cur.essid.is_empty() && !e.essid.is_empty() {
+                cur.essid = e.essid.clone();
+            }
+            if cur.channel == 0 && e.channel != 0 {
+                cur.channel = e.channel;
+            }
+            if cur.vendor.is_empty() && !e.vendor.is_empty() {
+                cur.vendor = e.vendor.clone();
+            }
+            if cur.wps_config_methods.is_none() {
+                cur.wps_config_methods = e.wps_config_methods;
+            }
+            if cur.wps_password_id.is_none() {
+                cur.wps_password_id = e.wps_password_id;
+            }
+            if cur.wps_state.is_none() {
+                cur.wps_state = e.wps_state;
+            }
+            cur.wps_locked = cur.wps_locked || e.wps_locked;
+            cur.wps_selected_registrar = cur.wps_selected_registrar || e.wps_selected_registrar;
+        } else {
+            out.push(e);
+        }
+    }
+    out
+}
+
 fn wps_scan_blocking(seconds: u64) -> LinuxResult {
+    let _guard = rf_guard();
     let secs = seconds.clamp(5, 120);
     let busid = match antenna_busid() {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
-    // El `-5` de wash se elige por el driver de la interfaz (AIC), no por el
-    // busid fijo: así funciona aunque el busid del AIC cambie de puerto.
+    // wash sin flags usa solo 2,4 GHz; `-5` solo 5 GHz. En una antena
+    // dual-band (AIC) hay que hacer DOS pasadas para ver WPS real en ambas
+    // bandas; antes solo se pasaba `-5` y las redes 2,4 desaparecían. En RT73
+    // (solo 2,4) se hace solo la pasada -2.
+    let (cancel_file, cancel_wsl) = linux_cancel_paths();
+    let _ = std::fs::remove_file(&cancel_file);
     let script = format!(
-        "{}{}WASH_ARG=\"\"; drv=$(readlink -f \"/sys/class/net/$iface/device/driver\" 2>/dev/null); case \"$drv\" in *aic8800*) WASH_ARG=\"-5\";; esac; timeout {secs} wash -i \"$iface\" $WASH_ARG 2>&1; {}",
+        "{}{}rm -f /tmp/uifipill_wash_cancel.log; \
+         run_wash() {{ \
+           timeout {secs} wash -i \"$iface\" \"$@\" 2>&1 & wp=$!; \
+           while kill -0 $wp 2>/dev/null; do \
+             if [ -f '{cancel_wsl}' ]; then kill $wp 2>/dev/null; echo WASH_CANCELADO; break; fi; \
+             sleep 1; \
+           done; \
+           wait $wp 2>/dev/null; \
+         }}; \
+         drv=$(readlink -f \"/sys/class/net/$iface/device/driver\" 2>/dev/null); \
+         case \"$drv\" in \
+           *aic8800*) \
+             echo '--- wash 2.4 GHz ---'; run_wash -j -2; \
+             if [ ! -f '{cancel_wsl}' ]; then echo '--- wash 5 GHz ---'; run_wash -j -5; fi; \
+             ;; \
+           *) echo '--- wash 2.4 GHz ---'; run_wash -j -2; ;; \
+         esac; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
         detach_script(&busid)
@@ -753,19 +1109,28 @@ fn wps_scan_blocking(seconds: u64) -> LinuxResult {
                     first_lines(&out, 12)
                 ));
             }
-            let wps = parse_wash(&out);
+            if out.contains("WASH_CANCELADO") {
+                return LinuxResult {
+                    success: false,
+                    message: "⏹ wash cancelado por el usuario (Detener).".into(),
+                    output: out,
+                    ..Default::default()
+                };
+            }
+            let wps = dedup_wash(parse_wash(&out));
             if wps.is_empty() {
                 return LinuxResult {
                     success: false,
-                    message: format!("Linux (wash): sin APs WPS en {secs}s. Salida: {}", first_lines(&out, 4)),
+                    message: format!("Linux (wash): sin APs WPS en {secs}s por banda. Salida: {}", first_lines(&out, 4)),
                     output: out,
                     ..Default::default()
                 };
             }
             let open = wps.iter().filter(|w| !w.wps_locked).count();
+            let bands = if out.contains("--- wash 5 GHz ---") { "2,4+5 GHz" } else { "2,4 GHz" };
             LinuxResult {
                 success: true,
-                message: format!("Linux (wash): {} AP(s) con WPS ({open} abierta(s)).", wps.len()),
+                message: format!("Linux (wash): {} AP(s) con WPS ({open} abierta(s), {bands}).", wps.len()),
                 wps,
                 output: out,
                 ..Default::default()
@@ -784,19 +1149,30 @@ pub async fn linux_wps_scan(seconds: Option<u64>) -> LinuxResult {
 }
 
 fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
+    let _guard = rf_guard();
     let secs = seconds.clamp(5, 120);
     let busid = match antenna_busid() {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
     let ch_arg = if channel == 0 { String::new() } else { format!("-c {channel} ") };
+    let (cancel_file, cancel_wsl) = linux_cancel_paths();
+    let _ = std::fs::remove_file(&cancel_file);
     let script = format!(
-        "{}{}rm -f /tmp/uifipill_cli-* /tmp/uifipill_cli.err /tmp/uifipill_cli.stdout; timeout {secs} airodump-ng {ch_arg}-i \"$iface\" --output-format csv -w /tmp/uifipill_cli >/dev/null 2>/tmp/uifipill_cli.err; echo \"EXIT=$?\"; sleep 2; echo '--- CSV ---'; cat /tmp/uifipill_cli-01.csv 2>/dev/null; echo '--- AIRODUMP ERR ---'; head -30 /tmp/uifipill_cli.err 2>/dev/null; {}",
+        "{}{}rm -f /tmp/uifipill_cli-* /tmp/uifipill_cli.err /tmp/uifipill_cli.stdout; \
+         timeout {secs} airodump-ng {ch_arg}-i \"$iface\" --output-format csv -w /tmp/uifipill_cli >/dev/null 2>/tmp/uifipill_cli.err & apid=$!; \
+         while kill -0 $apid 2>/dev/null; do \
+           if [ -f '{cancel_wsl}' ]; then kill $apid 2>/dev/null; echo CLIENTS_CANCELADO; break; fi; \
+           sleep 1; \
+         done; \
+         wait $apid 2>/dev/null; echo \"EXIT=$?\"; sleep 2; \
+         echo '--- CSV ---'; cat /tmp/uifipill_cli-01.csv 2>/dev/null; \
+         echo '--- AIRODUMP ERR ---'; head -30 /tmp/uifipill_cli.err 2>/dev/null; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
         detach_script(&busid)
     );
-    match run_script(&script) {
+    match run_script_quiet(&script) {
         Ok(out) => {
             if out.contains("SIN_ANTENA") {
                 return LinuxResult::fail(sin_antena_message(&out));
@@ -812,6 +1188,14 @@ fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
                      no creó la interfaz en modo monitor. Salida: {}",
                     first_lines(&out, 12)
                 ));
+            }
+            if out.contains("CLIENTS_CANCELADO") {
+                return LinuxResult {
+                    success: false,
+                    message: "⏹ airodump cancelado por el usuario (Detener).".into(),
+                    output: out,
+                    ..Default::default()
+                };
             }
             let clients = parse_airodump_csv(&out);
             let aps = parse_airodump_aps(&out);
@@ -962,7 +1346,8 @@ pub async fn linux_tools_check() -> LinuxToolsStatus {
     LinuxToolsStatus { reaver, bully, pixiewps, wash, airodump_ng, iw, message }
 }
 
-fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool, seconds: u64) -> LinuxReaverResult {
+fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool, seconds: u64, antenna_id: &str) -> LinuxReaverResult {
+    let _guard = rf_guard();
     if !which_tool("reaver") {
         return LinuxReaverResult {
             message: "❌ reaver no está instalado en WSL (uifipill-wps). Instálalo o se saltará automáticamente.".into(),
@@ -973,7 +1358,7 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
     if !valid_mac(&bssid) {
         return LinuxReaverResult { message: "❌ BSSID inválido".into(), ..Default::default() };
     }
-    let secs = seconds.clamp(20, 300);
+    let secs = seconds.clamp(20, 3600);
     let pin_arg = match pin.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
         Some(p) if (7..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_digit()) => format!("-p {p} "),
         Some(p) => return LinuxReaverResult { message: format!("❌ PIN inválido: {p}"), ..Default::default() },
@@ -990,7 +1375,7 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
     } else {
         format!("iw dev \"$iface\" set channel {channel} 2>/dev/null; ")
     };
-    let busid = match antenna_busid() {
+    let busid = match antenna_busid_for(antenna_id) {
         Ok(b) => b,
         Err(e) => return LinuxReaverResult { message: format!("❌ {e}"), ..Default::default() },
     };
@@ -1064,15 +1449,7 @@ pub async fn linux_reaver_antenna(
     pixie: bool,
     seconds: u64,
 ) -> LinuxReaverResult {
-    let prev = LINUX_ANTENNA.lock().ok().and_then(|g| g.clone());
-    if let Err(e) = linux_set_antenna(antenna_id) {
-        return LinuxReaverResult { message: format!("❌ {e}"), ..Default::default() };
-    }
-    let r = linux_reaver(bssid, channel, pin, Some(pixie), Some(seconds)).await;
-    if let Ok(mut g) = LINUX_ANTENNA.lock() {
-        *g = prev;
-    }
-    r
+    linux_reaver(bssid, channel, pin, Some(pixie), Some(seconds), Some(antenna_id)).await
 }
 
 /// 1.0.148: 2,4 GHz usa RT73 (el AIC 2,4 canal está limitado en este build
@@ -1091,19 +1468,13 @@ pub async fn linux_reaver_auto(
     seconds: Option<u64>,
 ) -> LinuxReaverResult {
     let antenna = choose_reaver_antenna(channel);
-    linux_reaver_antenna(
-        bssid,
-        channel,
-        antenna.to_string(),
-        pin,
-        pixie.unwrap_or(true),
-        seconds.unwrap_or(45),
-    )
-    .await
+    let secs = linux_cfg_seconds("linux.reaverSeconds", seconds.unwrap_or(300));
+    linux_reaver(bssid, channel, pin, Some(pixie.unwrap_or(true)), Some(secs), Some(antenna.to_string())).await
 }
 
-/// Ataque WPS con reaver en Linux (acotado por `seconds`, 20-300 s). Requiere
-/// red propia/autorizada: los intentos PIN pueden activar el bloqueo del AP.
+/// Ataque WPS con reaver en Linux (acotado por `seconds`, 20-3600 s desde
+/// `config/uifipill.json`). Requiere red propia/autorizada: los intentos PIN
+/// pueden activar el bloqueo del AP.
 #[command]
 pub async fn linux_reaver(
     bssid: String,
@@ -1111,10 +1482,12 @@ pub async fn linux_reaver(
     pin: Option<String>,
     pixie: Option<bool>,
     seconds: Option<u64>,
+    antenna: Option<String>,
 ) -> LinuxReaverResult {
     let pixie = pixie.unwrap_or(true);
-    let secs = seconds.unwrap_or(45);
-    tauri::async_runtime::spawn_blocking(move || reaver_blocking(bssid, channel, pin, pixie, secs))
+    let secs = linux_cfg_seconds("linux.reaverSeconds", seconds.unwrap_or(300));
+    let antenna_id = antenna.unwrap_or_else(active_antenna_id);
+    tauri::async_runtime::spawn_blocking(move || reaver_blocking(bssid, channel, pin, pixie, secs, &antenna_id))
         .await
         .unwrap_or_else(|_| LinuxReaverResult { message: "join error".into(), ..Default::default() })
 }
@@ -1151,7 +1524,8 @@ fn parse_bully_output(text: &str) -> (Option<String>, Option<String>) {
     (pin, psk)
 }
 
-fn bully_blocking(bssid: String, channel: u8, pin: Option<String>, _pixie: bool, seconds: u64) -> LinuxBullyResult {
+fn bully_blocking(bssid: String, channel: u8, pin: Option<String>, _pixie: bool, seconds: u64, antenna_id: &str) -> LinuxBullyResult {
+    let _guard = rf_guard();
     if !which_tool("bully") {
         return LinuxBullyResult {
             message: "❌ bully no está instalado en WSL (uifipill-wps). Instálalo o se saltará automáticamente.".into(),
@@ -1162,28 +1536,29 @@ fn bully_blocking(bssid: String, channel: u8, pin: Option<String>, _pixie: bool,
     if !valid_mac(&bssid) {
         return LinuxBullyResult { message: "❌ BSSID inválido".into(), ..Default::default() };
     }
-    let secs = seconds.clamp(20, 300);
+    let secs = seconds.clamp(20, 3600);
     let pin_arg = match pin.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
         Some(p) if (7..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_digit()) => format!("-p {p} "),
         Some(p) => return LinuxBullyResult { message: format!("❌ PIN inválido: {p}"), ..Default::default() },
         None => String::new(),
     };
-    // bully no tiene un flag "-K 1" equivalente a reaver; el parámetro `pixie`
-    // se acepta por consistencia de API, pero bully ejecuta su ataque WPS online.
+    // bully -d usa pixiewps para el ataque offline Pixie Dust tras capturar
+    // el intercambio (medido en bully 1.1: `bully --help` lista -d/--pixiewps).
+    let pixie_arg = if _pixie { "-d " } else { "" };
     let ch_arg = if channel == 0 { String::new() } else { format!("-c {channel} ") };
     let chan_set = if channel == 0 {
         String::new()
     } else {
         format!("iw dev \"$iface\" set channel {channel} 2>/dev/null; ")
     };
-    let busid = match antenna_busid() {
+    let busid = match antenna_busid_for(antenna_id) {
         Ok(b) => b,
         Err(e) => return LinuxBullyResult { message: format!("❌ {e}"), ..Default::default() },
     };
     let (cancel_file, cancel_wsl) = linux_cancel_paths();
     let _ = std::fs::remove_file(&cancel_file);
     let script = format!(
-        "{}{}{}timeout {secs} bully -i \"$iface\" -b {bssid} {ch_arg}{pin_arg}-vvv 2>&1 & bpid=$!; \
+        "{}{}{}timeout {secs} bully -i \"$iface\" -b {bssid} {ch_arg}{pixie_arg}{pin_arg}-vvv 2>&1 & bpid=$!; \
          while kill -0 $bpid 2>/dev/null; do \
            if [ -f '{cancel_wsl}' ]; then kill $bpid 2>/dev/null; echo BULLY_CANCELADO; break; fi; \
            sleep 1; \
@@ -1239,7 +1614,7 @@ fn bully_blocking(bssid: String, channel: u8, pin: Option<String>, _pixie: bool,
 }
 
 /// 1.0.154: ejecuta bully con una antena concreta sin cambiar el selector global.
-pub fn linux_bully_antenna(
+pub async fn linux_bully_antenna(
     bssid: String,
     channel: u8,
     antenna_id: String,
@@ -1247,15 +1622,7 @@ pub fn linux_bully_antenna(
     pixie: bool,
     seconds: u64,
 ) -> LinuxBullyResult {
-    let prev = LINUX_ANTENNA.lock().ok().and_then(|g| g.clone());
-    if let Err(e) = linux_set_antenna(antenna_id) {
-        return LinuxBullyResult { message: format!("❌ {e}"), ..Default::default() };
-    }
-    let r = bully_blocking(bssid, channel, pin, pixie, seconds);
-    if let Ok(mut g) = LINUX_ANTENNA.lock() {
-        *g = prev;
-    }
-    r
+    linux_bully(bssid, channel, pin, Some(pixie), Some(seconds), Some(antenna_id)).await
 }
 
 /// 1.0.154: 2,4 GHz usa RT73; 5 GHz usa AIC.
@@ -1263,7 +1630,8 @@ fn choose_bully_antenna(channel: u8) -> &'static str {
     if channel <= 14 { "148f:2573" } else { "a69c:8d83" }
 }
 
-/// Ataque WPS con bully en Linux (acotado por `seconds`, 20-300 s).
+/// Ataque WPS con bully en Linux (acotado por `seconds`, 20-3600 s desde
+/// `config/uifipill.json`).
 #[command]
 pub async fn linux_bully_auto(
     bssid: String,
@@ -1273,17 +1641,12 @@ pub async fn linux_bully_auto(
     seconds: Option<u64>,
 ) -> LinuxBullyResult {
     let antenna = choose_bully_antenna(channel);
-    linux_bully_antenna(
-        bssid,
-        channel,
-        antenna.to_string(),
-        pin,
-        pixie.unwrap_or(false),
-        seconds.unwrap_or(45),
-    )
+    let secs = linux_cfg_seconds("linux.bullySeconds", seconds.unwrap_or(300));
+    linux_bully(bssid, channel, pin, Some(pixie.unwrap_or(false)), Some(secs), Some(antenna.to_string())).await
 }
 
-/// Ataque WPS con bully en Linux (acotado por `seconds`, 20-300 s).
+/// Ataque WPS con bully en Linux (acotado por `seconds`, 20-3600 s desde
+/// `config/uifipill.json`).
 #[command]
 pub async fn linux_bully(
     bssid: String,
@@ -1291,10 +1654,12 @@ pub async fn linux_bully(
     pin: Option<String>,
     pixie: Option<bool>,
     seconds: Option<u64>,
+    antenna: Option<String>,
 ) -> LinuxBullyResult {
     let pixie = pixie.unwrap_or(false);
-    let secs = seconds.unwrap_or(45);
-    tauri::async_runtime::spawn_blocking(move || bully_blocking(bssid, channel, pin, pixie, secs))
+    let secs = linux_cfg_seconds("linux.bullySeconds", seconds.unwrap_or(300));
+    let antenna_id = antenna.unwrap_or_else(active_antenna_id);
+    tauri::async_runtime::spawn_blocking(move || bully_blocking(bssid, channel, pin, pixie, secs, &antenna_id))
         .await
         .unwrap_or_else(|_| LinuxBullyResult { message: "join error".into(), ..Default::default() })
 }
@@ -1353,13 +1718,14 @@ fn pixiewps_blocking(
     e_nonce: Option<String>,
     seconds: u64,
 ) -> LinuxPixieResult {
+    let _guard = rf_guard();
     if !which_tool("pixiewps") {
         return LinuxPixieResult {
             message: "❌ pixiewps no está instalado en WSL (uifipill-wps). Instálalo o se saltará automáticamente.".into(),
             ..Default::default()
         };
     }
-    let secs = seconds.clamp(20, 300);
+    let secs = seconds.clamp(20, 3600);
     let target = bssid.as_deref().unwrap_or("(sin objetivo)");
     let ch = channel.map(|c| c.to_string()).unwrap_or_else(|| "auto".to_string());
 
@@ -1442,7 +1808,7 @@ fn pixiewps_blocking(
     }
 }
 
-/// 1.0.155: ataque WPS Pixie offline con pixiewps en Linux (acotado por `seconds`, 20-300 s).
+/// 1.0.155: ataque WPS Pixie offline con pixiewps en Linux (acotado por `seconds`, 20-3600 s).
 #[allow(clippy::too_many_arguments)]
 /// Justificación: idéntica a `pixiewps_blocking`; expone los parámetros de pixiewps 1:1 desde Tauri.
 #[command]
@@ -1457,10 +1823,15 @@ pub async fn linux_pixiewps_auto(
     e_nonce: Option<String>,
     seconds: Option<u64>,
 ) -> LinuxPixieResult {
-    pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, seconds.unwrap_or(45))
+    let secs = linux_cfg_seconds("linux.pixiewpsSeconds", seconds.unwrap_or(120));
+    tauri::async_runtime::spawn_blocking(move || {
+        pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, secs)
+    })
+    .await
+    .unwrap_or_else(|_| LinuxPixieResult { message: "join error".into(), ..Default::default() })
 }
 
-/// 1.0.155: ataque WPS Pixie offline con pixiewps en Linux (acotado por `seconds`, 20-300 s).
+/// 1.0.155: ataque WPS Pixie offline con pixiewps en Linux (acotado por `seconds`, 20-3600 s).
 #[allow(clippy::too_many_arguments)]
 /// Justificación: idéntica a `pixiewps_blocking`; expone los parámetros de pixiewps 1:1 desde Tauri.
 #[command]
@@ -1475,7 +1846,12 @@ pub async fn linux_pixiewps(
     e_nonce: Option<String>,
     seconds: Option<u64>,
 ) -> LinuxPixieResult {
-    pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, seconds.unwrap_or(45))
+    let secs = linux_cfg_seconds("linux.pixiewpsSeconds", seconds.unwrap_or(120));
+    tauri::async_runtime::spawn_blocking(move || {
+        pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, secs)
+    })
+    .await
+    .unwrap_or_else(|_| LinuxPixieResult { message: "join error".into(), ..Default::default() })
 }
 
 
@@ -1493,6 +1869,7 @@ fn valid_channel(ch: u8) -> bool {
 }
 
 fn linux_rf_status_blocking() -> LinuxResult {
+    let _guard = rf_guard();
     let busid = match antenna_busid() {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
@@ -1521,6 +1898,7 @@ pub async fn linux_rf_status() -> LinuxResult {
 }
 
 fn linux_set_channel_blocking(channel: u8) -> LinuxResult {
+    let _guard = rf_guard();
     if !valid_channel(channel) {
         return LinuxResult::fail(format!("❌ Canal inválido: {channel}"));
     }
@@ -1566,6 +1944,7 @@ fn airplay_blocking(
     source_mac: Option<String>,
     channel: Option<u8>,
 ) -> LinuxResult {
+    let _guard = rf_guard();
     let mode = mode.trim().to_lowercase();
     let bssid = bssid.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
     let client = client.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
@@ -1720,6 +2099,7 @@ fn capture_pcap_blocking(
     deauth_count: u16,
     client: Option<String>,
 ) -> LinuxCaptureResult {
+    let _guard = rf_guard();
     let bssid = bssid.trim().to_lowercase();
     if !valid_mac(&bssid) {
         return LinuxCaptureResult { message: "❌ BSSID inválido".into(), ..Default::default() };
@@ -1895,11 +2275,13 @@ BSS 48:22:54:88:29:d6(on wlan0)
         assert!(nets[0].wps_known);
         assert_eq!(nets[0].wps_version, "1.0");
         assert!(nets[0].wps_locked);
+        assert_eq!(nets[0].wps_state, Some(2));
         assert!(!nets[0].wps_seen);
         assert_eq!(nets[0].station_count, None);
         assert!(nets[1].wps_known);
         assert_eq!(nets[1].wps_version, "1.0");
         assert!(!nets[1].wps_locked);
+        assert_eq!(nets[1].wps_state, Some(2));
         assert!(!nets[1].wps_seen);
         assert!(!nets[2].wps_known);
         assert!(nets[2].wps_seen);
@@ -1924,6 +2306,23 @@ D8:85:5E:4D:74:34    5  -76  2.0  Yes            DIGIFIBRA-C4zF
         assert!(!w[0].wps_locked);
         assert!(w[1].wps_locked);
         assert_eq!(w[1].essid, "DIGIFIBRA-C4zF");
+    }
+
+    #[test]
+    fn wash_parses_json_lines() {
+        let text = r#"{"bssid":"aa:bb:cc:dd:ee:ff","essid":"TestNet","channel":6,"rssi":-50,"wps_version":16,"wps_state":2,"wps_locked":1,"wps_manufacturer":"ACME","wps_model_name":"X1","wps_device_name":"Router","wps_config_methods":"0x2688","wps_selected_registrar":"0x1","wps_device_password_id":"0x0004","wps_rf_bands":"0x1"}"#;
+        let w = parse_wash(text);
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].bssid, "aa:bb:cc:dd:ee:ff");
+        assert_eq!(w[0].essid, "TestNet");
+        assert_eq!(w[0].channel, 6);
+        assert_eq!(w[0].signal, -50);
+        assert_eq!(w[0].wps_version, "1.0");
+        assert!(w[0].wps_locked);
+        assert_eq!(w[0].wps_state, Some(2));
+        assert_eq!(w[0].wps_config_methods, Some(0x2688));
+        assert_eq!(w[0].wps_password_id, Some(0x0004));
+        assert!(w[0].wps_selected_registrar);
     }
 
     #[test]
@@ -2050,7 +2449,7 @@ let _ = std::fs::write(r"C:\Users\Public\linux_e2e.log", &log);
         log.push_str(&format!("WPS: {}\n", wps.message));
         log.push_str(&format!("  APs WPS: {}\n", wps.wps.len()));
 
-        let reaver = linux_reaver(TARGET.to_string(), target.channel, None, Some(false), Some(90)).await;
+        let reaver = linux_reaver(TARGET.to_string(), target.channel, None, Some(false), Some(90), None).await;
         log.push_str(&format!("REAVER: {}\n", reaver.message));
         log.push_str(&format!("  pin/psk presentes: {}/{}\n", reaver.pin.is_some(), reaver.psk.is_some()));
         log.push_str(&reaver.output);

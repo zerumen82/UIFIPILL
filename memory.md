@@ -9381,3 +9381,19 @@ NACK. D-04 sigue AP-side para ese PIN; necesita PIN
   regresión). Sin E2E con hardware (pendiente).
 - **Nota:** `cargo.lock` se actualizó y commiteó en `e387c84` (1.0.154);
   el bump `c38f4d5` no lo incluía.
+
+## 2026-12-29 (cont.331) - WPS Linux: parseo wash/iw, RF lock, tiempos config, merge frontend
+
+- **Problema atacado (continuación checkpoint):** detección WPS incompleta (16 APs / datos perdidos), ataques WPS demasiado cortos, y wiring de herramientas Linux.
+- **Backend (src-tauri/src/linux_engine.rs, sin commitear):**
+  - LinuxNetwork/LinuxWpsEntry ampliados con wps_config_methods, wps_password_id, wps_state, wps_selected_registrar (y signal en WPS). parse_iw_scan parsea Config methods (mapa nombres iw->bits 0x1008/0x1053), Device Password ID (0x1012), Wi-Fi Protected Setup State (0x1044), AP setup locked (0x1057) y Selected Registrar (0x1041). parse_wash soporta JSON (-j, una línea por AP, hex radix16, versión 0x10->"1.0", wps_locked==1) y texto en columnas fijas con fallback tolerante por espacios; wps_scan_blocking usa wash -j.
+  - rf_guard()/RF_LOCK aplicado a reaver/bully/pixiewps/airplay/capture/status/set_channel. reaver/bully aceptan antenna_id explícito (sin mutar LINUX_ANTENNA); linux_reaver_antenna/linux_bully_antenna delegan sin swap global. bully pasa -d cuando pixie=true.
+  - Tiempos desde config (linux_cfg_seconds, clamp 20..3600): reaver/bully/pixiewps por defecto 300/300/120; wrappers reaver/bully/pixiewps actualizados.
+  - Test añadido: wash_parses_json_lines; assert de wps_state en test iw WPS. Test hw linux_reaver actualizado a nueva firma (arg antenna).
+- **Config:** config/uifipill.json linux reaverSeconds/bullySeconds/pixiewpsSeconds = 300/300/120. app_config.rs test alineado a 300.
+- **usb_raw.rs:** ruta reaver USBIP usa linux.reaverSeconds default 300 y clamp 20..3600.
+- **tools_detect.rs:** bully/pixiewps marcados required=false (se ejecutan vía motor Linux).
+- **Frontend (src/app.js):** merge de linux_scan_networks en scanAllClientCounts conserva/actualiza WPS+station_count en redes ya vistas; se elimina el borrado de datos WPS de iw cuando wash no devuelve el AP (wash es ventana/banda parcial); mergeWpsEntries propaga wps_selected_registrar; doWashScan/wps scan usan segundos de config; ataques WPS (auto/manual/reaver/bully/pixiewps) usan linuxSeconds(...) (300/300/120 por defecto) en vez de 60/90/120 hardcodeados; linuxScanNetworks fusiona campos WPS/station_count; checkToolsStatus muestra linux_tools_check.
+- **Watchdog UI:** ATTACK_WATCHDOG_MS 10 min -> 30 min (evita liberar lock durante secuencia WPS larga).
+- **Verificación (evidencia real):** npm run lint OK (83 invokes / 38 onclicks / 84 handlers, 4/4 tests audit-wiring). npx vite build OK. cargo build --release OK (Finished release [optimized] en 4m 35s). cargo clippy --release --lib -- -D warnings OK (Finished release [optimized] en 2m 27s). cargo test --lib --no-run compila (Finished test [unoptimized + debuginfo]). cargo test --lib runtime falla con 0xc0000139 STATUS_ENTRYPOINT_NOT_FOUND (preexistente de entorno/manifest comctl32, documentado en cont.329b; no regresión de lógica).
+- **Pendiente:** E2E con hardware (wash -j en radio real, reaver/bully/pixiewps largos, merge WPS en tabla). Sin commit/push. Sin instalador.

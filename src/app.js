@@ -2328,12 +2328,32 @@ window.scanAllClientCounts = async function (manual) {
     const lr = await window.__invoke('linux_scan_networks');
     if (lr && lr.success && Array.isArray(lr.networks) && lr.networks.length) {
       const merged = [...(lastNets || [])];
-      const seen = new Set(merged.map(n => String(n.bssid || '').toUpperCase()));
+      const byKey = new Map(merged.map((n, i) => [String(n.bssid || '').toUpperCase(), i]));
       for (const n of lr.networks) {
         const k = String(n.bssid || '').toUpperCase();
-        if (!k || seen.has(k)) continue;
-        seen.add(k);
-        merged.push(n);
+        if (!k) continue;
+        if (byKey.has(k)) {
+          const cur = merged[byKey.get(k)] || {};
+          merged[byKey.get(k)] = {
+            ...cur,
+            ...n,
+            ssid: n.ssid || cur.ssid || '',
+            channel: n.channel || cur.channel || 0,
+            signal: (typeof n.signal === 'number' ? n.signal : cur.signal),
+            security: n.security || cur.security || '',
+            wps_known: n.wps_known || cur.wps_known || false,
+            wps_version: n.wps_version || cur.wps_version || '',
+            wps_locked: n.wps_locked || cur.wps_locked || false,
+            wps_config_methods: (typeof n.wps_config_methods === 'number') ? n.wps_config_methods : (cur.wps_config_methods ?? null),
+            wps_password_id: (typeof n.wps_password_id === 'number') ? n.wps_password_id : (cur.wps_password_id ?? null),
+            wps_state: (typeof n.wps_state === 'number') ? n.wps_state : (cur.wps_state ?? null),
+            wps_selected_registrar: n.wps_selected_registrar || cur.wps_selected_registrar || false,
+            station_count: (typeof n.station_count === 'number') ? n.station_count : cur.station_count,
+          };
+        } else {
+          byKey.set(k, merged.length);
+          merged.push(n);
+        }
       }
       nets = merged.filter(n => n && n.bssid && parseInt(n.channel) > 0);
       // Se descartan filas sintéticas de mediciones anteriores
@@ -2346,7 +2366,7 @@ window.scanAllClientCounts = async function (manual) {
       );
       lastNets.length = 0;
       lastNets.push(...clean);
-      log(`[clientes] Linux: ${lr.networks.length} red(s) de escaneo añadidas a la fuente de clientes.`, 'info');
+      log(`[clientes] Linux: ${lr.networks.length} red(s) de escaneo fusionadas (iw/WPS).`, 'info');
     }
   } catch (e) { log('[clientes] linux_scan_networks: ' + e, 'warn'); }
   // Nueva medición = no heredar resultados viejos. Sin `per_network`, las redes
@@ -2454,23 +2474,14 @@ window.scanAllClientCounts = async function (manual) {
     if (!window._clientsCancel) {
       if (status) status.textContent = '⏳ clientes: WPS (wash)…';
       try {
-        const wr = await window.__invoke('linux_wps_scan', { seconds: 20 });
+        const wpsSecs = Math.max(20, parseInt((window._appConfig && window._appConfig.linux && window._appConfig.linux.wpsSeconds) || 30, 10) || 30);
+        const wr = await window.__invoke('linux_wps_scan', { seconds: wpsSecs });
         if (wr && wr.success && Array.isArray(wr.wps)) {
           wps = wr.wps;
-          log(`[wps] Linux wash: ${wps.length} AP(s) con WPS.`, 'ok');
-          // wash sólo devuelve APs con WPS: los demás pasan a «–», no a
-          // «sin WPS» (no hay IE que lo demuestre).
-          const seen = new Set(wps.map(e => String(e.bssid || '').toUpperCase()));
-          scannedKeys.forEach(k => {
-            if (seen.has(k)) return;
-            delete (window._wpsInfo || {})[k];
-            const m = (lastNets || []).find(x => String(x.bssid || '').toUpperCase() === k);
-            if (m) {
-              delete m.wps_known; delete m.wps_version; delete m.wps_locked;
-              delete m.wps_config_methods; delete m.wps_password_id;
-              delete m.wps_state; delete m.wps_seen;
-            }
-          });
+          const iwWps = (lastNets || []).filter(n => n && n.wps_known).length;
+          log(`[wps] Linux wash: ${wps.length} AP(s) con WPS (iw ya detectó ${iwWps} con IE WPS).`, 'ok');
+          // No borrar datos WPS de iw: wash sólo cubre una ventana/banda y
+          // devolver menos APs no significa "sin WPS".
         } else {
           lastMsg = (wr && wr.message) || 'sin WPS';
           log(`[wps] Linux wash: ${lastMsg}`, 'warn');
@@ -2537,25 +2548,8 @@ window.scanAllClientCounts = async function (manual) {
     // capturados; sin segunda sesión WinUSB — cont. 70).
     const wpsList = (r && Array.isArray(r.wps)) ? r.wps : [];
     const wpsSeen = (r && Array.isArray(r.wps_seen)) ? r.wps_seen : [];
-    // Poda al fusionar (cont. 111, espejo de clientes cont. 83): si ESTA
-    // captura pasiva produjo datos WPS, lo de escaneos anteriores de los
-    // BSSID escaneados que hoy no salieron se borra; si no, la columna
-    // mostraría un WPS viejo como si fuera de esta medición.
-    if (wpsList.length || wpsSeen.length) {
-      const freshWps = new Set();
-      wpsList.forEach(e => { const k = String(e.bssid || '').toUpperCase(); if (k) freshWps.add(k); });
-      wpsSeen.forEach(k0 => { const k = String(k0 || '').toUpperCase(); if (k) freshWps.add(k); });
-      window._wpsInfo = window._wpsInfo || Object.create(null);
-      scannedKeys.forEach(k => {
-        if (freshWps.has(k)) return;
-        delete window._wpsInfo[k];
-        const m = (lastNets || []).find(x => String(x.bssid || '').toUpperCase() === k);
-        if (m) {
-          delete m.wps_known; delete m.wps_version; delete m.wps_locked;
-          delete m.wps_config_methods; delete m.wps_password_id; delete m.wps_state; delete m.wps_seen;
-        }
-      });
-    }
+    // No podar WPS detectado por iw: wash cubre solo una ventana/banda y su
+    // ausencia no demuestra "sin WPS". Sólo fusionamos lo positivo.
     if (wpsList.length) {
       mergeWpsEntries(wpsList);
       const wok = wpsList.filter(e => e.wps_version && !e.wps_locked).length;
@@ -2646,6 +2640,11 @@ async function clientsScanBudgetText() {
 function setClientsStatus(txt) {
   const el = $('clients-scan-status');
   if (el) el.textContent = txt || '';
+}
+function linuxSeconds(key, fallback) {
+  const v = window._appConfig && window._appConfig.linux && window._appConfig.linux[key];
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n > 0 ? Math.max(20, Math.min(3600, n)) : fallback;
 }
 function clearAutoMeasureTimer() {
   if (window._autoMeasureTimer !== null && window._autoMeasureTimer !== undefined) {
@@ -2866,7 +2865,7 @@ window.scanAndAutoAttack = async function () {
 let _attackBusy = false;
 let _attackWatchdog = null;
 const ATTACK_BTN_SEL = '#tab-attack .atk-btn';
-const ATTACK_WATCHDOG_MS = 10 * 60 * 1000;
+const ATTACK_WATCHDOG_MS = 30 * 60 * 1000;
 
 // El watchdog NO debe dispararse mientras la UI espera la confirmación del
 // usuario (medido 2026-11-22: un modal abierto 35 min liberó el lock a los 10).
@@ -2882,7 +2881,7 @@ function armAttackWatchdog() {
       armAttackWatchdog();
       return;
     }
-    log('Watchdog: ataque sin respuesta 10 min — liberando lock de UI.', 'warn');
+    log('Watchdog: ataque sin respuesta 30 min — liberando lock de UI.', 'warn');
     currentAttackId = null;
     // 1.0.107 último recurso: sin esto, si la orquestación quedó esperando
     // un evento que nunca llega, el single-flight bloquea todo Atacar
@@ -3098,7 +3097,7 @@ window.wpsBrute = async function () {
   setAttackRunning(true, 'Linux: reaver en curso…');
   try {
     const r = await window.__invoke('linux_reaver', {
-      bssid, channel: ch, pin: null, pixie: false, seconds: 90,
+      bssid, channel: ch, pin: null, pixie: false, seconds: linuxSeconds('reaverSeconds', 300),
     });
     if (r && r.output) logToolOutput('reaver', r.output, r.success ? 'ok' : 'info');
     if (r && r.message) log('[linux] ' + r.message, r.success ? 'ok' : 'warn');
@@ -3265,6 +3264,7 @@ function mergeWpsEntries(entries) {
       match.wps_config_methods = (typeof e.wps_config_methods === 'number') ? e.wps_config_methods : null;
       match.wps_password_id = (typeof e.wps_password_id === 'number') ? e.wps_password_id : null;
       match.wps_state = (typeof e.wps_state === 'number') ? e.wps_state : null;
+      match.wps_selected_registrar = !!e.wps_selected_registrar;
       if (!match.ssid && (e.essid || e.ssid)) match.ssid = e.essid || e.ssid;
       if (!match.channel && e.channel) match.channel = e.channel;
     }
@@ -3291,7 +3291,8 @@ window.doWashScan = async function () {
   try {
     // Linux-only: wash en WSL2 sobre la antena USB RT73 (2,4 GHz).
     // No hay fallback Npcap/Windows.
-    const r = await window.__invoke('linux_wps_scan', { seconds: ch ? 20 : 30 });
+    const wpsSecs = Math.max(20, parseInt((window._appConfig && window._appConfig.linux && window._appConfig.linux.wpsSeconds) || 30, 10) || 30);
+    const r = await window.__invoke('linux_wps_scan', { seconds: ch ? wpsSecs : Math.max(wpsSecs, 30) });
     const all = (r && r.wps) || [];
     const entries = ch ? all.filter(e => parseInt(e.channel) === ch) : all;
     const n = entries.length;
@@ -3562,7 +3563,22 @@ window.checkToolsStatus = async function () {
       ${ready}/${total} herramientas listas ${ready === total ? '✅' : '⚠️ algunas faltan'}
     </p>`;
 
-    body.innerHTML = html + summary;
+    let linuxHtml = '';
+    try {
+      const lt = await window.__invoke('linux_tools_check');
+      if (lt) {
+        const items = [['reaver', lt.reaver], ['bully', lt.bully], ['pixiewps', lt.pixiewps], ['wash', lt.wash], ['airodump-ng', lt.airodump_ng], ['iw', lt.iw]];
+        linuxHtml = '<div style="margin-top:8px;font-size:11px;color:var(--muted)"><b>Linux (WSL ' + esc((window._appConfig && window._appConfig.linux && window._appConfig.linux.distro) || 'uifipill-wps') + ')</b></div>';
+        for (const [name, ok] of items) {
+          linuxHtml += `<div class="tool-row"><span class="tool-dot ${ok ? 'ok' : 'miss'}"></span><span class="tool-name">${esc(name)}</span><span class="tool-path">${ok ? 'instalado en WSL' : 'falta en WSL (instálalo en la distro Linux)'}</span><span class="tool-ver">${ok ? 'OK' : '—'}</span></div>`;
+        }
+        if (lt.message) linuxHtml += `<p style="font-size:11px;color:${items.every(([,ok])=>ok)?'var(--green)':'var(--orange)'};margin-top:4px">${esc(lt.message)}</p>`;
+      }
+    } catch (e) {
+      linuxHtml = `<p style="font-size:11px;color:var(--muted);margin-top:6px">Linux tools: no comprobado (${esc(String(e))})</p>`;
+    }
+
+    body.innerHTML = html + summary + linuxHtml;
     log(`Detectadas ${ready}/${total} herramientas listas.${ready < total ? ' Instala las faltantes con los hints mostrados.' : ''}`, ready < total ? 'warn' : 'ok');
   } catch (err) {
     body.innerHTML = `<p style="font-size:11.5px;color:var(--red)">Error consultando herramientas: ${esc(err)}</p>`;
@@ -3711,7 +3727,7 @@ window.doWpsPixieDust = async function () {
   updateProgress(10, 'WPS Pixie (Linux/reaver -K 1)...');
   setAttackRunning(true, 'Linux: reaver Pixie en curso…');
   try {
-    const r = await window.__invoke('linux_reaver', { bssid, channel, pin: null, pixie: true, seconds: 90 });
+    const r = await window.__invoke('linux_reaver', { bssid, channel, pin: null, pixie: true, seconds: linuxSeconds('reaverSeconds', 300) });
     if (r && r.output) logToolOutput('reaver-pixie', r.output, r.success ? 'ok' : 'info');
     if (r && r.message) log('[linux] ' + r.message, r.success ? 'ok' : 'warn');
     renderWpsResult((r && r.output) || '');
@@ -4247,15 +4263,17 @@ window.simpleAttack = async function () {
         const pinRaw = valOrEmpty($('mx-pin')?.value || '');
         const manualPin = /^\d{7,8}$/.test(pinRaw) ? pinRaw : null;
         if (pinRaw && !manualPin) log('[WPS] PIN de mx-pin invalido (7 u 8 digitos); se ignora.', 'warn');
+        const reaverSecs = linuxSeconds('reaverSeconds', 300);
+        const bullySecs = linuxSeconds('bullySeconds', 300);
         const attempts = [];
         if (manualPin) {
-          attempts.push({ tool: 'reaver', pin: manualPin, pixie: false, seconds: 120, label: `Reaver PIN manual ${manualPin}` });
-          attempts.push({ tool: 'reaver', pin: manualPin, pixie: true, seconds: 90, label: `Reaver PIN manual ${manualPin} + Pixie` });
-          attempts.push({ tool: 'bully', pin: manualPin, pixie: false, seconds: 120, label: `Bully PIN manual ${manualPin}` });
+          attempts.push({ tool: 'reaver', pin: manualPin, pixie: false, seconds: reaverSecs, label: `Reaver PIN manual ${manualPin}` });
+          attempts.push({ tool: 'reaver', pin: manualPin, pixie: true, seconds: reaverSecs, label: `Reaver PIN manual ${manualPin} + Pixie` });
+          attempts.push({ tool: 'bully', pin: manualPin, pixie: false, seconds: bullySecs, label: `Bully PIN manual ${manualPin}` });
         } else {
-          attempts.push({ tool: 'reaver', pin: null, pixie: true, seconds: 90, label: 'Reaver Pixie Dust' });
-          if (wpsMode) attempts.push({ tool: 'reaver', pin: null, pixie: false, seconds: 60, label: 'Reaver PIN sin Pixie (2a pasada)' });
-          attempts.push({ tool: 'bully', pin: null, pixie: false, seconds: 90, label: 'Bully online' });
+          attempts.push({ tool: 'reaver', pin: null, pixie: true, seconds: reaverSecs, label: 'Reaver Pixie Dust' });
+          if (wpsMode) attempts.push({ tool: 'reaver', pin: null, pixie: false, seconds: reaverSecs, label: 'Reaver PIN sin Pixie (2a pasada)' });
+          attempts.push({ tool: 'bully', pin: null, pixie: false, seconds: bullySecs, label: 'Bully online' });
         }
         let wpsGot = false;
         for (const at of attempts) {
@@ -4302,7 +4320,7 @@ window.simpleAttack = async function () {
             try {
               const pr = await window.__invoke('linux_pixiewps', {
                 bssid, channel: ch || 0, pke, pkr, ehash1, ehash2, authkey,
-                e_nonce: nonce || null, seconds: 120
+                e_nonce: nonce || null, seconds: linuxSeconds('pixiewpsSeconds', 120)
               });
               try { if (pr && pr.output) renderWpsResult(pr.output); } catch (e) {}
               if (pr && pr.pin) {
@@ -5236,7 +5254,7 @@ window.doWslReaver = async function () {
   if (!t.bssid) { log('Reaver cancelado: escribe el BSSID de TU ap.', 'warn'); return; }
   log(`>>> Linux: reaver 60s contra ${t.bssid} (AP propio)…`, 'info');
   try {
-    const r = await window.__invoke('linux_reaver', { bssid: t.bssid, channel: t.channel, pin: null, pixie: false, seconds: 60 });
+    const r = await window.__invoke('linux_reaver', { bssid: t.bssid, channel: t.channel, pin: null, pixie: false, seconds: linuxSeconds('reaverSeconds', 300) });
     if (r && r.output) logToolOutput('reaver', r.output, r.success ? 'ok' : 'info');
     if (r && r.message) log('[linux] ' + r.message, r.success ? 'ok' : 'warn');
     renderWpsResult((r && r.output) || '');
@@ -5807,6 +5825,14 @@ window.linuxScanNetworks = async function () {
           channel: n.channel || prev.channel,
           signal: (n.signal != null && n.signal !== 0) ? n.signal : prev.signal,
           security: n.security || prev.security || '',
+          wps_known: n.wps_known || prev.wps_known || false,
+          wps_version: n.wps_version || prev.wps_version || '',
+          wps_locked: n.wps_locked || prev.wps_locked || false,
+          wps_config_methods: (typeof n.wps_config_methods === 'number') ? n.wps_config_methods : (prev.wps_config_methods ?? null),
+          wps_password_id: (typeof n.wps_password_id === 'number') ? n.wps_password_id : (prev.wps_password_id ?? null),
+          wps_state: (typeof n.wps_state === 'number') ? n.wps_state : (prev.wps_state ?? null),
+          wps_selected_registrar: n.wps_selected_registrar || prev.wps_selected_registrar || false,
+          station_count: (typeof n.station_count === 'number') ? n.station_count : prev.station_count,
           source: 'linux',
         });
       });
@@ -6208,7 +6234,8 @@ window.doAicWpsScan = async function () {
 
 window.doWpsScanAny = async function () {
   try {
-    const r = await window.__invoke('linux_wps_scan', { seconds: 30 });
+    const wpsSecs = Math.max(20, parseInt((window._appConfig && window._appConfig.linux && window._appConfig.linux.wpsSeconds) || 30, 10) || 30);
+    const r = await window.__invoke('linux_wps_scan', { seconds: wpsSecs });
     if (r && r.output) logToolOutput('wash', r.output, 'info');
     if (r && r.message) log('[linux] ' + r.message, r.success ? 'ok' : 'warn');
     const list = (r && r.wps) || [];
@@ -6534,7 +6561,7 @@ window.mxReaverPixie = async function () {
   log(`[WPS] Reaver Pixie Linux contra ${t.ssid || t.bssid} CH${t.channel || '?'}.`, 'warn');
   showProgress(true); setAttackRunning(true, 'Reaver Pixie (Linux).');
   try {
-    const r = await window.__invoke('linux_reaver', { bssid: t.bssid, channel: t.channel || 0, pin: null, pixie: true, seconds: 120 });
+    const r = await window.__invoke('linux_reaver', { bssid: t.bssid, channel: t.channel || 0, pin: null, pixie: true, seconds: linuxSeconds('reaverSeconds', 300) });
     return await handleWpsToolResult(r, t, 'reaver-pixie');
   } catch (e) { log('[WPS] ' + e, 'error'); return false; }
   finally {
@@ -6554,7 +6581,7 @@ window.mxReaverPin = async function () {
   log(`[WPS] Reaver PIN Linux contra ${t.ssid || t.bssid} CH${t.channel || '?'}.`, 'warn');
   showProgress(true); setAttackRunning(true, 'Reaver PIN (Linux).');
   try {
-    const r = await window.__invoke('linux_reaver', { bssid: t.bssid, channel: t.channel || 0, pin, pixie: false, seconds: 120 });
+    const r = await window.__invoke('linux_reaver', { bssid: t.bssid, channel: t.channel || 0, pin, pixie: false, seconds: linuxSeconds('reaverSeconds', 300) });
     return await handleWpsToolResult(r, t, 'reaver-pin');
   } catch (e) { log('[WPS] ' + e, 'error'); return false; }
   finally {
@@ -6572,7 +6599,7 @@ window.mxBullyPixie = async function () {
   log(`[WPS] Bully Pixie Linux contra ${t.ssid || t.bssid} CH${t.channel || '?'}.`, 'warn');
   showProgress(true); setAttackRunning(true, 'Bully Pixie (Linux).');
   try {
-    const r = await window.__invoke('linux_bully', { bssid: t.bssid, channel: t.channel || 0, pin: null, pixie: true, seconds: 120 });
+    const r = await window.__invoke('linux_bully', { bssid: t.bssid, channel: t.channel || 0, pin: null, pixie: true, seconds: linuxSeconds('bullySeconds', 300) });
     return await handleWpsToolResult(r, t, 'bully-pixie');
   } catch (e) { log('[WPS] ' + e, 'error'); return false; }
   finally {
@@ -6592,7 +6619,7 @@ window.mxBullyPin = async function () {
   log(`[WPS] Bully PIN Linux contra ${t.ssid || t.bssid} CH${t.channel || '?'}.`, 'warn');
   showProgress(true); setAttackRunning(true, 'Bully PIN (Linux).');
   try {
-    const r = await window.__invoke('linux_bully', { bssid: t.bssid, channel: t.channel || 0, pin, pixie: false, seconds: 120 });
+    const r = await window.__invoke('linux_bully', { bssid: t.bssid, channel: t.channel || 0, pin, pixie: false, seconds: linuxSeconds('bullySeconds', 300) });
     return await handleWpsToolResult(r, t, 'bully-pin');
   } catch (e) { log('[WPS] ' + e, 'error'); return false; }
   finally {
@@ -6613,7 +6640,7 @@ window.mxPixiewps = async function () {
     const r = await window.__invoke('linux_pixiewps', {
       bssid: t.bssid, channel: t.channel || 0,
       pke: null, pkr: null, ehash1: null, ehash2: null, authkey: null, e_nonce: null,
-      seconds: 120
+      seconds: linuxSeconds('pixiewpsSeconds', 120)
     });
     return await handleWpsToolResult(r, t, 'pixiewps');
   } catch (e) { log('[WPS] ' + e, 'error'); return false; }

@@ -54,8 +54,9 @@
     "distro": "uifipill-wps",
     "antennaId": "a69c:8d83",
     "autoReaver": true,
-    "reaverSeconds": 45,
-    "bullySeconds": 45,
-    "pixiewpsSeconds": 45
+    "reaverSeconds": 300,
+    "bullySeconds": 300,
+    "pixiewpsSeconds": 120,
+    "wpsSeconds": 30
   }
 }

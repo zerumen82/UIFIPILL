@@ -2120,7 +2120,7 @@ pub async fn aic_wps_probe(
         }
         let antenna = if freq < 3000 { "148f:2573" } else { "a69c:8d83" };
         let channel = freq_to_channel(freq);
-        let secs = crate::app_config::num("linux.reaverSeconds", 90).clamp(20, 300);
+        let secs = crate::app_config::num("linux.reaverSeconds", 300).clamp(20, 3600);
         let r = crate::linux_engine::linux_reaver_antenna(
             bssid.clone(),
             channel,
