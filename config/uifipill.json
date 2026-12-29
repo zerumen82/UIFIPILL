@@ -55,6 +55,7 @@
     "antennaId": "a69c:8d83",
     "autoReaver": true,
     "reaverSeconds": 90,
-    "bullySeconds": 90
+    "bullySeconds": 90,
+    "pixiewpsSeconds": 90
   }
 }

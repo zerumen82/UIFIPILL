@@ -153,6 +153,8 @@ pub fn run() {
             linux_engine::linux_reaver_auto,
             linux_engine::linux_bully,
             linux_engine::linux_bully_auto,
+            linux_engine::linux_pixiewps,
+            linux_engine::linux_pixiewps_auto,
             linux_engine::linux_cancel,
             linux_engine::export_console_log,
         ])

@@ -143,7 +143,7 @@ const TOOL_LIST: &[(&str, bool)] = &[
     // WPS brute-force opcional (fallback externo/WSL, no bloquea)
     ("bully.exe", true), // bully ahora se ejecuta vía motor Linux (linux_bully); en Windows el .exe no es necesario
     // Pixie Dust helper opcional
-    ("pixiewps.exe", false),
+    ("pixiewps.exe", true), // pixiewps ahora se ejecuta vía motor Linux (linux_pixiewps)
     // aircrack-ng suite (captura + inyeccion + rogue AP)
     ("airodump-ng.exe", true),
     ("aireplay-ng.exe", true),

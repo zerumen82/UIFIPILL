@@ -1243,6 +1243,179 @@ pub async fn linux_bully(
 
 
 #[derive(Serialize, Default)]
+pub struct LinuxPixieResult {
+    pub success: bool,
+    pub pin: Option<String>,
+    pub psk: Option<String>,
+    pub message: String,
+    pub output: String,
+}
+
+/// Extrae el PIN de la salida de pixiewps (líneas `[+] PIN found: 12345670` / `WPS PIN: 12345670`).
+fn parse_pixiewps_output(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let t = line.trim();
+        for token in ["PIN found", "WPS PIN:"] {
+            if let Some(rest) = t.split(token).nth(1) {
+                let v = rest
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_matches(':')
+                    .trim_matches('\'')
+                    .trim();
+                if v.len() >= 7 && v.chars().all(|c| c.is_ascii_digit()) {
+                    return Some(v.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Ataque WPS Pixie offline con pixiewps en Linux.
+///
+/// pixiewps es puramente offline: no necesita interfaz WiFi ni canal, solo los
+/// valores capturados de un intercambio WPS (PKE, PKR, E-Hash1, E-Hash2,
+/// AuthKey y opcionalmente E-Nonce). Los campos `bssid`/`channel` se aceptan
+/// por consistencia con el resto de herramientas WPS y se informan en el
+/// mensaje, pero no se pasan al binario.
+#[allow(clippy::too_many_arguments)]
+/// Justificación: mapea 1:1 a los parámetros de pixiewps (PKE/PKR/E-Hash1/2/AuthKey/E-Nonce)
+/// más objetivo y timeout; un struct no aportaría claridad y complicaría la firma desde Tauri.
+fn pixiewps_blocking(
+    bssid: Option<String>,
+    channel: Option<u8>,
+    pke: Option<String>,
+    pkr: Option<String>,
+    ehash1: Option<String>,
+    ehash2: Option<String>,
+    authkey: Option<String>,
+    e_nonce: Option<String>,
+    seconds: u64,
+) -> LinuxPixieResult {
+    let secs = seconds.clamp(20, 300);
+    let target = bssid.as_deref().unwrap_or("(sin objetivo)");
+    let ch = channel.map(|c| c.to_string()).unwrap_or_else(|| "auto".to_string());
+
+    // Parámetros obligatorios de pixiewps.
+    let missing: Vec<&str> = [
+        ("PKE", pke.as_deref()),
+        ("PKR", pkr.as_deref()),
+        ("E-Hash1", ehash1.as_deref()),
+        ("E-Hash2", ehash2.as_deref()),
+        ("AuthKey", authkey.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(name, v)| v.is_none().then_some(name))
+    .collect();
+    if !missing.is_empty() {
+        return LinuxPixieResult {
+            success: false,
+            message: format!(
+                "❌ pixiewps necesita los valores capturados del intercambio WPS (faltan: {}) \
+                 Captura primero M2/M4 con reaver/bully o con captura pasiva, luego pasa pke/pkr/ehash1/ehash2/authkey.",
+                missing.join(", ")
+            ),
+            ..Default::default()
+        };
+    }
+
+    let mut args: Vec<String> = Vec::new();
+    args.push(format!("-e {}", pke.as_deref().unwrap()));
+    args.push(format!("-r {}", pkr.as_deref().unwrap()));
+    args.push(format!("-s {}", ehash1.as_deref().unwrap()));
+    args.push(format!("-z {}", ehash2.as_deref().unwrap()));
+    args.push(format!("-a {}", authkey.as_deref().unwrap()));
+    if let Some(n) = e_nonce.as_deref().filter(|s| !s.is_empty()) {
+        args.push(format!("-n {n}"));
+    }
+
+    let (cancel_file, cancel_wsl) = linux_cancel_paths();
+    let _ = std::fs::remove_file(&cancel_file);
+    let args_joined = args.join(" ");
+    let script = format!(
+        "timeout {secs} pixiewps {args_joined} 2>&1 & ppid=$!; \
+         while kill -0 $ppid 2>/dev/null; do \
+           if [ -f '{cancel_wsl}' ]; then kill $ppid 2>/dev/null; echo PIXIEWPS_CANCELADO; break; fi; \
+           sleep 1; \
+         done; \
+         wait $ppid 2>/dev/null; {}",
+        detach_script("")
+    );
+
+    match run_script(&script) {
+        Ok(out) => {
+            if out.contains("SIN_ANTENA") {
+                return LinuxPixieResult {
+                    message: sin_antena_message(&out),
+                    output: out.clone(),
+                    ..Default::default()
+                };
+            }
+            let cancelled = out.contains("PIXIEWPS_CANCELADO");
+            let pin = parse_pixiewps_output(&out);
+            let success = pin.is_some();
+            if out.contains("not found") || out.contains("PIN not found") {
+                return LinuxPixieResult {
+                    success: false,
+                    message: format!("❌ pixiewps no pudo recuperar el PIN contra {target} CH{ch} (ver salida)"),
+                    output: out,
+                    ..Default::default()
+                };
+            }
+            let message = if let Some(p) = &pin {
+                format!("🔑 PIN recuperado por pixiewps: {p} contra {target} CH{ch}")
+            } else if cancelled {
+                "⏹ pixiewps cancelado por el usuario (Detener).".into()
+            } else {
+                format!("⚠️ pixiewps sin PIN en {secs}s contra {target} CH{ch} (ver salida)")
+            };
+            LinuxPixieResult { success, pin, psk: None, message, output: out }
+        }
+        Err(e) => LinuxPixieResult { message: e, ..Default::default() },
+    }
+}
+
+/// 1.0.155: ataque WPS Pixie offline con pixiewps en Linux (acotado por `seconds`, 20-300 s).
+#[allow(clippy::too_many_arguments)]
+/// Justificación: idéntica a `pixiewps_blocking`; expone los parámetros de pixiewps 1:1 desde Tauri.
+#[command]
+pub async fn linux_pixiewps_auto(
+    bssid: Option<String>,
+    channel: Option<u8>,
+    pke: Option<String>,
+    pkr: Option<String>,
+    ehash1: Option<String>,
+    ehash2: Option<String>,
+    authkey: Option<String>,
+    e_nonce: Option<String>,
+    seconds: Option<u64>,
+) -> LinuxPixieResult {
+    pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, seconds.unwrap_or(90))
+}
+
+/// 1.0.155: ataque WPS Pixie offline con pixiewps en Linux (acotado por `seconds`, 20-300 s).
+#[allow(clippy::too_many_arguments)]
+/// Justificación: idéntica a `pixiewps_blocking`; expone los parámetros de pixiewps 1:1 desde Tauri.
+#[command]
+pub async fn linux_pixiewps(
+    bssid: Option<String>,
+    channel: Option<u8>,
+    pke: Option<String>,
+    pkr: Option<String>,
+    ehash1: Option<String>,
+    ehash2: Option<String>,
+    authkey: Option<String>,
+    e_nonce: Option<String>,
+    seconds: Option<u64>,
+) -> LinuxPixieResult {
+    pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, seconds.unwrap_or(90))
+}
+
+
+
+#[derive(Serialize, Default)]
 pub struct LinuxCaptureResult {
     pub success: bool,
     pub message: String,
