@@ -9397,3 +9397,36 @@ NACK. D-04 sigue AP-side para ese PIN; necesita PIN
 - **Watchdog UI:** ATTACK_WATCHDOG_MS 10 min -> 30 min (evita liberar lock durante secuencia WPS larga).
 - **Verificación (evidencia real):** npm run lint OK (83 invokes / 38 onclicks / 84 handlers, 4/4 tests audit-wiring). npx vite build OK. cargo build --release OK (Finished release [optimized] en 4m 35s). cargo clippy --release --lib -- -D warnings OK (Finished release [optimized] en 2m 27s). cargo test --lib --no-run compila (Finished test [unoptimized + debuginfo]). cargo test --lib runtime falla con 0xc0000139 STATUS_ENTRYPOINT_NOT_FOUND (preexistente de entorno/manifest comctl32, documentado en cont.329b; no regresión de lógica).
 - **Pendiente:** E2E con hardware (wash -j en radio real, reaver/bully/pixiewps largos, merge WPS en tabla). Sin commit/push. Sin instalador.
+
+## 2026-12-29 (cont.332) - 1.0.159: UI Normal/WPS only, logs reales, capture streaming, commit/push, instalador
+
+- **UI simplificada (index.html, src/app.js):** eliminados `#more-attacks`,
+  `#linux-engine-panel`, Pwnagotchi, Rescanar y botones de escaneo extra
+  (scanRescan/scanClients/scanWps y paradas); modos solo **Normal** (default)
+  y **WPS**. El modo WPS fuerza el ataque y muestra input PIN opcional
+  (`#mx-pin`); el modo Normal no ejecuta nada extra. Se conservan ocultos
+  `#autoClientsChk`, `#auto-hunt-toggle`, `#attack-compat` (auditoría).
+- **Logs reales:** `logToolOutput` emite la salida completa del tool (sin
+  truncar a 24 líneas); `exportLogs` agrega
+  `=== Salida completa: <tag> ===` + `window._lastToolOutput.text`;
+  el listener `linux-output` hace `liveAppend` por línea
+  (stdout/stderr).
+- **Capture (`src-tauri/src/linux_engine.rs`, `capture_pcap_blocking`):**
+  deauth ya no redirige a `/tmp/uifipill_deauth.log` (streaming);
+  airodump-ng corre en background avec `timeout {secs}` y watcher
+  cancelado por fichero `{cancel_wsl}` (pkill + kill del pid);
+  se conservan `CAP_FILE=` / `COPIED=1|0` y copia al output WSL.
+- **Versión:** 1.0.158 → 1.0.159 en `package.json`, `src-tauri/Cargo.toml`,
+  `src-tauri/tauri.conf.json`, `Cargo.lock`.
+- **Commit/push:** `004593c` "Integrate Linux-only attack suite: Normal/WPS
+  modes, reaver/bully/pixiewps, real live logs, remove extra buttons/panels;
+  bump to 1.0.159" pusheado a origin/master.
+- **Instalador:** `UIFIPILL_1.0.159_x64-setup.exe` (72.413.518 B,
+  SHA256 `A1F1BD21...AE88D3FA2A8`, 29/12) en
+  `src-tauri/target/release/bundle/nsis/`, **no instalado** (instalado
+  sigue 1.0.158).
+- **Verificación:** `npm run lint` OK (83 invokes / 15 onclicks / 84
+  handlers, 4/4 policy), `npx vite build` OK, `cargo build --release` 0
+  warnings, `cargo test --lib --no-run` compila (harness runtime
+  `0xc0000139` preexistente de entorno, no regresión).
+- **Pendiente:** E2E con hardware.

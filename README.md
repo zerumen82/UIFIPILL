@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)](#requisitos)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2-orange?logo=tauri)](#arquitectura)
 [![Frontend](https://img.shields.io/badge/frontend-Vanilla%20JS-F7DF1E?logo=javascript)](#arquitectura)
-[![Version](https://img.shields.io/badge/version-1.0.154-0a7)](#instalación)
+[![Version](https://img.shields.io/badge/version-1.0.159-0a7)](#instalación)
 [![License](https://img.shields.io/badge/license-unspecified-lightgrey)](#licencia-y-política)
 [![Scope](https://img.shields.io/badge/scope-authorized)](#política-de-uso)
 
@@ -232,19 +232,19 @@ no fake · local-first · **bitácora `memory.md`** · verificación tras tocar 
 Instalador **NSIS** generado en `src-tauri/target/release/bundle/nsis/`:
 
 ```
-UIFIPILL_1.0.147_x64-setup.exe
+UIFIPILL_1.0.159_x64-setup.exe
 ```
 
-**Nota 2026-12-28:** el código en árbol de trabajo es **1.0.153** (WIP sobre 1.0.150: WPS/station_count desde `iw scan` en la tabla, % dBm, auto-rescan 30 s, UI simplificada). Instalado: **1.0.150**.
+**Nota 2026-12-29:** el código en árbol de trabajo es **1.0.159** (UI simplificada a modos Normal/WPS, logs con salida completa del tool, captura con salida en vivo). Instalado: **1.0.158** (el instalador 1.0.159 no se instaló).
 
-Último instalador generado (72.778.080 B, SHA256 `36D33BBF...`, 25/12),
+Último instalador generado (72.413.518 B, SHA256 `A1F1BD21...`, 29/12),
 **sin instalar**. Instala
 `uifipill.exe` + `send_assoc.exe` + recursos (`tools/`, `driver_re/usb_tx/...`,
 `aic_fw.exe`, `aic_deauth.ps1`, paquete WinUSB AIC, Npcap runtime, DLLs). NSIS
 **aplana** recursos en `<inst>\_up_\...` (cubierto por `install_dirs` /
-`resolve_bin_abs` / `usb_tx_root`). Instalado en esta máquina: **1.0.140**
-(`e4be0bc`). La versión actual del
-código es **1.0.153** (WIP; base 1.0.150: RF exclusivamente motor Linux WSL2). Las rutas Npcap/AIC WinUSB/USB raw están retiradas/deshabilitadas. Se empaqueta con `npx tauri build --bundles nsis`.
+`resolve_bin_abs` / `usb_tx_root`). Instalado en esta máquina: **1.0.158**.
+La versión actual del
+código es **1.0.159**. Las rutas Npcap/AIC WinUSB/USB raw están retiradas/deshabilitadas. Se empaqueta con `npx tauri build --bundles nsis`.
 
 ---
 

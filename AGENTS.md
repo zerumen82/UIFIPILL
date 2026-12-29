@@ -1,5 +1,23 @@
 # AGENTS.md — UIFIPILL Project
 
+> **NOTA 2026-12-29 (versión 1.0.159: UI Normal/WPS only, logs reales, capture streaming):**
+> UI simplificado a modos **Normal** (default) y **WPS**: eliminados
+> `#more-attacks`, `#linux-engine-panel`, Pwnagotchi, Rescanar y botones de
+> escaneo extra. El modo WPS fuerza el ataque y muestra input PIN opcional
+> (`#mx-pin`); el modo Normal no ejecuta nada extra. Se conservan ocultos
+> `#autoClientsChk`, `#auto-hunt-toggle` y `#attack-compat` (auditoría).
+> Logs reales: `logToolOutput` emite la salida completa del tool (sin
+> truncar a 24 líneas); `exportLogs` agrega
+> `=== Salida completa: <tag> ===` + `window._lastToolOutput.text`;
+> el listener `linux-output` hace `liveAppend` por línea (stdout/stderr).
+> El script de captura (`capture_pcap_blocking`) ya no redirige deauth a
+> fichero y corre airodump en background con watcher cancelado.
+> Versión 1.0.159 en manifests; commit `004593c`, push a origin/master.
+> Instalador `UIFIPILL_1.0.159_x64-setup.exe` (72.413.518 B,
+> SHA256 `A1F1BD21...`, 29/12) en
+> `src-tauri/target/release/bundle/nsis/`, **no instalado** (instalado
+> sigue 1.0.158).
+
 > **NOTA 2026-12-25 (versión 1.0.147: reaver/AIC OK + parche driver + soft-reset + default AIC):**
 > 1.0.144 fija la causa real de «reaver con AIC no asocia»: el `aic8800_fdrv`
 > estaba compilado sin `CONFIG_RWNX_MON_XMIT` y `rwnx_open()` ponía
@@ -749,13 +767,16 @@ está cerrada (D-05, 2026-11-19).
 7. Canales: `selectedChannel()` hereda el canal del AP escaneado en todos los
    flujos. Npcap exige Dot11Support (activado en este equipo).
 
-## Estado actual (act. 2026-12-28, 1.0.154 — RF solo Linux, UI simple)
+## Estado actual (act. 2026-12-29, 1.0.159 — RF solo Linux, UI simple)
+
+- **Estado 2026-12-29 (1.0.159).** UI simplificada a modos **Normal** (default) y **WPS**: eliminados `#more-attacks`, `#linux-engine-panel`, Pwnagotchi, Rescanar y botones de escaneo extra (se conservan ocultos `#autoClientsChk`, `#auto-hunt-toggle`, `#attack-compat`). Logs reales: `logToolOutput` emite la salida completa del tool (sin truncar a 24 líneas), `exportLogs` agrega `=== Salida completa: <tag> ===` + `window._lastToolOutput.text`, y el listener `linux-output` hace `liveAppend` por línea (stdout/stderr). El script de captura (`capture_pcap_blocking`) ya no redirige deauth a fichero y corre airodump en background con watcher cancelado.
 
 - **Estado 2026-12-27/28.** RF exclusivamente motor Linux WSL2 (`linux_engine.rs`): scan/WPS/clientes/captura-deauth/PMF/reaver y `linux_airplay`. Las rutas Windows (USB raw RT3070, AIC WinUSB, Npcap/monitor, aireplay/mdk3, PBC/beacon/rogue) están retiradas del UI y bloqueadas en el puente; la UI/control y crack/keygen siguen en Windows. `linux_airplay` nuevo; cazador/masivo/hardware overrides Linux; audit con blocklist/paneles ocultos y sin registros Windows. 1.0.150 commiteado (`2624dc8`, cont.326). **1.0.153 (commiteado `a1e3442`, pusheado):** `iw scan` expone WPS/station_count a la tabla; dBm→%; auto-rescan 30 s; fix `scheduleAutoMeasure`; UI modo por segmentos; limpieza de dumps TEMPORAL de debug; panel «Más ataques (Linux / motor WSL2)» (`mx*`/`linuxAirplay`); restaurado `claimAttack`/`window.attackIsBusy` (la 1.0.148 borró la definición y dejó 11 llamadas rotas) con guard de concurrencia en los ataques `mx*` y `linuxAirplay`; auto-rescan bloqueado con ataque RF en curso; Auto resuelve cliente por input→caché→pasada corta de clientes para deauth dirigido, captura en hasta 3 rondas con `.pcap` conservado, y fase WPS con PIN de `mx-pin` o Pixie + detección WPS desde `lastNets`/`_wpsInfo`. **Revisión 1.0.153 (cont.327-329): puntos 1-9, 11 y 12-14 completados en el árbol**: punto 6 `linux_cancel` corta de verdad captura/airplay/reaver (`linux_engine.rs` sondea el fichero de cancelación; la UI lo escribe en Detener/`cancelCurrentAttack`), tope 120 s en aireplay; punto 7 resultado WPS en `mxReaver*` (panel/PIN/PSK/`wifi_connect`); punto 8 validación de MAC en `mxAirplay` + tooltips; punto 9 `station_count: Option<i32>` (None → «-»; Some(0) → «0 (BSS Load)»); punto 12 retirado `linux_deauth` (unificado en `linux_airplay`); punto 13 `logToolOutput` (cabecera+cola, completo en `window._lastToolOutput`/DevTools); punto 14 `simpleAttack` reutiliza `autoSelectStrongest()`. **Punto 11 (cont.329)**: limpieza de `#attack-advanced` legacy hecha: `index.html` queda en 520 líneas con el bloque mínimo oculto `#attack-compat`, retirado el script inline legacy de monitor/VH, `renderProfile` refresca `renderTargetBar` aunque no exista `#target-verdict`, accesos a IDs retirados con optional chaining/guardas y `audit-wiring.cjs` comprueba la ausencia de paneles legacy y la presencia de `attack-compat`. **Pendiente**: E2E con hardware. Instalador 1.0.154 generado e instalado (28/12).
 
-- **Versión / git.** Manifests en **1.0.154** (`src-tauri/tauri.conf.json`,
-  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`). Bump 1.0.154 commiteado
-  y pusheado a `origin/master` (28/12). Sobre 1.0.141 (flujo automático WPS,
+- **Versión / git.** Manifests en **1.0.159** (`src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml`, `package.json`, `Cargo.lock`). Bump 1.0.159
+  commiteado
+  y pusheado a `origin/master` (29/12). Sobre 1.0.141 (flujo automático WPS,
   Pixie por semilla, PBC primero; cont.255-259) se suman 1.0.142 (motor
   Linux WSL2: redes/WPS/clientes/reaver + fase Linux en Auto), 1.0.143
   (AIC8800D80 dual-band en Linux, consola en vivo, MACs/WPS visuales,
@@ -766,13 +787,10 @@ está cerrada (D-05, 2026-11-19).
   D-04 cont.310-319 (commits `804497f`, `7b01ca2`, `d7bf887`, `6e230de`,
   `0f71dee`, `1bcc989`, cierre `992062c`) sin bump/instalador; D-04 cerrado
   como AP-side. Ver memory cont.263-319.
-- **Instalador.** `UIFIPILL_1.0.154_x64-setup.exe` (72.427.337 B, SHA256
-  `2A0FB86D...228B`, 28/12) generado con `tauri build --bundles nsis` e
-  instalado en silencio (`/S`, currentUser, exit 0). Lo instalado es
-  **1.0.154** en `C:\Users\INdaHouse\AppData\Local\UIFIPILL`
-  (ProductVersion 1.0.154 verificado en registro y exe); el 1.0.153 ya no
-  está. `UIFIPILL_1.0.147` predatea D-04 y ya no está vigente. Reinstalar
-  `/S` cuando se pida.
+- **Instalador.** `UIFIPILL_1.0.159_x64-setup.exe` (72.413.518 B, SHA256
+  `A1F1BD21...AE88D3FA2A8`, 29/12) generado con `tauri build --bundles nsis`;
+  **no instalado** (instalado sigue 1.0.158). `UIFIPILL_1.0.154` predatea
+  el último cambio y ya no está vigente.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**
   F1 (protocolo M1–M8 en `wps_proto.rs`), F4 (bucle PIN `aic_wps_pin_loop`/
   `aic_wps_cancel`, UI P1/P2, límites en `config/uifipill.json`) y la integración
