@@ -155,6 +155,7 @@ pub fn run() {
             linux_engine::linux_bully_auto,
             linux_engine::linux_pixiewps,
             linux_engine::linux_pixiewps_auto,
+            linux_engine::linux_tools_check,
             linux_engine::linux_cancel,
             linux_engine::export_console_log,
         ])

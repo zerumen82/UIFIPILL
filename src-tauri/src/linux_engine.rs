@@ -915,7 +915,60 @@ pub fn linux_cancel() -> bool {
     std::fs::write(&cancel_file, "1").is_ok()
 }
 
+/// Verifica si una herramienta existe dentro del distro WSL (`which <tool>`).
+fn which_tool(tool: &str) -> bool {
+    let out = crate::process_util::hidden_command("wsl.exe")
+        .args(["-d", &distro(), "--", "which", tool])
+        .output();
+    match out {
+        Ok(o) => o.status.success(),
+        Err(_) => false,
+    }
+}
+
+/// Estado de las herramientas WPS dentro del distro WSL (`uifipill-wps`).
+#[derive(Serialize, Default)]
+pub struct LinuxToolsStatus {
+    pub reaver: bool,
+    pub bully: bool,
+    pub pixiewps: bool,
+    pub wash: bool,
+    pub airodump_ng: bool,
+    pub iw: bool,
+    pub message: String,
+}
+
+/// Comando de diagnóstico: lista qué herramientas WPS están instaladas en WSL.
+#[command]
+pub async fn linux_tools_check() -> LinuxToolsStatus {
+    let reaver = which_tool("reaver");
+    let bully = which_tool("bully");
+    let pixiewps = which_tool("pixiewps");
+    let wash = which_tool("wash");
+    let airodump_ng = which_tool("airodump-ng");
+    let iw = which_tool("iw");
+    let mut missing: Vec<&str> = Vec::new();
+    if !reaver { missing.push("reaver"); }
+    if !bully { missing.push("bully"); }
+    if !pixiewps { missing.push("pixiewps"); }
+    if !wash { missing.push("wash"); }
+    if !airodump_ng { missing.push("airodump-ng"); }
+    if !iw { missing.push("iw"); }
+    let message = if missing.is_empty() {
+        "Todas las herramientas WPS están instaladas en WSL.".to_string()
+    } else {
+        format!("Faltan en WSL: {}. Instálalas o se saltarán automáticamente en los ataques.", missing.join(", "))
+    };
+    LinuxToolsStatus { reaver, bully, pixiewps, wash, airodump_ng, iw, message }
+}
+
 fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool, seconds: u64) -> LinuxReaverResult {
+    if !which_tool("reaver") {
+        return LinuxReaverResult {
+            message: "❌ reaver no está instalado en WSL (uifipill-wps). Instálalo o se saltará automáticamente.".into(),
+            ..Default::default()
+        };
+    }
     let bssid = bssid.trim().to_lowercase();
     if !valid_mac(&bssid) {
         return LinuxReaverResult { message: "❌ BSSID inválido".into(), ..Default::default() };
@@ -1044,7 +1097,7 @@ pub async fn linux_reaver_auto(
         antenna.to_string(),
         pin,
         pixie.unwrap_or(true),
-        seconds.unwrap_or(90),
+        seconds.unwrap_or(45),
     )
     .await
 }
@@ -1060,7 +1113,7 @@ pub async fn linux_reaver(
     seconds: Option<u64>,
 ) -> LinuxReaverResult {
     let pixie = pixie.unwrap_or(true);
-    let secs = seconds.unwrap_or(90);
+    let secs = seconds.unwrap_or(45);
     tauri::async_runtime::spawn_blocking(move || reaver_blocking(bssid, channel, pin, pixie, secs))
         .await
         .unwrap_or_else(|_| LinuxReaverResult { message: "join error".into(), ..Default::default() })
@@ -1099,6 +1152,12 @@ fn parse_bully_output(text: &str) -> (Option<String>, Option<String>) {
 }
 
 fn bully_blocking(bssid: String, channel: u8, pin: Option<String>, _pixie: bool, seconds: u64) -> LinuxBullyResult {
+    if !which_tool("bully") {
+        return LinuxBullyResult {
+            message: "❌ bully no está instalado en WSL (uifipill-wps). Instálalo o se saltará automáticamente.".into(),
+            ..Default::default()
+        };
+    }
     let bssid = bssid.trim().to_lowercase();
     if !valid_mac(&bssid) {
         return LinuxBullyResult { message: "❌ BSSID inválido".into(), ..Default::default() };
@@ -1220,7 +1279,7 @@ pub async fn linux_bully_auto(
         antenna.to_string(),
         pin,
         pixie.unwrap_or(false),
-        seconds.unwrap_or(90),
+        seconds.unwrap_or(45),
     )
 }
 
@@ -1234,7 +1293,7 @@ pub async fn linux_bully(
     seconds: Option<u64>,
 ) -> LinuxBullyResult {
     let pixie = pixie.unwrap_or(false);
-    let secs = seconds.unwrap_or(90);
+    let secs = seconds.unwrap_or(45);
     tauri::async_runtime::spawn_blocking(move || bully_blocking(bssid, channel, pin, pixie, secs))
         .await
         .unwrap_or_else(|_| LinuxBullyResult { message: "join error".into(), ..Default::default() })
@@ -1294,6 +1353,12 @@ fn pixiewps_blocking(
     e_nonce: Option<String>,
     seconds: u64,
 ) -> LinuxPixieResult {
+    if !which_tool("pixiewps") {
+        return LinuxPixieResult {
+            message: "❌ pixiewps no está instalado en WSL (uifipill-wps). Instálalo o se saltará automáticamente.".into(),
+            ..Default::default()
+        };
+    }
     let secs = seconds.clamp(20, 300);
     let target = bssid.as_deref().unwrap_or("(sin objetivo)");
     let ch = channel.map(|c| c.to_string()).unwrap_or_else(|| "auto".to_string());
@@ -1392,7 +1457,7 @@ pub async fn linux_pixiewps_auto(
     e_nonce: Option<String>,
     seconds: Option<u64>,
 ) -> LinuxPixieResult {
-    pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, seconds.unwrap_or(90))
+    pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, seconds.unwrap_or(45))
 }
 
 /// 1.0.155: ataque WPS Pixie offline con pixiewps en Linux (acotado por `seconds`, 20-300 s).
@@ -1410,7 +1475,7 @@ pub async fn linux_pixiewps(
     e_nonce: Option<String>,
     seconds: Option<u64>,
 ) -> LinuxPixieResult {
-    pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, seconds.unwrap_or(90))
+    pixiewps_blocking(bssid, channel, pke, pkr, ehash1, ehash2, authkey, e_nonce, seconds.unwrap_or(45))
 }
 
 
