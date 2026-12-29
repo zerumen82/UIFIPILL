@@ -64,27 +64,9 @@
               <button class="scan-btn" id="scanBtn" onclick="doScan()">
                 &#x1F50D; Escanear ahora
               </button>
-              <button class="scan-btn ui-legacy" id="scanRescanBtn" onclick="window.rescanNow()" title="Volver a escanear (F5 bloqueado; NO recarga la app ni borra logs)" style="background:var(--green)">
-                &#x21BB; Rescan / refrescar
-              </button>
-              <button class="scan-btn ui-legacy" id="scanClientsBtn" onclick="scanClientsNow()" style="background:#3a3a52"
-                      title="Recuento pasivo de clientes por red (sin TX). Se lanza tras cada escaneo; este botón lo repite.">
-                &#x1F465; Contar clientes
-              </button>
-              <button class="scan-btn ui-legacy" id="scanWpsBtn" onclick="doCmd('wps_scan', doWpsScanAny)" style="background:#5a4a2b"
-                      title="Detección WPS por motor Linux (wash). El resultado va al log y a la columna WPS de la tabla.">
-                &#x1F511; WPS
-              </button>
-              <button class="scan-btn ui-legacy" id="scanClientsStopBtn" onclick="stopClientsScan()" style="background:#7a2b2b;display:none"
-                      title="Detiene el recuento al terminar el canal actual">
-                &#x23F9; Detener
-              </button>
-              <label class="ui-legacy" id="autoClientsWrap" title="Si lo desactivas, los escaneos no lanzan el recuento pasivo de clientes ni la medición WPS automática (puedes medirlos con «Contar clientes»)"
-                     style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)">
-                <input type="checkbox" id="autoClientsChk" checked style="accent-color:var(--green)"> medir clientes
-              </label>
-              <span class="ui-legacy" id="clients-scan-status" style="font-size:11px;color:var(--muted);max-width:230px"></span>
-              <!-- Rutas Windows nativas retiradas (migración a motor Linux WSL2): scanUsb/monitor/restore/capture/iface/proc/cleanup/monChan -->
+              <!-- El recuento de clientes y la medición WPS son automáticos; el botón
+                   «Detener» del ataque corta la medición con la misma bandera. -->
+              <input type="checkbox" id="autoClientsChk" checked class="ui-legacy" aria-hidden="true">
             </div>
           </header>
 
@@ -164,23 +146,22 @@
 
           <div style="padding:12px 26px 0;display:flex;flex-direction:column;gap:10px">
             <div id="simple-attack-bar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r)">
-              <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)" title="Elige qué atacar: WPS, normal (handshake) o automático">
+              <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)" title="Elige WPS o normal (handshake)">
                 <span>Modo</span>
                 <div class="seg" role="group" aria-label="Método de ataque" id="attackModeSeg">
-                  <button type="button" class="seg-btn active" data-mode="auto">Auto</button>
                   <button type="button" class="seg-btn" data-mode="wps">WPS</button>
-                  <button type="button" class="seg-btn" data-mode="handshake">Normal</button>
+                  <button type="button" class="seg-btn active" data-mode="handshake">Normal</button>
                 </div>
                 <select id="attack-mode" style="display:none" aria-hidden="true" tabindex="-1">
-                  <option value="auto" selected>Auto</option>
                   <option value="wps">WPS</option>
-                  <option value="handshake">Normal</option>
+                  <option value="handshake" selected>Normal</option>
                 </select>
+              </label>
+              <label id="mx-pin-wrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted)">
+                PIN WPS <input id="mx-pin" type="text" maxlength="8" placeholder="vacío = automático" style="width:110px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:11px">
               </label>
               <button id="simple-attack-btn" class="atk-btn atk-btn--green" onclick="simpleAttack()" style="padding:12px 22px;font-size:14px;font-weight:700">&#9889; Atacar</button>
               <button id="simple-stop-btn" class="atk-btn atk-stop" onclick="simpleStop()" style="padding:12px 22px;font-size:14px;font-weight:700;background:var(--red)">&#9632; Detener</button>
-              <button id="simple-pwnagotchi-btn" class="ui-legacy" class="atk-btn" onclick="simplePwnagotchiKit()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Guía para capturar con Pwnagotchi (RPi, externo) y crackear aquí">Kit Pwnagotchi</button>
-              <button id="attack-rescan-btn" class="ui-legacy" class="atk-btn" onclick="window.rescanNow()" style="background:var(--surface2);color:var(--text);padding:8px 14px;font-size:12px" title="Volver a escanear redes a la carta (NO recarga la app ni borra los logs)">&#x21BB; Rescanear</button>
               <label class="ui-legacy" id="auto-hunt-label" title="Auto-caza EAPOL: al lanzar un ataque, el cazador sigue en bucle atacando y buscando EAPOLs hasta capturar. Solo para con Detener." style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2)">
                 <input type="checkbox" id="auto-hunt-toggle" checked onchange="setAutoHunt(this.checked)" />
                 <span>Auto-caza EAPOL</span>
@@ -204,37 +185,7 @@
               <div style="background:var(--border);border-radius:4px;height:20px;overflow:hidden">
                 <div id="progress-bar" style="background:var(--accent);height:100%;width:0%;transition:width 0.3s;text-align:center;font-size:11px;color:#fff;line-height:20px">0%</div>
               </div>
-              <!-- Más ataques (Linux) -->
-              <details id="more-attacks" style="margin-top:8px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px">
-                <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:var(--text)">Más ataques (Linux / motor WSL2)</summary>
-                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center">
-                  <button class="atk-btn atk-btn--blue" onclick="mxScanWps()" title="Escanear WPS (wash) por Linux">WPS scan</button>
-                  <button class="atk-btn atk-btn--blue" onclick="mxClients()" title="Contar/ listar clientes (airodump) del canal objetivo">Clientes</button>
-                  <button class="atk-btn atk-btn--red" onclick="mxDeauth()" title="Deauth broadcast al AP seleccionado">Deauth AP</button>
-                  <button class="atk-btn atk-btn--red" onclick="mxDeauthClient()" title="Deauth a cliente específico (si lo indicas)">Deauth cliente</button>
-                  <button class="atk-btn" onclick="mxCapture()" style="background:var(--surface2);color:var(--text)" title="Capturar handshake/PMKID (airodump + deauth)">Captura handshake</button>
-                  <button class="atk-btn" onclick="mxReaverPixie()" style="background:var(--surface2);color:var(--text)" title="Reaver Pixie Dust (WPS)">Reaver Pixie</button>
-                  <button class="atk-btn" onclick="mxReaverPin()" style="background:var(--surface2);color:var(--text)" title="Reaver con PIN manual (si lo conoces)">Reaver PIN</button>
-                  <button class="atk-btn" onclick="mxBullyPixie()" style="background:var(--surface2);color:var(--text)" title="Bully Pixie Dust (WPS)">Bully Pixie</button>
-                  <button class="atk-btn" onclick="mxBullyPin()" style="background:var(--surface2);color:var(--text)" title="Bully con PIN manual (si lo conoces)">Bully PIN</button>
-                  <button class="atk-btn" onclick="mxPixiewps()" style="background:var(--surface2);color:var(--text)" title="Pixiewps offline (necesita PKE/PKR/E-Hash/AuthKey capturados)">Pixiewps</button>
-                  <button class="atk-btn" onclick="mxInjectionTest()" style="background:var(--surface2);color:var(--text)" title="Prueba de inyección aireplay-ng">Test inyección</button>
-                </div>
-                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">
-                  <label style="font-size:11px;color:var(--muted)">Cliente MAC <input id="mx-client" type="text" placeholder="aa:bb:cc:dd:ee:ff" style="width:170px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:11px"></label>
-                  <label style="font-size:11px;color:var(--muted)">PIN WPS <input id="mx-pin" type="text" placeholder="12345670" style="width:110px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:11px"></label>
-                  <label style="font-size:11px;color:var(--muted)">Deauth # <input id="mx-deauth-count" type="number" value="10" min="1" max="200" style="width:70px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:11px"></label>
-                  <span style="font-size:11px;color:var(--muted)">Objetivo = red seleccionada en Escanear. Estos botones usan el motor Linux real.</span>
-                </div>
-                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">
-                  <button class="atk-btn" onclick="mxAirplay('fakeauth')" style="background:var(--surface2);color:var(--text)" title="Fakeauth: requiere MAC origen/cliente en Cliente MAC (mx-client)">Fakeauth</button>
-                  <button class="atk-btn" onclick="mxAirplay('arp_replay')" style="background:var(--surface2);color:var(--text)" title="ARP replay: MAC origen opcional en Cliente MAC">ARP replay</button>
-                  <button class="atk-btn" onclick="mxAirplay('fragment')" style="background:var(--surface2);color:var(--text)" title="Fragment: MAC origen opcional en Cliente MAC">Fragment</button>
-                  <button class="atk-btn" onclick="mxAirplay('chopchop')" style="background:var(--surface2);color:var(--text)" title="ChopChop: requiere MAC origen/cliente en Cliente MAC (mx-client)">ChopChop</button>
-                  <button class="atk-btn" onclick="mxAirplay('cafe-latte')" style="background:var(--surface2);color:var(--text)" title="Cafe-Latte: requiere MAC del cliente en Cliente MAC (mx-client)">Cafe-Latte</button>
-                  <button class="atk-btn" onclick="mxAirplay('disassoc')" style="background:var(--surface2);color:var(--text)" title="Disassoc: cliente opcional; vacio = broadcast">Disassoc</button>
-                </div>
-              </details>
+              
 
               <!-- Consola ÚNICA: verbose en vivo + historial + terminal IA en un solo panel -->
               <div class="console-term console-unified" id="console-term" style="margin-top:8px">
@@ -254,52 +205,7 @@
             </div>
           </div>
 
-                  <!-- Motor Linux (WSL2): la antena USB en Linux real -->
-                  <div class="wiz-step wiz-step--green ui-legacy" id="linux-engine-panel">
-                    <div class="wiz-head">
-                      <span class="wiz-n wiz-n--green">LX</span>
-                      <div>
-                        <h3 class="wiz-title">Motor Linux (WSL2) &#8212; antena USB en Linux real</h3>
-                        <p class="wiz-desc">Arranca la distro mínima <code>uifipill-wps</code> (Alpine, headless), pasa la antena USB por USB/IP y ejecuta herramientas Linux reales: <code>iw</code> para redes, <code>wash</code> para WPS y <code>airodump-ng</code> para clientes. Los resultados se fusionan en la tabla de redes y en la columna WPS; la distro se apaga sola al terminar. La RT73 es 2,4 GHz; el 5 GHz solo con el AIC en Linux/Windows. Selecciona la antena: RT73 (2,4) o AIC (5/2,4). El AIC añade 5 GHz; monitor/clientes/deauth 5 GHz funcionan; reaver 5 GHz no asocia en la prueba; para WPS 2,4 usa RT73.</p>
-                      </div>
-                    </div>
-                    <div class="atk-fields" style="margin-top:8px">
-                      <div class="field-row">
-                        <label>Antena Linux:</label>
-                        <select id="linux-antenna" onchange="linuxSetAntenna(this.value)">
-                          <option value="148f:2573">RT73 2,4 GHz (148f:2573)</option>
-                          <option value="a69c:8d83" selected>AIC8800D80 5/2,4 GHz (a69c:8d83)</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div id="linux-status" class="wiz-status">Motor Linux: sin comprobar.</div>
-                    <div class="wiz-btns">
-                      <button class="atk-btn" onclick="linuxEngineStatus()">&#x1F50D; Estado motor Linux</button>
-                      <button class="atk-btn" onclick="aicSoftReset()" title="Intento de recuperación por software del AIC (disable/enable PnP, admin/UAC). No garantiza curar el -110; si persiste, power-cycle/replug.">&#x1F504; Recuperar AIC (soft, admin)</button>
-                      <button class="atk-btn atk-btn--green" onclick="linuxScanNetworks()">&#x1F4E1; Redes (iw)</button>
-                      <button class="atk-btn atk-btn--blue" onclick="linuxWpsScan()">&#x1F511; WPS (wash)</button>
-                      <button class="atk-btn atk-btn--blue" onclick="linuxClientsScan()">&#x1F465; Clientes (airodump)</button>
-                      <button class="atk-btn atk-btn--red" onclick="linuxReaverAttack()">&#x2694; WPS con reaver (Linux)</button>
-                    </div>
-                    <div class="atk-fields" style="margin-top:8px">
-                      <div class="field-row">
-                        <label>Segundos de escucha (WPS/clientes):</label>
-                        <input id="linux-secs" type="number" min="5" max="120" value="20">
-                      </div>
-                      <div class="field-row">
-                        <label>reaver - PIN opcional (7-8 d&iacute;gitos):</label>
-                        <input id="linux-reaver-pin" type="text" maxlength="8" placeholder="vac&iacute;o = probar">
-                      </div>
-                      <div class="field-row">
-                        <label><input id="linux-reaver-pixie" type="checkbox" checked> Modo Pixie (-K 1)</label>
-                      </div>
-                      <div class="field-row">
-                        <label>Segundos de ataque reaver:</label>
-                        <input id="linux-reaver-secs" type="number" min="20" max="300" value="90">
-                      </div>
-                    </div>
-                    <pre id="linux-out" class="wiz-status" style="max-height:180px;overflow:auto;white-space:pre-wrap"></pre>
-                  </div>
+                  
 
           <!-- select oculto requerido por la lógica existente (syncTargetList/getSelectedBssid) -->
           <select id="attack-bssid" onchange="onTargetChange()" style="display:none"><option value="">--</option></select>

@@ -2123,7 +2123,7 @@ fn capture_pcap_blocking(
     let wsl_out = win_path_to_wsl(&win_out.to_string_lossy());
     let deauth_cmd = if deauth_count > 0 {
         format!(
-            "(sleep 4; for n in 1 2 3; do aireplay-ng --deauth {deauth_count} -a {bssid} {client_arg}\"$iface\" >>/tmp/uifipill_deauth.log 2>&1 || true; sleep 3; done) & deauth_pid=$!;"
+            "(sleep 4; for n in 1 2 3; do aireplay-ng --deauth {deauth_count} -a {bssid} {client_arg}\"$iface\" 2>&1 || true; sleep 3; done) & deauth_pid=$!;"
         )
     } else {
         "deauth_pid=;".to_string()
@@ -2136,23 +2136,24 @@ fn capture_pcap_blocking(
     let script = format!(
         "{}{}iw dev \"$iface\" set channel {channel} 2>/dev/null; \
          rm -f /tmp/uifipill_cap* /tmp/uifipill_deauth.log; \
-         timeout {secs} airodump-ng -c {channel} --bssid {bssid} -w /tmp/uifipill_cap --output-format pcap \"$iface\" >/tmp/uifipill_airodump.log 2>&1 & cap_pid=$!; \
          {deauth_cmd} \
-         i=0; while [ $i -lt {secs} ] && kill -0 $cap_pid 2>/dev/null; do \
-           if [ -f '{cancel_wsl}' ]; then \
-             kill $cap_pid 2>/dev/null || true; pkill -P $cap_pid 2>/dev/null || true; \
-             pkill -f 'airodump-ng.*uifipill_cap' 2>/dev/null || true; \
-             echo CAPTURE_CANCELADO; break; \
-           fi; \
-           sleep 1; i=$((i+1)); \
-         done; \
+         timeout {secs} airodump-ng -c {channel} --bssid {bssid} -w /tmp/uifipill_cap --output-format pcap \"$iface\" 2>&1 & cap_pid=$!; \
+         ( while kill -0 $cap_pid 2>/dev/null; do \
+             if [ -f '{cancel_wsl}' ]; then \
+               pkill -f 'airodump-ng.*uifipill_cap' 2>/dev/null || true; \
+               kill $cap_pid 2>/dev/null || true; \
+               echo CAPTURE_CANCELADO; break; \
+             fi; \
+             sleep 1; \
+           done; \
+           wait $cap_pid 2>/dev/null || true; \
+         ) & watcher_pid=$!; \
          wait $cap_pid 2>/dev/null || true; \
-         if [ -n \"$deauth_pid\" ]; then kill $deauth_pid 2>/dev/null || true; fi; \
+         wait $watcher_pid 2>/dev/null || true; \
+         if [ -n \"$deauth_pid\" ]; then kill $deauth_pid 2>/dev/null || true; wait $deauth_pid 2>/dev/null || true; fi; \
          CAP=$(ls -t /tmp/uifipill_cap*.cap /tmp/uifipill_cap*.pcap /tmp/uifipill_cap*.pcapng 2>/dev/null | head -1); \
          echo CAP_FILE=$CAP; \
-         if [ -n \"$CAP\" ] && [ -f \"$CAP\" ]; then cp \"$CAP\" '{wsl_out}' 2>/dev/null && echo COPIED=1 || echo COPIED=0; else echo COPIED=0; fi; \
-         echo '--- AIRODUMP ---'; tail -40 /tmp/uifipill_airodump.log 2>/dev/null; \
-         echo '--- DEAUTH ---'; tail -20 /tmp/uifipill_deauth.log 2>/dev/null; {}",
+         if [ -n \"$CAP\" ] && [ -f \"$CAP\" ]; then cp \"$CAP\" '{wsl_out}' 2>/dev/null && echo COPIED=1 || echo COPIED=0; else echo COPIED=0; fi; {}",
         attach_and_iface(&busid),
         SET_MONITOR,
         detach_script(&busid)
