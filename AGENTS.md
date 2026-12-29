@@ -13,8 +13,8 @@
 > El script de captura (`capture_pcap_blocking`) ya no redirige deauth a
 > fichero y corre airodump en background con watcher cancelado.
 > Versión 1.0.159 en manifests; commit `004593c`, push a origin/master.
-> Instalador `UIFIPILL_1.0.159_x64-setup.exe` (72.460.053 B,
-> SHA256 `EDE8F8FB...`, 29/12) en
+> Instalador `UIFIPILL_1.0.159_x64-setup.exe` (72.414.157 B,
+> SHA256 `2B509F45...`, 29/12) en
 > `src-tauri/target/release/bundle/nsis/`, **no instalado** (instalado
 > sigue 1.0.158).
 
@@ -787,8 +787,8 @@ está cerrada (D-05, 2026-11-19).
   D-04 cont.310-319 (commits `804497f`, `7b01ca2`, `d7bf887`, `6e230de`,
   `0f71dee`, `1bcc989`, cierre `992062c`) sin bump/instalador; D-04 cerrado
   como AP-side. Ver memory cont.263-319.
-- **Instalador.** `UIFIPILL_1.0.159_x64-setup.exe` (72.460.053 B, SHA256
-  `EDE8F8FB...DF12D9`, 29/12) generado con `tauri build --bundles nsis`;
+- **Instalador.** `UIFIPILL_1.0.159_x64-setup.exe` (72.414.157 B, SHA256
+  `2B509F45...A8E139035`, 29/12) generado con `tauri build --bundles nsis`;
   **no instalado** (instalado sigue 1.0.158). `UIFIPILL_1.0.154` predatea
   el último cambio y ya no está vigente.
 - **E0-46 (WPS nativo): asociación OTA confirmada; bloqueo pasó a M2D/registrador.**

@@ -2252,15 +2252,8 @@ window._autoClientsEnabled = function () {
 listen('clients-progress', (ev) => {
   const p = (ev && ev.payload) || {};
   if (!window._clientsScanBusy) return;
-  const btn = $('scanClientsBtn');
-  if (btn && p.total) {
-    const ch = p.channel ? `CH${p.channel} ` : '';
-    btn.innerHTML = `&#x1F465; ${ch}${Math.min(p.done || 0, p.total)}/${p.total}`;
-  }
-  const st = $('clients-scan-status');
-  if (st && p.message) st.textContent = p.message;
   // Detalle en el log de la UI (petición del usuario): cada canal medido y
-  // el salto a la ruta AIC se dicen en la consola, no solo en el botón.
+  // el salto a la ruta AIC se dicen en la consola.
   if (p.message && (p.phase === 'channel-done' || p.phase === 'aic')) {
     log('[clientes] ' + p.message, 'info');
   }
@@ -2383,12 +2376,6 @@ window.scanAllClientCounts = async function (manual) {
   window._clientsCancel = false;
   window._aicBusy = true; // una captura a la vez (monitor o rebind AIC)
   window._autoMeasuring = true; // Atacar la puede precancelar (cont. 70)
-  const btn = $('scanClientsBtn');
-  const stopBtn = $('scanClientsStopBtn');
-  const status = $('clients-scan-status');
-  if (btn) { btn.disabled = true; btn.innerHTML = '&#x1F465; Midiendo…'; }
-  if (stopBtn) stopBtn.style.display = '';
-  if (status) status.textContent = '⏳ clientes: midiendo…';
   try {
     // Linux-only: una pasada por canal con airodump-ng en WSL2. El motor
     // adjunta/detachea la antena USB; no hay fallback Npcap/AIC.
@@ -2411,8 +2398,6 @@ window.scanAllClientCounts = async function (manual) {
     // Una pasada global 2,4 GHz (airodump sin -c): la probado con clientes y
     // evita falsos «0» por ventana/cambio de canal de N pasadas por canal.
     if (!window._clientsCancel) {
-      if (btn) btn.innerHTML = '&#x1F465; Global';
-      if (status) status.textContent = '⏳ clientes: pasada global 2,4 GHz…';
       try {
         const r = await window.__invoke('linux_clients_scan', { channel: 0, seconds: Math.max(20, secs) });
         if (r && r.success) {
@@ -2471,7 +2456,6 @@ window.scanAllClientCounts = async function (manual) {
     // WPS: pasada Linux (wash) para la columna; no reutiliza la captura.
     let wps = [];
     if (!window._clientsCancel) {
-      if (status) status.textContent = '⏳ clientes: WPS (wash)…';
       try {
         const wpsSecs = Math.max(20, parseInt((window._appConfig && window._appConfig.linux && window._appConfig.linux.wpsSeconds) || 30, 10) || 30);
         const wr = await window.__invoke('linux_wps_scan', { seconds: wpsSecs });
@@ -2609,8 +2593,6 @@ window.scanAllClientCounts = async function (manual) {
     window._clientsCancel = false;
     window._aicBusy = false;
     window._autoMeasuring = false;
-    if (stopBtn) stopBtn.style.display = 'none';
-    if (status) status.textContent = window._clientsLastStatus || '';
   }
 };
 
@@ -2621,8 +2603,7 @@ window.scanClientsNow = function () { return window.scanAllClientCounts(true); }
 // ataque/captura en curso se POSPONE 10 s (no se pierde) hasta que la antena
 // quede libre — Atacar nunca espera a una medición que aún no ha empezado.
 // En modo automático se mide a clientsScan.secondsPerFreq por canal (config,
-// cont. 84: misma sensibilidad que la manual). El estado
-// se indica en #clients-scan-status junto al checkbox.
+// cont. 84: misma sensibilidad que la manual).
 // 1.0.119: el presupuesto (canales × segundos) sale de get_app_config, no de
 // números mágicos en el mensaje (la config subió a 20 canales × 6 s).
 async function clientsScanBudgetText() {
@@ -2634,10 +2615,6 @@ async function clientsScanBudgetText() {
     const mins = Math.max(1, Math.round((secs * maxF) / 60));
     return `${maxF} canales × ${secs} s ≈ ${mins} min`;
   } catch (e) { return 'según config clientsScan'; }
-}
-function setClientsStatus(txt) {
-  const el = $('clients-scan-status');
-  if (el) el.textContent = txt || '';
 }
 function linuxSeconds(key, fallback) {
   const v = window._appConfig && window._appConfig.linux && window._appConfig.linux[key];
@@ -2655,7 +2632,6 @@ window.scheduleAutoMeasure = function (delayMs) {
   clearAutoMeasureTimer();
   if (!window._autoClientsEnabled()) {
     log('[clientes] recuento automático desactivado (checkbox «medir clientes»): las columnas Clientes/WPS quedan «–» hasta pulsar el checkbox «medir clientes» / «WPS».', 'info');
-    setClientsStatus('clientes: automático desactivado');
     return;
   }
   // Medición reciente (<90 s) Y sin redes actuales sin contar: no repetir el
@@ -2664,7 +2640,6 @@ window.scheduleAutoMeasure = function (delayMs) {
     const curNets = lastNets || [];
     const uncovered = curNets.filter(n => !(window._clientCounts || {})[String(n.bssid || '').toUpperCase()]).length;
     if (curNets.length > 0 && uncovered === 0) {
-      setClientsStatus('✓ clientes: medidos hace poco (se conserva)');
       return;
     }
   }
@@ -2672,7 +2647,6 @@ window.scheduleAutoMeasure = function (delayMs) {
   if (delay <= 1000) {
     log('[clientes] medición automática de clientes programada tras el escaneo (se pospone sola si estás atacando).', 'info');
   }
-  setClientsStatus('⏳ clientes: programado tras el escaneo…');
   window._autoMeasureTimer = setTimeout(async () => {
     window._autoMeasureTimer = null;
     if (!window._autoClientsEnabled()) return;
@@ -2686,7 +2660,6 @@ window.scheduleAutoMeasure = function (delayMs) {
       if (!window._autoMeasureDeferredLogged) {
         window._autoMeasureDeferredLogged = true;
         log('[auto] medición automática pospuesta hasta que la antena esté libre (ataque/captura en curso)…', 'info');
-        setClientsStatus('⏳ clientes: pospuesto (ataque en curso)…');
       }
       window.scheduleAutoMeasure(10000);
       return;
