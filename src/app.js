@@ -355,6 +355,7 @@ window.selectNetwork = function (bssid, ssid, signal, channel, security) {
   syncTargetEverywhere(bssid, ssid, channel);
   profileTarget(bssid);
   renderTargetBar();
+  try { window.syncAttackModeUi && window.syncAttackModeUi(); } catch (e) { /* ui */ }
   // Seleccionar una red = enfocar objetivo, NO iniciar TX (se mantiene tras
   // eliminar los avisos de propiedad, cont.60). No se llama checkPmfGate ni
   // startHunter aquí; el ataque arranca al pulsar Atacar en `simpleAttack`,
@@ -3696,17 +3697,17 @@ window.syncAttackModeUi = function () {
   const btn = $('simple-attack-btn');
   const label = $('simple-target-meta');
   const pinWrap = $('mx-pin-wrap');
-  // Show PIN field modo WPS O si la red seleccionada tiene WPS conocido activo
   const bssid = $('attack-bssid')?.value?.trim().toUpperCase() || '';
   const net = (typeof lastNets !== 'undefined' && lastNets) ? lastNets : [];
   const wpsKnown = net.some(n => String(n.bssid || '').toUpperCase() === bssid) && wpsIsKnownActive(bssid);
-  if (pinWrap) pinWrap.style.display = (mode === 'wps' || wpsKnown) ? 'flex' : 'none';
+  const effectiveWps = (mode === 'wps') || (wpsKnown && !wpsIsLocked(bssid));
+  if (pinWrap) pinWrap.style.display = effectiveWps ? 'flex' : 'none';
   if (btn) {
-    if (mode === 'wps') {
-      btn.textContent = '⚡ Atacar WPS';
+    if (effectiveWps) {
+      btn.textContent = '⚡ Atacar WPS (reaver)';
       btn.style.background = '#7c3aed';
       btn.style.color = '#fff';
-      btn.title = 'Intento WPS integrado (Pixie/online/bully) en el motor Linux';
+      btn.title = 'Ataque WPS con reaver/bully (motor Linux)';
     } else {
       btn.textContent = '⚡ Atacar handshake';
       btn.style.background = '#0ea5e9';
@@ -3715,9 +3716,9 @@ window.syncAttackModeUi = function () {
     }
   }
   if (label) {
-    if (mode === 'wps') {
+    if (effectiveWps) {
       label.dataset.base = label.dataset.base || label.textContent || '';
-      label.textContent = 'Modo WPS: intenta Pixie/online/bully; si la red no está marcada como WPS, igual intenta.';
+      label.textContent = 'Red WPS: se atacará con reaver (Pixie/PIN). Puedes poner PIN manual.';
     } else if (label.dataset.base) {
       label.textContent = label.dataset.base;
     }
@@ -3897,21 +3898,22 @@ window.simpleAttack = async function () {
       return runLinuxWpsPhase({ bssid, ssid, ch, attempts, pbcFirst });
     };
 
-    // WPS phase: PIN manual siempre lanza WPS; WPS conocido sin PIN -> handshake directo
+    // WPS: si la red tiene WPS activo conocido, atacar con reaver.
     const autoReaver = window._appConfig?.linux?.autoReaver !== false;
     if (autoReaver && !providedHash && !providedPcap && !window._simpleStop) {
-      // Si hay PIN manual válido, lanza fase WPS aunque la red tenga WPS conocido
-      if (manualPin) {
+      if (wpsIsKnownActive(bssid) && !wpsIsLocked(bssid)) {
+        log('[WPS] Red con WPS activo conocido: atacando con reaver (fase WPS).', 'info');
+        const pre = await runWpsSequence(false);
+        if (pre.cracked) { cracked = true; return; }
+        if (window._simpleStop) return;
+        log('[WPS] Fase WPS sin PSK; continúa captura handshake + crack.', 'warn');
+      } else if (manualPin) {
         log('[WPS] PIN manual: fase WPS antes de handshake.', 'info');
         const pre = await runWpsSequence(true);
         if (pre.cracked) { cracked = true; return; }
         if (window._simpleStop) return;
-      } else if (wpsIsKnownActive(bssid)) {
-        // Sin PIN manual: red con WPS conocido -> directo a handshake (sin fase WPS)
-        log('[WPS] Red con WPS activo conocido: directo a captura handshake (sin fase WPS).', 'info');
       } else {
-        // Sin WPS medido tampoco: directo a handshake
-        log('[WPS] Sin WPS activo (o no medido): se va directo a captura handshake.', 'info');
+        log('[WPS] Sin WPS activo (o no medido/bloqueado): se va directo a captura handshake.', 'info');
       }
     }
     // Asegurar hash por captura Linux si no hay.
