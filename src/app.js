@@ -3696,7 +3696,11 @@ window.syncAttackModeUi = function () {
   const btn = $('simple-attack-btn');
   const label = $('simple-target-meta');
   const pinWrap = $('mx-pin-wrap');
-  if (pinWrap) pinWrap.style.display = mode === 'wps' ? 'flex' : 'none';
+  // Show PIN field modo WPS O si la red seleccionada tiene WPS conocido activo
+  const bssid = $('attack-bssid')?.value?.trim().toUpperCase() || '';
+  const net = (typeof lastNets !== 'undefined' && lastNets) ? lastNets : [];
+  const wpsKnown = net.some(n => String(n.bssid || '').toUpperCase() === bssid) && wpsIsKnownActive(bssid);
+  if (pinWrap) pinWrap.style.display = (mode === 'wps' || wpsKnown) ? 'flex' : 'none';
   if (btn) {
     if (mode === 'wps') {
       btn.textContent = '⚡ Atacar WPS';
@@ -3893,18 +3897,20 @@ window.simpleAttack = async function () {
       return runLinuxWpsPhase({ bssid, ssid, ch, attempts, pbcFirst });
     };
 
-    // 1.0.160: la red con WPS activo conocido va DIRECTO a handshake (sin
-    // fase WPS/reaver/pixie); solo lanza WPS con PIN manual o sin WPS medido.
+    // WPS phase: PIN manual siempre lanza WPS; WPS conocido sin PIN -> handshake directo
     const autoReaver = window._appConfig?.linux?.autoReaver !== false;
     if (autoReaver && !providedHash && !providedPcap && !window._simpleStop) {
+      // Si hay PIN manual válido, lanza fase WPS aunque la red tenga WPS conocido
       if (manualPin) {
         log('[WPS] PIN manual: fase WPS antes de handshake.', 'info');
         const pre = await runWpsSequence(true);
         if (pre.cracked) { cracked = true; return; }
         if (window._simpleStop) return;
       } else if (wpsIsKnownActive(bssid)) {
+        // Sin PIN manual: red con WPS conocido -> directo a handshake (sin fase WPS)
         log('[WPS] Red con WPS activo conocido: directo a captura handshake (sin fase WPS).', 'info');
       } else {
+        // Sin WPS medido tampoco: directo a handshake
         log('[WPS] Sin WPS activo (o no medido): se va directo a captura handshake.', 'info');
       }
     }
