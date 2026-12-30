@@ -142,6 +142,57 @@ fn active_antenna_id() -> String {
     selected.unwrap_or_else(|| crate::app_config::text("linux.antennaId", "a69c:8d83"))
 }
 
+/// La otra antena soportada (AIC <-> RT73) para respaldo real si la activa
+/// no aparece en Linux (p. ej. AIC con probe -110; RT73 sigue operativa 2,4).
+fn other_antenna_id(id: &str) -> &'static str {
+    if id.eq_ignore_ascii_case("148f:2573") { "a69c:8d83" } else { "148f:2573" }
+}
+
+/// Recuerda la antena que realmente ha respondido en WSL (solo tras exito
+/// real: interfaz visible / redes escaneadas). Evita que el siguiente comando
+/// vuelva a intentar una antena muerta.
+fn remember_antenna(id: &str) {
+    if let Ok(mut guard) = LINUX_ANTENNA.lock() {
+        *guard = Some(id.trim().to_lowercase());
+    }
+}
+
+/// Backoff por antena cuando el attach/probe falla (p. ej. AIC con errno -110
+/// o interfaz que no aparece). Sin esto cada escaneo reintentaba el AIC 30 s
+/// y el auto-rescan dejaba la UI eternamente "Escaneando". Pasado el plazo se
+/// reintenta solo (por si se repluguea la antena).
+const ANTENNA_BACKOFF_SECS: u64 = 90;
+static ANTENNA_BACKOFF: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
+
+fn mark_antenna_down(id: &str) {
+    let key = id.trim().to_lowercase();
+    let now = std::time::Instant::now();
+    if let Ok(mut guard) = ANTENNA_BACKOFF.lock() {
+        guard.retain(|(k, _)| k != &key);
+        guard.push((key, now));
+    }
+}
+
+fn clear_antenna_down(id: &str) {
+    let key = id.trim().to_lowercase();
+    if let Ok(mut guard) = ANTENNA_BACKOFF.lock() {
+        guard.retain(|(k, _)| k != &key);
+    }
+}
+
+/// Segundos restantes de backoff de una antena (0 = disponible para probar).
+fn antenna_backoff_remaining(id: &str) -> u64 {
+    let key = id.trim().to_lowercase();
+    let now = std::time::Instant::now();
+    if let Ok(guard) = ANTENNA_BACKOFF.lock() {
+        if let Some((_, ts)) = guard.iter().find(|(k, _)| k == &key) {
+            let elapsed = now.saturating_duration_since(*ts).as_secs();
+            return ANTENNA_BACKOFF_SECS.saturating_sub(elapsed);
+        }
+    }
+    0
+}
+
 /// BUSID de la antena WiFi USB en `usbipd list` (por defecto AIC 5/2.4 a69c:8d83; RT73 148f:2573 como alternativa 2.4).
 fn antenna_busid_for(id: &str) -> Result<String, String> {
     let out = crate::process_util::hidden_command("usbipd")
@@ -157,9 +208,6 @@ fn antenna_busid_for(id: &str) -> Result<String, String> {
         .ok_or_else(|| format!("antena {id} no presente en usbipd list"))
 }
 
-fn antenna_busid() -> Result<String, String> {
-    antenna_busid_for(&active_antenna_id())
-}
 
 /// Selecciona la antena Linux para las siguientes operaciones (RT73 o AIC).
 #[command]
@@ -171,6 +219,9 @@ pub fn linux_set_antenna(id: String) -> Result<String, String> {
     if let Ok(mut guard) = LINUX_ANTENNA.lock() {
         *guard = Some(id.clone());
     }
+    // Elegir la antena a mano fuerza un reintento inmediato (p. ej. tras
+    // replugarla), sin esperar al backoff.
+    clear_antenna_down(&id);
     Ok(id)
 }
 
@@ -235,7 +286,7 @@ fn run_script_opts(script: &str, stream_output: bool) -> Result<String, String> 
     let wsl_path = win_path_to_wsl(&tmp.to_string_lossy());
     let app = app_handle();
     let mut child = crate::process_util::hidden_command("wsl.exe")
-        .args(["-d", &distro(), "--", "sh", &wsl_path])
+        .args(["-d", &distro(), "--exec", "sh", &wsl_path])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -320,20 +371,23 @@ fn detach_script(_busid: &str) -> String {
 }
 
 /// Prefijo: adjunta la antena a WSL (idempotente) y resuelve `$iface`.
-/// AIC (3-2): si la interfaz aic8800 ya existe, la reutiliza; si no, carga los
+/// AIC (a69c:8d83): si la interfaz aic8800 ya existe, la reutiliza; si no, carga los
 /// módulos **antes** de attach y reintenta. No hace el ciclo destructivo
 /// detach-all/attach que dejaba el AIC sin probe (errno -110). RT73 reutiliza
 /// su interfaz por driver. Ninguna se libera al terminar: el `usbip detach` de
 /// esta build solo acepta puerto (`-p`) y `-p 0` es ambiguo con dos antenas
 /// (podía soltar el AIC). Se quedan adjuntas en WSL para reutilizar; para
 /// Windows se liberan por CLI/acción, no aquí.
-fn attach_and_iface(busid: &str) -> String {
+fn attach_and_iface(id: &str, busid: &str) -> String {
     let detach = detach_script(busid);
+    // El tipo de antena va por id (VID:PID), no por busid: un replug cambia
+    // el bus (medido 3-2 -> 3-4) y el script antiguo dejaba de cargar el FW AIC.
+    let aic = if id.eq_ignore_ascii_case("a69c:8d83") { "1" } else { "0" };
     format!(
         "trap '{detach}' EXIT; \
          iface=''; \
          for i in 1 2 3; do \
-           if [ '{busid}' = '3-2' ]; then \
+           if [ '{aic}' = '1' ]; then \
              for c in $(iw dev 2>/dev/null | awk '/Interface/ {{print $2}}'); do \
 u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
               d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
@@ -349,7 +403,7 @@ u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
            sleep 1; \
          done; \
          if [ -z \"$iface\" ]; then \
-           if [ '{busid}' = '3-2' ]; then \
+           if [ '{aic}' = '1' ]; then \
               [ -e /lib/firmware/fmacfw.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fmacfw_8800d80_u02.bin /lib/firmware/fmacfw.bin; \
               [ -e /lib/firmware/fw_patch.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_patch_8800d80_u02.bin /lib/firmware/fw_patch.bin; \
               [ -e /lib/firmware/fw_adid.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_adid_8800d80_u02.bin /lib/firmware/fw_adid.bin; \
@@ -360,13 +414,13 @@ u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
            hostip=$(ip route | awk '/^default/ {{print $3; exit}}'); \
            echo \"HOST=$hostip\"; \
            attached=0; \
-           for a in 1 2 3 4 5 6 7 8 9 10; do \
+           for a in 1 2 3; do \
              if usbip attach -r \"$hostip\" -b {busid} 2>/dev/null; then attached=1; break; fi; \
              sleep 1; \
            done; \
            [ \"$attached\" = 1 ] || true; \
             sleep 2; \
-           if [ '{busid}' = '3-2' ]; then \
+           if [ '{aic}' = '1' ]; then \
               [ -e /lib/firmware/fmacfw.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fmacfw_8800d80_u02.bin /lib/firmware/fmacfw.bin; \
               [ -e /lib/firmware/fw_patch.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_patch_8800d80_u02.bin /lib/firmware/fw_patch.bin; \
               [ -e /lib/firmware/fw_adid.bin ] || ln -sf /lib/firmware/aic/aic8800D80/fw_adid_8800d80_u02.bin /lib/firmware/fw_adid.bin; \
@@ -375,10 +429,10 @@ u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
               [ -e /lib/firmware/aic_userconfig_8800d80.txt ] || ln -sf /lib/firmware/aic/aic8800D80/aic_userconfig_8800d80.txt /lib/firmware/aic_userconfig_8800d80.txt; \
               modprobe aic_load_fw 2>/dev/null || true; \
               modprobe aic8800_fdrv 2>/dev/null || true; \
-              sleep 3; \
+              sleep 2; \
            fi; \
-           for i in 1 2 3 4 5 6 7 8 9 10; do \
-             if [ '{busid}' = '3-2' ]; then \
+           for i in 1 2 3 4 5 6; do \
+             if [ '{aic}' = '1' ]; then \
                for c in $(iw dev 2>/dev/null | awk '/Interface/ {{print $2}}'); do \
                  d=$(readlink -f \"/sys/class/net/$c/device/driver\" 2>/dev/null); \
                  u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
@@ -392,10 +446,9 @@ u=$(cat \"/sys/class/net/$c/device/uevent\" 2>/dev/null); \
              sleep 1; \
            done; \
          fi; \
-         sleep 2; \
-         if [ -z \"$iface\" ]; then echo SIN_ANTENA; if [ '{busid}' = '3-2' ]; then dmesg | grep -iE \"MM_SET_STACK|-110|aicwf_usb_probe|probe of\" | tail -6; fi; exit 2; fi; \\
+         if [ -z \"$iface\" ]; then echo SIN_ANTENA; if [ '{aic}' = '1' ]; then dmesg | grep -iE \"MM_SET_STACK|-110|aicwf_usb_probe|probe of\" | tail -6; fi; exit 2; fi; \\
          echo \"LINUX_IFACE=$iface DRIVER=$(basename \"$(readlink -f \"/sys/class/net/$iface/device/driver\" 2>/dev/null)\")\"; \
-         if [ '{busid}' = '3-2' ]; then \
+         if [ '{aic}' = '1' ]; then \
            for i in 1 2 3; do ip link set \"$iface\" up 2>/dev/null && break; sleep 1; done; \
          fi; "
     )
@@ -509,12 +562,15 @@ fn parse_iw_scan(text: &str) -> Vec<LinuxNetwork> {
     for line in text.lines() {
         let t = line.trim();
         if let Some(rest) = t.strip_prefix("BSS ") {
-            flush(&mut cur, &mut out);
+            // Solo un encabezado real `BSS xx:xx:xx:xx:xx:xx(on iface)` abre red.
+            // `BSS Load:` (IE del beacon) tambi�n empieza por "BSS " tras trim y
+            // antes hac�a flush: se perd�an WPS/WPA/RSN que vienen despu�s.
             let mac = rest.split('(').next().unwrap_or("").trim().to_lowercase();
             if mac.len() == 17 && mac.contains(':') {
+                flush(&mut cur, &mut out);
                 cur = Some(Cur { net: LinuxNetwork { bssid: mac, ..Default::default() }, ..Default::default() });
+                continue;
             }
-            continue;
         }
         let Some(c) = cur.as_mut() else { continue };
         // BSS Load: "* station count: N" (cota inferior de clientes del beacon).
@@ -811,58 +867,120 @@ fn parse_airodump_aps(text: &str) -> Vec<LinuxAp> {
 pub fn linux_engine_status() -> LinuxStatus {
     let _guard = rf_guard();
     let d = distro();
-    let busid = match antenna_busid() {
-        Ok(b) => b,
-        Err(e) => return LinuxStatus { ready: false, distro: d, kernel: String::new(), interfaces: vec![], message: format!("❌ {e}") },
-    };
-    // Una sola invocación: adjunta, lee kernel/interfaces y deja la antena
-    // adjunta en WSL (reutilizable; no se libera por `-p 0` ambiguo). Antes se
-    // adjuntaba en una wsl.exe y se consultaba en otra; la antena quedaba
-    // "busy" y la segunda vista no la veía.
-    let script = format!(
-        "{}uname -r; iw dev 2>/dev/null | awk '/Interface/ {{print \"IF:\" $2}}'; {}",
-        attach_and_iface(&busid),
-        detach_script(&busid)
-    );
-    match run_script_quiet(&script) {
-        Ok(out) => {
-            let kernel = out
-                .lines()
-                .find(|l| l.contains("microsoft") || (l.contains('-') && !l.starts_with("IF:") && !l.starts_with("HOST=") && !l.contains("SIN_ANTENA")))
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let interfaces: Vec<String> = out
-                .lines()
-                .filter_map(|l| l.strip_prefix("IF:"))
-                .map(|s| s.trim().to_string())
-                .collect();
-            let ready = !kernel.is_empty() && !out.contains("SIN_ANTENA");
-            let antena = if interfaces.is_empty() {
-                "antena no visible tras adjuntar".to_string()
-            } else {
-                "antena adjunta en WSL (reutilizada; no se libera)".to_string()
-            };
-            let message = if ready {
-                format!(
-                    "Motor Linux listo: {} · kernel {} · {} · interfaces: {}",
-                    d,
-                    kernel,
-                    antena,
-                    if interfaces.is_empty() { "ninguna".to_string() } else { interfaces.join(", ") }
-                )
-            } else {
-                format!("Motor Linux no disponible: {}", first_lines(&out, 4))
-            };
-            LinuxStatus { ready, distro: d, kernel, interfaces, message }
-        }
-        Err(e) => LinuxStatus { ready: false, distro: d, kernel: String::new(), interfaces: vec![], message: e },
+    let active = active_antenna_id();
+    let other = other_antenna_id(&active).to_string();
+    let mut ids = vec![active.clone()];
+    if !other.eq_ignore_ascii_case(&active) {
+        ids.push(other);
     }
+    let mut last: Option<LinuxStatus> = None;
+    for (idx, id) in ids.iter().enumerate() {
+        let wait = antenna_backoff_remaining(id);
+        if wait > 0 {
+            if last.is_none() {
+                last = Some(LinuxStatus {
+                    ready: false,
+                    distro: d.clone(),
+                    kernel: String::new(),
+                    interfaces: vec![],
+                    message: format!("antena {id} en espera ({wait}s) tras fallo de probe/attach; se reintentar\u{e1} sola"),
+                });
+            }
+            continue;
+        }
+        let busid = match antenna_busid_for(id) {
+            Ok(b) => b,
+            Err(e) => {
+                if last.is_none() {
+                    last = Some(LinuxStatus {
+                        ready: false,
+                        distro: d.clone(),
+                        kernel: String::new(),
+                        interfaces: vec![],
+                        message: format!("❌ {e}"),
+                    });
+                }
+                continue;
+            }
+        };
+        // Una sola invocación: adjunta, lee kernel/interfaces y deja la antena
+        // adjunta en WSL (reutilizable; no se libera por `-p 0` ambiguo).
+        let script = format!(
+            "{}uname -r; iw dev 2>/dev/null | awk '/Interface/ {{print \"IF:\" $2}}'; {}",
+            attach_and_iface(id, &busid),
+            detach_script(&busid)
+        );
+        match run_script_quiet(&script) {
+            Ok(out) => {
+                let kernel = out
+                    .lines()
+                    .find(|l| l.contains("microsoft") || (l.contains('-') && !l.starts_with("IF:") && !l.starts_with("HOST=") && !l.contains("SIN_ANTENA")))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let interfaces: Vec<String> = out
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("IF:"))
+                    .map(|s| s.trim().to_string())
+                    .collect();
+                let ready = !kernel.is_empty() && !out.contains("SIN_ANTENA");
+                if ready {
+                    clear_antenna_down(id);
+                    if idx > 0 {
+                        remember_antenna(id);
+                    }
+                    let antena = if interfaces.is_empty() {
+                        "antena no visible tras adjuntar".to_string()
+                    } else {
+                        "antena adjunta en WSL (reutilizada; no se libera)".to_string()
+                    };
+                    let fallback = if idx > 0 {
+                        format!("antena preferida {active} no responde; usando respaldo {id} (real). ")
+                    } else {
+                        String::new()
+                    };
+                    let message = format!(
+                        "Motor Linux listo: {} · kernel {} · {}{} · interfaces: {}",
+                        d,
+                        kernel,
+                        fallback,
+                        antena,
+                        if interfaces.is_empty() { "ninguna".to_string() } else { interfaces.join(", ") }
+                    );
+                    return LinuxStatus { ready, distro: d, kernel, interfaces, message };
+                }
+                if out.contains("SIN_ANTENA") {
+                    mark_antenna_down(id);
+                }
+                last = Some(LinuxStatus {
+                    ready: false,
+                    distro: d.clone(),
+                    kernel,
+                    interfaces,
+                    message: format!("Motor Linux no disponible: {}", first_lines(&out, 4)),
+                });
+            }
+            Err(e) => {
+                last = Some(LinuxStatus { ready: false, distro: d.clone(), kernel: String::new(), interfaces: vec![], message: e });
+            }
+        }
+    }
+    last.unwrap_or(LinuxStatus {
+        ready: false,
+        distro: d,
+        kernel: String::new(),
+        interfaces: vec![],
+        message: "❌ sin antenas soportadas".into(),
+    })
 }
 
 fn iw_scan_result(out: &str, label: &str) -> LinuxResult {
     if out.contains("SIN_ANTENA") {
-        return LinuxResult::fail(sin_antena_message(out));
+        let mut r = LinuxResult::fail(sin_antena_message(out));
+        // Conservar la salida: scan_networks_blocking la usa para marcar la
+        // antena en backoff si el attach/probe fallo (SIN_ANTENA).
+        r.output = out.to_string();
+        return r;
     }
     let networks = parse_iw_scan(out);
     if networks.is_empty() {
@@ -882,24 +1000,29 @@ fn iw_scan_result(out: &str, label: &str) -> LinuxResult {
     }
 }
 
-fn iw_scan_with_mode(busid: &str, mode: &str, label: &str) -> LinuxResult {
-    let script = format!("{}{}iw dev \"$iface\" scan 2>&1; {}", attach_and_iface(busid), mode, detach_script(busid));
+fn iw_scan_with_mode(id: &str, busid: &str, mode: &str, label: &str) -> LinuxResult {
+    let script = format!("{}{}iw dev \"$iface\" scan 2>&1; {}", attach_and_iface(id, busid), mode, detach_script(busid));
     match run_script_quiet(&script) {
         Ok(out) => iw_scan_result(&out, label),
         Err(e) => LinuxResult::fail(e),
     }
 }
 
-fn scan_with_antenna(busid: &str) -> LinuxResult {
-    // Monitor primero (ruta histórica, necesaria para AIC 5 GHz). Si no devuelve
-    // redes se reintenta en gestionado: RT73 por USB/IP devuelve 0 en monitor y
-    // redes en gestionado (medido), así que sin este fallback la tabla quedaba
-    // vacía cuando el AIC estaba degradado.
-    let mon = iw_scan_with_mode(busid, SET_MONITOR, "monitor");
-    if mon.success {
+fn scan_with_antenna(id: &str, busid: &str) -> LinuxResult {
+    // RT73 por USB/IP: `iw scan` en monitor devuelve -95 (medido); va directo a
+    // gestionado para no hacer el ciclo down/monitor/up en cada escaneo.
+    if id.eq_ignore_ascii_case("148f:2573") {
+        return iw_scan_with_mode(id, busid, SET_MANAGED, "gestionado");
+    }
+    // AIC: monitor primero (ruta histórica, necesaria para 5 GHz). Si no
+    // devuelve redes se reintenta en gestionado.
+    let mon = iw_scan_with_mode(id, busid, SET_MONITOR, "monitor");
+    // Si la antena no existe / probe fallo (SIN_ANTENA), el fallback a
+    // gestionado repetia el ciclo de attach completo (~15 s): no sirve.
+    if mon.success || mon.output.contains("SIN_ANTENA") {
         return mon;
     }
-    iw_scan_with_mode(busid, SET_MANAGED, "gestionado")
+    iw_scan_with_mode(id, busid, SET_MANAGED, "gestionado")
 }
 
 /// Fusiona redes de varios escaneos por BSSID: conserva la señal más fuerte y
@@ -957,10 +1080,10 @@ fn merge_network_lists(acc: &mut Vec<LinuxNetwork>, incoming: Vec<LinuxNetwork>)
 fn scan_networks_blocking() -> LinuxResult {
     let _guard = rf_guard();
     let active = active_antenna_id();
-    let other = if active.eq_ignore_ascii_case("148f:2573") { "a69c:8d83" } else { "148f:2573" };
+    let other = other_antenna_id(&active).to_string();
     let mut ids = vec![active];
     if !other.eq_ignore_ascii_case(&ids[0]) {
-        ids.push(other.to_string());
+        ids.push(other);
     }
     let mut merged: Vec<LinuxNetwork> = Vec::new();
     let mut outputs: Vec<String> = Vec::new();
@@ -976,6 +1099,16 @@ fn scan_networks_blocking() -> LinuxResult {
                 break;
             }
         }
+        // Antena en backoff tras fallo de attach/probe: no bloquear el escaneo
+        // 30 s otra vez; se reintentar\u{e1} sola pasado el plazo.
+        let wait = antenna_backoff_remaining(id);
+        if wait > 0 {
+            outputs.push(format!("[antena {id}] en espera ({wait}s) tras fallo de probe/attach; no se reintenta ahora"));
+            if last.success == false && last.message == "Sin antenas para escanear" {
+                last = LinuxResult::fail(format!("antena {id} en espera ({wait}s) tras fallo de probe/attach"));
+            }
+            continue;
+        }
         let busid = match antenna_busid_for(id) {
             Ok(b) => b,
             Err(e) => {
@@ -985,11 +1118,21 @@ fn scan_networks_blocking() -> LinuxResult {
                 continue;
             }
         };
-        let r = scan_with_antenna(&busid);
+        let r = scan_with_antenna(id, &busid);
         outputs.push(format!("[antena {id}] {}\n{}", r.message, r.output));
         if r.success && !r.networks.is_empty() {
+            clear_antenna_down(id);
+            let was_empty = merged.is_empty();
             merge_network_lists(&mut merged, r.networks);
+            // La primaria fall� (p. ej. AIC -110) y la otra antena trajo redes
+            // reales: fijarla como activa para captura/WPS/clientes.
+            if idx > 0 && was_empty {
+                remember_antenna(id);
+            }
         } else {
+            if r.output.contains("SIN_ANTENA") {
+                mark_antenna_down(id);
+            }
             last = r;
         }
     }
@@ -1060,7 +1203,8 @@ fn dedup_wash(entries: Vec<LinuxWpsEntry>) -> Vec<LinuxWpsEntry> {
 fn wps_scan_blocking(seconds: u64) -> LinuxResult {
     let _guard = rf_guard();
     let secs = seconds.clamp(5, 120);
-    let busid = match antenna_busid() {
+    let rf_id = active_antenna_id();
+    let busid = match antenna_busid_for(&rf_id) {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
@@ -1088,7 +1232,7 @@ fn wps_scan_blocking(seconds: u64) -> LinuxResult {
              ;; \
            *) echo '--- wash 2.4 GHz ---'; run_wash -j -2; ;; \
          esac; {}",
-        attach_and_iface(&busid),
+        attach_and_iface(&rf_id, &busid),
         SET_MONITOR,
         detach_script(&busid)
     );
@@ -1151,7 +1295,8 @@ pub async fn linux_wps_scan(seconds: Option<u64>) -> LinuxResult {
 fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
     let _guard = rf_guard();
     let secs = seconds.clamp(5, 120);
-    let busid = match antenna_busid() {
+    let rf_id = active_antenna_id();
+    let busid = match antenna_busid_for(&rf_id) {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
@@ -1168,7 +1313,7 @@ fn clients_scan_blocking(channel: u8, seconds: u64) -> LinuxResult {
          wait $apid 2>/dev/null; echo \"EXIT=$?\"; sleep 2; \
          echo '--- CSV ---'; cat /tmp/uifipill_cli-01.csv 2>/dev/null; \
          echo '--- AIRODUMP ERR ---'; head -30 /tmp/uifipill_cli.err 2>/dev/null; {}",
-        attach_and_iface(&busid),
+        attach_and_iface(&rf_id, &busid),
         SET_MONITOR,
         detach_script(&busid)
     );
@@ -1302,7 +1447,7 @@ pub fn linux_cancel() -> bool {
 /// Verifica si una herramienta existe dentro del distro WSL (`which <tool>`).
 fn which_tool(tool: &str) -> bool {
     let out = crate::process_util::hidden_command("wsl.exe")
-        .args(["-d", &distro(), "--", "which", tool])
+        .args(["-d", &distro(), "--exec", "which", tool])
         .output();
     match out {
         Ok(o) => o.status.success(),
@@ -1390,7 +1535,7 @@ fn reaver_blocking(bssid: String, channel: u8, pin: Option<String>, pixie: bool,
            sleep 1; \
          done; \
          wait $rpid 2>/dev/null; {}",
-        attach_and_iface(&busid),
+        attach_and_iface(antenna_id, &busid),
         SET_MONITOR_MAC,
         chan_set,
         detach_script(&busid)
@@ -1564,7 +1709,7 @@ fn bully_blocking(bssid: String, channel: u8, pin: Option<String>, _pixie: bool,
            sleep 1; \
          done; \
          wait $bpid 2>/dev/null; {}",
-        attach_and_iface(&busid),
+        attach_and_iface(antenna_id, &busid),
         SET_MONITOR_MAC,
         chan_set,
         detach_script(&busid)
@@ -1870,13 +2015,14 @@ fn valid_channel(ch: u8) -> bool {
 
 fn linux_rf_status_blocking() -> LinuxResult {
     let _guard = rf_guard();
-    let busid = match antenna_busid() {
+    let rf_id = active_antenna_id();
+    let busid = match antenna_busid_for(&rf_id) {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
     let script = format!(
         "{}iw dev \"$iface\" info 2>&1; echo '---'; iwconfig \"$iface\" 2>/dev/null | head -5; {}",
-        attach_and_iface(&busid),
+        attach_and_iface(&rf_id, &busid),
         detach_script(&busid)
     );
     match run_script(&script) {
@@ -1902,13 +2048,14 @@ fn linux_set_channel_blocking(channel: u8) -> LinuxResult {
     if !valid_channel(channel) {
         return LinuxResult::fail(format!("❌ Canal inválido: {channel}"));
     }
-    let busid = match antenna_busid() {
+    let rf_id = active_antenna_id();
+    let busid = match antenna_busid_for(&rf_id) {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
     let script = format!(
         "{}{}iw dev \"$iface\" set channel {channel} 2>&1; echo CHAN=$?; iw dev \"$iface\" info 2>&1 | grep channel; {}",
-        attach_and_iface(&busid),
+        attach_and_iface(&rf_id, &busid),
         SET_MONITOR,
         detach_script(&busid)
     );
@@ -2017,7 +2164,8 @@ fn airplay_blocking(
         other => return LinuxResult::fail(format!("❌ Modo de aireplay no reconocido: {other}")),
     };
 
-    let busid = match antenna_busid() {
+    let rf_id = active_antenna_id();
+    let busid = match antenna_busid_for(&rf_id) {
         Ok(b) => b,
         Err(e) => return LinuxResult::fail(format!("❌ {e}")),
     };
@@ -2038,7 +2186,7 @@ fn airplay_blocking(
            sleep 1; n=$((n+1)); \
          done; \
          wait $apid 2>/dev/null; echo EXIT=$?; {}",
-        attach_and_iface(&busid),
+        attach_and_iface(&rf_id, &busid),
         SET_MONITOR,
         channel_cmd,
         detach_script(&busid),
@@ -2114,7 +2262,8 @@ fn capture_pcap_blocking(
         Some(c) => return LinuxCaptureResult { message: format!("❌ MAC cliente inválida: {c}"), ..Default::default() },
         None => String::new(),
     };
-    let busid = match antenna_busid() {
+    let rf_id = active_antenna_id();
+    let busid = match antenna_busid_for(&rf_id) {
         Ok(b) => b,
         Err(e) => return LinuxCaptureResult { message: format!("❌ {e}"), ..Default::default() },
     };
@@ -2154,7 +2303,7 @@ fn capture_pcap_blocking(
          CAP=$(ls -t /tmp/uifipill_cap*.cap /tmp/uifipill_cap*.pcap /tmp/uifipill_cap*.pcapng 2>/dev/null | head -1); \
          echo CAP_FILE=$CAP; \
          if [ -n \"$CAP\" ] && [ -f \"$CAP\" ]; then cp \"$CAP\" '{wsl_out}' 2>/dev/null && echo COPIED=1 || echo COPIED=0; else echo COPIED=0; fi; {}",
-        attach_and_iface(&busid),
+        attach_and_iface(&rf_id, &busid),
         SET_MONITOR,
         detach_script(&busid)
     );
@@ -2208,9 +2357,256 @@ pub async fn linux_capture_pcap(
         .await
         .unwrap_or_else(|_| LinuxCaptureResult { message: "join error".into(), ..Default::default() })
 }
+#[derive(Serialize, Default)]
+pub struct LinuxCrackResult {
+    pub success: bool,
+    pub found: bool,
+    pub password: Option<String>,
+    pub key_found_line: Option<String>,
+    pub message: String,
+    pub output: String,
+    pub engine: String,
+    pub wordlist: Option<String>,
+}
+
+fn shq(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\"'\"'"))
+}
+
+/// Quita secuencias ANSI CSI (p. ej. `\x1b[8;28H\x1b[2K`): aircrack-ng las
+/// emite aunque se redirija a fichero (medido en WSL) y romp�an el parseo de
+/// `KEY FOUND! [ clave ]` al encontrar el `[` del propio escape.
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            while let Some(n) = chars.next() {
+                if ('@'..='~').contains(&n) {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn parse_aircrack_key(output: &str) -> Option<String> {
+    let clean = strip_ansi(output);
+    for line in clean.lines() {
+        if let Some(pos) = line.to_uppercase().find("KEY FOUND!") {
+            let tail = &line[pos..];
+            if let Some(start) = tail.find('[') {
+                if let Some(end) = tail.rfind(']') {
+                    if end > start {
+                        let key = tail[start + 1..end].trim();
+                        if !key.is_empty() {
+                            return Some(key.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        let lt = line.trim();
+        if let Some(v) = lt.strip_prefix("KEYFILE=") {
+            let v = v.trim();
+            if !v.is_empty() {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn resolve_wsl_wordlist(wordlist: Option<String>) -> Option<String> {
+    let mut candidates: Vec<String> = Vec::new();
+    if let Some(w) = wordlist {
+        let w = w.trim().to_string();
+        if !w.is_empty() {
+            candidates.push(win_path_to_wsl(&w));
+            candidates.push(w);
+        }
+    }
+    // Rutas comunes (Kali/WSL); sin hardcodear rutas de proyecto.
+    for p in [
+        "/usr/share/wordlists/rockyou.txt",
+        "/usr/share/wordlists/rockyou.txt.gz",
+        "/usr/share/wordlists/fasttrack.txt",
+        "/usr/share/seclists/Passwords/Leaked-Databases/rockyou.txt",
+        "/usr/share/dict/words",
+    ] { candidates.push(p.to_string()); }
+    for cand in candidates {
+        let ok = crate::process_util::hidden_command("wsl.exe")
+            .args(["-d", &distro(), "--exec", "test", "-f", &cand])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn crack_aircrack_blocking(
+    pcap_path: String,
+    bssid: String,
+    wordlist: Option<String>,
+    seconds: u64,
+) -> LinuxCrackResult {
+    let pcap_path = pcap_path.trim().to_string();
+    let bssid = bssid.trim().to_lowercase();
+    if pcap_path.is_empty() {
+        return LinuxCrackResult {
+            message: "Falta pcap_path".into(),
+            engine: "aircrack-ng".into(),
+            ..Default::default()
+        };
+    }
+    if !valid_mac(&bssid) {
+        return LinuxCrackResult {
+            message: "BSSID inválido".into(),
+            engine: "aircrack-ng".into(),
+            ..Default::default()
+        };
+    }
+    if !which_tool("aircrack-ng") {
+        return LinuxCrackResult {
+            message: "aircrack-ng no está instalado en uifipill-wps".into(),
+            engine: "aircrack-ng".into(),
+            ..Default::default()
+        };
+    }
+    let wl = match resolve_wsl_wordlist(wordlist) {
+        Some(w) => w,
+        None => {
+            return LinuxCrackResult {
+                message: "No se encontró wordlist en WSL. Pasa una ruta (config linux.wordlist) o coloca rockyou.txt.".into(),
+                engine: "aircrack-ng".into(),
+                ..Default::default()
+            }
+        }
+    };
+    let wsl_pcap = win_path_to_wsl(&pcap_path);
+    let pcap_ok = crate::process_util::hidden_command("wsl.exe")
+        .args(["-d", &distro(), "--exec", "test", "-f", &wsl_pcap])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !pcap_ok {
+        return LinuxCrackResult {
+            message: format!("PCAP no visible en WSL: {wsl_pcap}"),
+            engine: "aircrack-ng".into(),
+            ..Default::default()
+        };
+    }
+    let secs = seconds.clamp(10, 3600);
+    let (cancel_file, cancel_wsl) = linux_cancel_paths();
+    let _ = std::fs::remove_file(&cancel_file);
+    let script = format!(
+        "rm -f /tmp/uifipill_aircrack_$$.out /tmp/uifipill_aircrack_$$.key; \
+         timeout {secs} aircrack-ng -a 2 -b {bssid} -w {wl} -l /tmp/uifipill_aircrack_$$.key {pcap} > /tmp/uifipill_aircrack_$$.out 2>&1 & PID=$!; \
+         while kill -0 \"$PID\" 2>/dev/null; do if [ -f {cancel} ]; then kill \"$PID\" 2>/dev/null || true; echo CANCELLED=1; break; fi; sleep 1; done; \
+         wait \"$PID\" 2>/dev/null || true; \
+         cat /tmp/uifipill_aircrack_$$.out 2>/dev/null || true; \
+         if [ -f /tmp/uifipill_aircrack_$$.key ]; then echo \"KEYFILE=$(cat /tmp/uifipill_aircrack_$$.key 2>/dev/null || true)\"; rm -f /tmp/uifipill_aircrack_$$.key; fi; \
+         rm -f /tmp/uifipill_aircrack_$$.out",
+        secs = secs,
+        bssid = shq(&bssid),
+        wl = shq(&wl),
+        pcap = shq(&wsl_pcap),
+        cancel = shq(&cancel_wsl),
+    );
+    let out = crate::process_util::hidden_command("wsl.exe")
+        .args(["-d", &distro(), "--exec", "sh", "-lc", &script])
+        .output();
+    let _ = std::fs::remove_file(&cancel_file);
+    match out {
+        Ok(o) => {
+            let stdout = String::from_utf8_lossy(&o.stdout).to_string();
+            let stderr = String::from_utf8_lossy(&o.stderr).to_string();
+            let text = format!("{stdout}\n{stderr}");
+            let key = parse_aircrack_key(&text);
+            let cancelled = text.contains("CANCELLED=1");
+            let found = key.is_some();
+            let message = if cancelled {
+                "Crack cancelado (Detener).".to_string()
+            } else if let Some(ref k) = key {
+                format!("KEY FOUND: {k}")
+            } else if text.to_lowercase().contains("no matching network") {
+                "aircrack-ng no encontró handshake del BSSID en el pcap.".to_string()
+            } else if text.to_lowercase().contains("passphrase not in dictionary")
+                || text.to_lowercase().contains("keys tested")
+            {
+                "aircrack-ng terminó sin clave (wordlist agotada).".to_string()
+            } else {
+                "aircrack-ng terminó sin clave (sin handshake en pcap o wordlist agotada).".to_string()
+            };
+            LinuxCrackResult {
+                // Honesto: exito solo con clave real (KEY FOUND / KEYFILE); cancelar o
+                // agotar la wordlist no es exito.
+                success: found,
+                found,
+                password: key.clone(),
+                key_found_line: key.map(|k| format!("KEY FOUND! [ {k} ]")),
+                message,
+                output: text.chars().take(12000).collect(),
+                engine: "aircrack-ng".into(),
+                wordlist: Some(wl),
+            }
+        }
+        Err(e) => LinuxCrackResult {
+            message: format!("No se pudo ejecutar aircrack-ng: {e}"),
+            engine: "aircrack-ng".into(),
+            ..Default::default()
+        },
+    }
+}
+
+/// Crack WPA/WPA2 handshake con aircrack-ng dentro de la distro WSL (Kali-like).
+/// Usa el pcap capturado por Linux; no instala paquetes. PMKID/22000 no aplica aquí.
+#[command]
+pub async fn linux_crack_aircrack(
+    pcap_path: String,
+    bssid: String,
+    wordlist: Option<String>,
+    seconds: Option<u64>,
+) -> LinuxCrackResult {
+    let secs = seconds.unwrap_or(300);
+    tauri::async_runtime::spawn_blocking(move || {
+        crack_aircrack_blocking(pcap_path, bssid, wordlist, secs)
+    })
+    .await
+    .unwrap_or_else(|_| LinuxCrackResult {
+        message: "join error".into(),
+        engine: "aircrack-ng".into(),
+        ..Default::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attach_script_marks_aic_by_id_not_busid() {
+        // Un replug cambia el busid (medido 3-2 -> 3-4); el script debe seguir
+        // tratando a la AIC como AIC y a la RT73 como RT73.
+        let aic = attach_and_iface("a69c:8d83", "3-4");
+        assert!(aic.contains("if [ '1' = '1' ]"));
+        assert!(!aic.contains("'3-2'"));
+        let rt = attach_and_iface("148f:2573", "3-3");
+        assert!(rt.contains("if [ '0' = '1' ]"));
+    }
+
+    #[test]
+    fn other_antenna_swaps_aic_and_rt73() {
+        assert_eq!(other_antenna_id("a69c:8d83"), "148f:2573");
+        assert_eq!(other_antenna_id("148f:2573"), "a69c:8d83");
+    }
 
     #[test]
     fn choose_reaver_antenna_2g_rt73_5g_aic() {
@@ -2289,6 +2685,34 @@ BSS 48:22:54:88:29:d6(on wlan0)
         assert_eq!(nets[2].station_count, Some(4));
         assert_eq!(nets[2].signal, -46);
         assert_eq!(nets[2].channel, 4);
+    }
+
+    #[test]
+    fn iw_scan_keeps_wps_and_security_after_bss_load_ie() {
+        // Regresion: `BSS Load:` tambien empieza por "BSS " tras trim; antes
+        // hacia flush y se perdian WPS/WPA/RSN del AP (0 con IE WPS en el
+        // escaneo real de RT73 con BSS Load antes de WPS).
+        let text = "\
+BSS d8:a7:56:31:bf:13(on wlan0)
+\tfreq: 2437.0
+\tsignal: -62.00 dBm
+\tSSID: La Fory 3H
+\tBSS Load:
+\t\t * station count: 2
+\tWPS:\t * Version: 1.0
+\t\t * Wi-Fi Protected Setup State: 2 (Configured)
+\t\t * AP setup locked: 0x01
+\tWPA:\t * Version: 1
+\tRSN:\t * Version: 1
+";
+        let nets = parse_iw_scan(text);
+        assert_eq!(nets.len(), 1);
+        assert_eq!(nets[0].station_count, Some(2));
+        assert!(nets[0].wps_known);
+        assert_eq!(nets[0].wps_version, "1.0");
+        assert!(nets[0].wps_locked);
+        assert_eq!(nets[0].security, "WPA2");
+        assert_eq!(nets[0].channel, 6);
     }
 
     #[test]
@@ -2473,4 +2897,28 @@ fn hw_linux_scan_networks() {
     assert!(r.success, "scan falló: {}", r.message);
     assert!(!r.networks.is_empty(), "scan sin redes");
     println!("redes={}", r.networks.len());
+}
+
+#[cfg(test)]
+mod aircrack_parse_tests {
+    use super::parse_aircrack_key;
+
+    #[test]
+    fn parse_key_found_ignores_ansi_escapes() {
+        // Salida real de aircrack-ng en WSL (ANSI aunque se redirija).
+        let out = "\u{1b}[8;28H\u{1b}[2KKEY FOUND! [ 12345678 ]\u{1b}[11B\u{1b}[3;0H\nKEYFILE=12345678\n";
+        assert_eq!(parse_aircrack_key(out).as_deref(), Some("12345678"));
+    }
+
+    #[test]
+    fn parse_key_from_keyfile_line_only() {
+        let out = "Failed to open file\nKEYFILE=MOM12345\n";
+        assert_eq!(parse_aircrack_key(out).as_deref(), Some("MOM12345"));
+    }
+
+    #[test]
+    fn parse_no_key_is_none() {
+        let out = "Passphrase not in dictionary\n";
+        assert_eq!(parse_aircrack_key(out), None);
+    }
 }

@@ -50,13 +50,22 @@
     "pbcFirst": true
   },
   "linux": {
-    "note": "Motor Linux headless en WSL2 (uifipill-wps): antena WiFi USB por USB/IP. RF/ataques (scan, clientes, WPS, captura/deauth/reaver) corren en Linux; la UI solo visualiza. Crack hashcat queda en Windows. antennaId por defecto: AIC8800D80 (a69c:8d83, 2,4/5 GHz); RT73 (148f:2573) alternativa 2,4 GHz.",
+    "note": "Motor Linux headless en WSL2 (uifipill-wps): antena WiFi USB por USB/IP. RF/ataques (scan, clientes, WPS, captura/deauth/reaver) corren en Linux; la UI solo visualiza. Crack: auto = intenta aircrack-ng en Linux (handshake/pcap) y fallback a hashcat Windows (PMKID/22000 o si falla). antennaId por defecto: AIC8800D80 (a69c:8d83, 2,4/5 GHz); RT73 (148f:2573) alternativa 2,4 GHz. autoReaver: fase WPS corta automática si WPS activo/no LOCKED. captureRoundSeconds: duración por ronda de linux_capture_pcap.",
     "distro": "uifipill-wps",
     "antennaId": "a69c:8d83",
     "autoReaver": true,
+    "autoReaverSeconds": 120,
+    "crackEngine": "auto",
+    "crackSeconds": 300,
+    "wordlist": "",
     "reaverSeconds": 300,
     "bullySeconds": 300,
     "pixiewpsSeconds": 120,
-    "wpsSeconds": 30
+    "wpsSeconds": 30,
+    "captureRoundSeconds": {
+      "directed": 75,
+      "broadcast": 90,
+      "broadcastRetry": 75
+    }
   }
 }

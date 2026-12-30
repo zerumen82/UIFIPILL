@@ -149,6 +149,7 @@ pub fn run() {
             linux_engine::linux_clients_scan,
             linux_engine::linux_airplay,
             linux_engine::linux_capture_pcap,
+            linux_engine::linux_crack_aircrack,
             linux_engine::linux_reaver,
             linux_engine::linux_reaver_auto,
             linux_engine::linux_bully,

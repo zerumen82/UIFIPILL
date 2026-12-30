@@ -7,7 +7,7 @@
 > Referencias `§N` = secciones de ESTE documento.
 
 ## ÍNDICE
-- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-25, orden cronológico; última entrada: **2026-12-29 cont. 332** (cont.323 rockyou+3d lanzado; cont.322 rockyou+2d exhausted; cont.321 rockyou+2d lanzado; cont.313 USBIP/VBoxUSB hint/routing; cont.312 AIC en VBoxUSB/rechazo rebind (cont.312 AIC en VBoxUSB/rechazo rebind; cont.311 live bloqueado UAC/AIC Error; cont.310 reintento M2D documentación/código; cont.307 default antena AIC; cont.299-301 reaver/AIC MON_XMIT+carrier+RX guard y assoc OK; cont.302 parche driver persistido; cont.303/306 soft-reset AIC; cont.304 diag -110; cont.305 script build; cont.263-296 motor Linux/AIC 5 GHz; cont.297 re-verificación cierre; cont.298 docs+NSIS+diagnóstico reaver); 2026-12-20 cont.232-243: E2E sagemcom M2D/IE completo/retries; 2026-12-10 cont.87 auditoría escéptica + arreglo perfilador por clave BSSID; cont. 86 prueba E2E real doble banda (alt-band); cont. 85 prueba E2E real + revisión profunda; cont. 84 muestreo AIC honesto por frecuencia + sensibilidad automática 4 s/canal; cont. 83 revisión escéptica de la cadena de clientes (7 huecos cerrados); cont. 82 re-enumeración netsh tras sesiones AIC (marca de fin + ventana de reintento); cont. 81 falso «ya crackeado» por `.cracked` obsoleto de otra red (validación contra el hash actual); cont. 80 detalle de clientes en el log de la UI (por canal y por red); cont. 79 medición al arrancar/rescan sin esperar y con estado visible; cont. 78 la guarda de entrada seguía bloqueando por el cazador; diagnóstico de deauth sin efecto; cont. 77 re-seleccionar la misma red ya no apaga el cazador; Atacar espera a cualquier captura AIC; cont. 76 auto-medición pospuesta (no perdida) hasta antena libre; cont. 75 Detener/cazador coherentes + Atacar pausa al cazador + perfilador con reintentos; cont. 74 auto-medición con margen de 20 s (no bloquea el primer ataque); cont. 73 WPS fuera de la UI (columna y ataques), clientes verificados reales; cont. 72 Modo IA eliminado por completo + auditoría de ataques con arreglos altos; cont. 71 «sin WPS» medido + cazador sin tope hasta Detener + Modo IA explicado; cont. 70 auto-medición preemptible + WPS en la misma sesión + perfilador diferido; cont. 69 cazador con logs/captura fresca + clientes/WPS automáticos tras escanear; cont. 68 revisión profunda (3 auditorías) + bump 1.0.92; 2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push; cont. 58 pushed `12eae04` + checkpoint; cont. 59 `CLIENTES` stale reset + alignment recheck; cont. 60 avisos de propiedad eliminados (revocación D-19) + logs de últimos ataques; cont. 61 limpieza de mensajes/comentarios obsoletos tras la revocación + índice al día; cont. 62 versión 1.0.88 + NSIS + reinstall + commit/push; cont. 63 diagnóstico de «nunca capturamos nada» (BOM result=None + caché del cazador + diagnósticos en el mensaje); cont. 64 por qué no se detectan clientes (A-MPDU no parseada: solo llegan BlockAck); cont. 65 detección por control/gestión + versión 1.0.90; cont. 66 recorrido multi-trama por URB en RX (agregación USB del vendor) + buffer 32 KB + diagnóstico `AIC_RX_URBS`; cont. 67 medida al aire del RX (max_per_urb=1, 5 GHz sí ve clientes) + contador `short`; cont. 68 revisión profunda: XSS por SSID, honestidad de procesos/éxitos, `RxFrames` guarda 4 B + CFM multi-paquete, bump 1.0.92; cont. 69 cazador AIC con logs (latido/resumen/pausa) + captura fresca siempre + clientes/WPS automáticos tras escanear; cont. 70 sesión única clientes+WPS y Atacar precancela la auto-medición; cont. 71 negativo WPS medido («sin WPS»), cazador sin tope hasta Detener; cont. 72 Modo IA eliminado (127 comandos) + bloqueadores de ataques corregidos; cont. 73 WPS fuera de la UI; cont. 74 auto-medición con margen de 20 s**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
+- §1 — Bitácora de sesiones (2026-09-13 → 2026-12-25, orden cronológico; última entrada: **2026-12-29 cont. 343** (cont.342 fix banner/aircrack honestidad; cont.341 I-04 cierre 0 invokes legacy; cont.340 I-11/I-05 aircrack más Kali; cont.339 I-04 neuter usbRaw/aic; cont.338 I-04 hunterCycle stub; cont.337 Opción 1 Kali-like auto+aircrack; cont.336 rockyou+3d; cont.335 UI simple WPS/handshake; cont.334 auto-caza pausa; cont.333 I-01/I-02; cont.323 rockyou+3d lanzado; cont.322 rockyou+2d exhausted; cont.321 rockyou+2d lanzado; cont.313 USBIP/VBoxUSB hint/routing; cont.312 AIC en VBoxUSB/rechazo rebind (cont.312 AIC en VBoxUSB/rechazo rebind; cont.311 live bloqueado UAC/AIC Error; cont.310 reintento M2D documentación/código; cont.307 default antena AIC; cont.299-301 reaver/AIC MON_XMIT+carrier+RX guard y assoc OK; cont.302 parche driver persistido; cont.303/306 soft-reset AIC; cont.304 diag -110; cont.305 script build; cont.263-296 motor Linux/AIC 5 GHz; cont.297 re-verificación cierre; cont.298 docs+NSIS+diagnóstico reaver); 2026-12-20 cont.232-243: E2E sagemcom M2D/IE completo/retries; 2026-12-10 cont.87 auditoría escéptica + arreglo perfilador por clave BSSID; cont. 86 prueba E2E real doble banda (alt-band); cont. 85 prueba E2E real + revisión profunda; cont. 84 muestreo AIC honesto por frecuencia + sensibilidad automática 4 s/canal; cont. 83 revisión escéptica de la cadena de clientes (7 huecos cerrados); cont. 82 re-enumeración netsh tras sesiones AIC (marca de fin + ventana de reintento); cont. 81 falso «ya crackeado» por `.cracked` obsoleto de otra red (validación contra el hash actual); cont. 80 detalle de clientes en el log de la UI (por canal y por red); cont. 79 medición al arrancar/rescan sin esperar y con estado visible; cont. 78 la guarda de entrada seguía bloqueando por el cazador; diagnóstico de deauth sin efecto; cont. 77 re-seleccionar la misma red ya no apaga el cazador; Atacar espera a cualquier captura AIC; cont. 76 auto-medición pospuesta (no perdida) hasta antena libre; cont. 75 Detener/cazador coherentes + Atacar pausa al cazador + perfilador con reintentos; cont. 74 auto-medición con margen de 20 s (no bloquea el primer ataque); cont. 73 WPS fuera de la UI (columna y ataques), clientes verificados reales; cont. 72 Modo IA eliminado por completo + auditoría de ataques con arreglos altos; cont. 71 «sin WPS» medido + cazador sin tope hasta Detener + Modo IA explicado; cont. 70 auto-medición preemptible + WPS en la misma sesión + perfilador diferido; cont. 69 cazador con logs/captura fresca + clientes/WPS automáticos tras escanear; cont. 68 revisión profunda (3 auditorías) + bump 1.0.92; 2026-12-07 cont. 42 versión 1.0.85 + commit/push + instalable; 2026-12-08 cont. 43 revisión docs/testado + fix honesto del cazador AIC; cont. 44 `cargo test` completo + clippy 34->3; cont. 45 versión 1.0.86 + commit/push + instalable; cont. 46 clippy 3->0 (StageCtx + allow justificado); cont. 47 app instalada 1.0.86 + `clippy --all-targets` limpio; cont. 48 corrección real 133 comandos (docs decían 134); cont. 49 dependencia muerta `@cline/sdk` fuera (audit 44→0); cont. 50 `npm audit fix` dev (vite 8.4.2) + instalable regenerado; cont. 51 D-15/D-17/D-18 verificadas E2E con hardware + incidente D-19 (selección inicia ataque); cont. 52 D-19 implementada parcial + verificación; cont. 53 D-19 perímetro TX ampliado + guardia central; cont. 54 columna WPS + aclaración CLIENTES; cont. 55 RX/TX reales + WPS por AIC raw + `aic_wps_scan`; cont. 56 columnas + WPS/Clientes + instalado rebuild; cont. 57 versión 1.0.87 + NSIS + commit/push; cont. 58 pushed `12eae04` + checkpoint; cont. 59 `CLIENTES` stale reset + alignment recheck; cont. 60 avisos de propiedad eliminados (revocación D-19) + logs de últimos ataques; cont. 61 limpieza de mensajes/comentarios obsoletos tras la revocación + índice al día; cont. 62 versión 1.0.88 + NSIS + reinstall + commit/push; cont. 63 diagnóstico de «nunca capturamos nada» (BOM result=None + caché del cazador + diagnósticos en el mensaje); cont. 64 por qué no se detectan clientes (A-MPDU no parseada: solo llegan BlockAck); cont. 65 detección por control/gestión + versión 1.0.90; cont. 66 recorrido multi-trama por URB en RX (agregación USB del vendor) + buffer 32 KB + diagnóstico `AIC_RX_URBS`; cont. 67 medida al aire del RX (max_per_urb=1, 5 GHz sí ve clientes) + contador `short`; cont. 68 revisión profunda: XSS por SSID, honestidad de procesos/éxitos, `RxFrames` guarda 4 B + CFM multi-paquete, bump 1.0.92; cont. 69 cazador AIC con logs (latido/resumen/pausa) + captura fresca siempre + clientes/WPS automáticos tras escanear; cont. 70 sesión única clientes+WPS y Atacar precancela la auto-medición; cont. 71 negativo WPS medido («sin WPS»), cazador sin tope hasta Detener; cont. 72 Modo IA eliminado (127 comandos) + bloqueadores de ataques corregidos; cont. 73 WPS fuera de la UI; cont. 74 auto-medición con margen de 20 s**; nota: la bitácora original no es estrictamente renumerada; hay `cont.` duplicados/anómalos históricos; cifras antiguas dentro no se reescriben, se corrige en entradas posteriores)
 - §2 — Roadmap motor dual WSL2 (origen ROADMAP_WSL2.md)
 - §3 — Ingeniería inversa de netr28ux.sys (origen DRIVER_RE.md)
 - §4 — Investigación RX por WinUSB (origen RX_PLAN.md)
@@ -9437,3 +9437,115 @@ NACK. D-04 sigue AP-side para ese PIN; necesita PIN
   warnings, `cargo test --lib --no-run` compila (harness runtime
   `0xc0000139` preexistente de entorno, no regresión).
 - **Pendiente:** E2E con hardware.
+
+## 2026-12-29 (cont.333) - Integración UI/Linux documentada + fix P0 crack en simpleAttack
+
+- **Documentación:** `spec/05-INTEGRACION-UI-LINUX.md` (revisión 1.0.159: flujo,
+  hallazgos I-01…I-08, contrato Tauri crack); fila I-02/I-03 en `spec/03-PENDIENTES.md`.
+- **Bug I-01:** `simpleAttack` pasaba `hashPath`/`mode`/`maxSeconds` a
+  `crack_plan_preview`/`crack_plan_run_bg` y `mode` a `crack_custom`; el backend
+  exige `hashFile`/`bounded` y `attack` → el plan podía fallar con «No existe el
+  hash» (ruta vacía en Rust).
+- **Fix:** helper `crackPlanInvokeArgs()`; preview + `waitForAttack` antes de
+  `crack_plan_run_bg` (5 min, drenaje cancel como `autoCrackHandshake`);
+  `crack_custom` con `hashFile` + `attack: 0`; `finally` limpia `crack_plan`.
+- **Verificación:** `npm run lint` OK; `npx vite build` OK.
+- **Pendiente:** commit 2 (I-02/I-03 auto-caza + `afterAttackPlan`).
+
+## 2026-12-29 (cont.334) - Auto-caza: afterAttackPlan cableado (I-02/I-03)
+
+- **I-02/I-03:** `simpleAttack` llamaba `maybeStartAutoHunt` al inicio con
+  `_simpleOrchestrating=true` (el override Linux abortaba siempre). `afterAttackPlan`
+  estaba importado sin uso → WPS parecía seguir en handshake/caza y Normal no
+  reanudaba el cazador.
+- **Fix:** `pauseHunterForAttack()` tras `claimAttack`; eliminado
+  `maybeStartAutoHunt` al inicio; `let cracked` hoist; en `finally`:
+  `_simpleOrchestrating=false` primero, luego `afterAttackPlan` → `wps-only` /
+  `start-auto-hunt` (`maybeStartAutoHunt`) / `no-effect-cap` /
+  `resume-paused` (`resumeHunterIfPaused`). WPS con PSK marca `cracked=true`.
+- **Docs:** `spec/05` I-02/I-03 cerradas; `spec/03` fila I-02/I-03 CERRADA.
+- **Verificación:** `npm run lint` OK; `npx vite build` OK.
+- **Pendiente:** E2E hardware (WPS termina sin cazador; Normal reanuda si
+  `#auto-hunt-toggle` activo).
+
+## 2026-12-29 (cont.335) - RF solo motor Linux (I-09 / I-04 parcial)
+
+- **Pedido:** integrar reaver/bully/aireplay/wash/captura en `linux_engine`; nada
+  nativo Windows ni recetas `wsl_*` paralelas.
+- **Fix `app.js`:** `doWslPmkid/Airodump/Wash/Deauth/Kill` →
+  `deauthBurst` / `linux_clients_scan` / `linux_wps_scan` / `linux_airplay` /
+  `linux_cancel`; streams WSL redirigen igual; `maybeStartAutoHunt` único en IIFE
+  (con `_simpleStop`); `captureHandshake` → `linuxCaptureTarget`. Guard D19 ya
+  bloqueaba `wsl_*` RF, `aic_*`, Windows RF y `wsl_exec` con TX.
+- **Docs:** `spec/05` I-09 + I-04 parcial.
+- **Verificación:** `npm run lint` OK (77 invokes / 15 onclicks / 84 handlers).
+- **Pendiente:** E2E; `hunterCycle` Npcap sigue en archivo pero no se usa si
+  `_linuxHunterCycle` existe (orden de carga IIFE).
+
+## 2026-12-29 (cont.336) - Fase A: automatización cableada a config + preflight
+
+- **Fase A (pedido usuario):** `ensureAppConfig`, `buildLinuxWpsAttempts`,
+  `runLinuxWpsPhase` + `logToolOutput`; `simpleAttack` preflight
+  `linux_engine_status`; modo Normal con `linux.autoReaver` → WPS corto si
+  `wps_known && !locked`; tiempos captura desde `linux.captureRoundSeconds`;
+  `wps.pixieAuto` / `wps.pbcFirst` / `linux.autoReaverSeconds` en
+  `uifipill.json`. Documentado en `spec/05` (I-06, I-07, I-08, I-10 cerrados;
+  I-11 Fase B crack Linux pendiente).
+- **Verificación:** `npm run lint` OK; `npx vite build` OK.
+
+
+## 2026-12-29 (cont.337) - Opción 1 Kali-like: auto + aircrack-ng Linux (sin paquetes)
+
+- **Pedido usuario:** "todo como Kali" (sin instalar Kali), motor adecuado, UI sin más botones y automatizando. Opción 1 aprobada.
+- **Motor (`src-tauri/src/linux_engine.rs`):** nuevo `linux_crack_aircrack` (aircrack-ng en WSL `uifipill-wps`, ya instalado; sin instalar paquetes). Valida BSSID/pcap/wordlist, timeout+cancelación (`linux_cancel`), parsea `KEY FOUND`/`KEYFILE`; devuelve `LinuxCrackResult`. Registrado en `lib.rs`.
+- **UI (`src/app.js`):** `simpleAttack` full-auto (sin modo manual): preflight Linux -> WPS corto automático si WPS activo/no LOCKED (o PIN manual oculto) -> captura handshake -> `pcap_to_22000` -> crack `auto` (1º `linux_crack_aircrack` sobre pcap, 2º fallback hashcat Windows `crack_plan_*` bounded / `crack_custom`). Config `linux.crackEngine/crackSeconds`.
+- **UI (`index.html`):** selector Normal/WPS oculto; quedan Atacar/Detener.
+- **Config:** `config/uifipill.json` añade `linux.crackEngine:"auto"`, `linux.crackSeconds:300`.
+- **Docs:** `spec/05-INTEGRACION-UI-LINUX.md` actualizado (Fase A+B parcial, I-05/I-11 parcial).
+- **Verificación:** `npm run lint` OK (78 invokes, 15 onclicks, 85 handlers, 4/4). `npx vite build` OK. `cargo build --release` OK (Finished release optimized, 5m 07s, 0 warnings). `cargo test --lib --no-run` compila OK. `cargo test --lib` runtime `0xc0000139` STATUS_ENTRYPOINT_NOT_FOUND (harness preexistente, cont.329b/332; no regresión de compilación).
+- **Pendiente:** E2E hardware (WPS auto, captura, aircrack-ng y fallback hashcat). I-04 legacy muerto en app.js. I-05 antena/mx-client/auto-caza visible. Sin commit/push/instalador.
+
+## 2026-12-29 (cont.338) - I-04 limpieza mínima segura (hunterCycle Npcap)
+
+- **Cambio:** `src/app.js` `hunterCycle` (Npcap, muerto tras cont.335) reemplazado por stub delegado a `_linuxHunterCycle`; se corrigió un cierre de llave faltante al recortar.
+- **Verificación:** `node -c src/app.js` OK, `npm run lint` OK (77 invokes, 15 onclicks, 85 handlers, 4/4), `npx vite build` OK.
+- **Sigue pendiente I-04:** restos legacy AIC/usb_raw/neutered (`startAicHunter` duplicado, `refreshSabClients`, `aic_scan_clients`, `usb_raw_status`) — requieren auditoría de referencias antes de borrar; no se tocan en este paso.
+
+## 2026-12-29 (cont.339) - I-04 continuación: neuter legacy usbRaw/aic en app.js
+
+- **Cambio:** neutered (early return + log) `prepareTx`, `usbRaw*` (scan/status/init/tx/diag/deauth/attackCycle/sniff/sniffLong/restore/handshake/show) y `aic*` UI (`aicPickClient/DetectClients/Deauth/Handshake/WpsProbe/WpsRegistrar/WpsPinLoop/WpsCancel/SoftReset/Mon`). Ya no invocan comandos backend Windows retirados.
+- **Verificación:** `node -c` OK, `npm run lint` OK (77 invokes, 15 onclicks, 85 handlers, 4/4), `npx vite build` OK.
+- **Pendiente I-04:** quedan strings/invokes muertos dentro de cuerpos neutered y refs de estado AIC (`_aicHuntActive`, `_aicBusy`) + `startAicHunter` duplicado neutro; limpiar con más cuidado (audit/D19). `refreshSabClients` sigue vivo (UI).
+
+## 2026-12-29 (cont.340) - I-11/I-05: aircrack-ng más Kali + UI auto limpia
+
+- **I-11:** `linux_crack_aircrack` devuelve `wordlist` usada; `resolve_wsl_wordlist` acepta config/ruta y busca wordlists comunes en WSL (rockyou/fasttrack/seclists/dict), sin rutas hardcodeadas de proyecto. JS pasa `linux.wordlist` y loguea wordlist/timeout.
+- **I-05:** resuelto en modo auto/Kali-like (selector modo oculto, auto-caza oculta y activa por defecto, sin mx-client/antena visibles, flujo 1 botón).
+- **Config/spec:** `linux.wordlist` en `config/uifipill.json`; `spec/05` actualizado.
+- **Verificación:** `npm run lint` OK (77/15/85, 4/4), `npx vite build` OK, `cargo build --release` OK (2m 49s, 0 warnings).
+- **Pendiente:** E2E hardware. I-04 restos menores neutros. Sin commit/push/instalador.
+
+## 2026-12-29 (cont.341) - I-04 cierre: 0 invokes legacy Windows en UI
+
+- **Cambio:** eliminadas de `src/app.js` las definiciones Windows muertas que el IIFE Linux del final ya sobrescribía (`huntAllNetworks`, `_ensureAdapterForAttack`, `applyHardwareGates`, `runAicHandshake`); quitado el bloque de arranque `aic_vendor_restore` (lo bloqueaba el guard D19); colapsadas a stub las funciones legacy ya neutras (`prepareTx`, `usbRaw*`, `aic*`) conservando su log/return de aviso.
+- **Resultado:** 0 invocaciones `usb_raw_*`/`aic_*` en `src/app.js` (antes 31). Se conservan `refreshSabClients` y los stubs para no romper referencias/auditoría.
+- **EOL:** restaurado CRLF en `src/app.js` y `src-tauri/src/linux_engine.rs` (habían quedado LF de ediciones previas; el diff vuelve a ser legible).
+- **Verificación:** `node -c src/app.js` OK, `npm run lint` OK (52 invokes, 15 onclicks, 85 handlers, 4/4 policy), `npx vite build` OK. Sin cambios Rust nuevos en esta pasada (el `cargo build --release` de cont.340 sigue vigente: OK 0 warnings).
+- **Pendiente:** E2E con hardware (D-24); hashcat nativo en Linux (I-11) requiere decisión/instalación. Sin commit/push/instalador.
+
+## 2026-12-29 (cont.342) - fix banner de éxito en crack + honestidad de linux_crack_aircrack
+
+- **JS (`simpleAttack`):** si la clave se encontraba (aircrack-ng o hashcat), el flujo seguía mostrando el banner/aviso «Sin clave» y lanzaba keygen. Ahora el banner/aviso de fallo solo sale si `!cracked`, keygen se omite si ya hay clave y el éxito de hashcat fija banner `ok`.
+- **Rust (`linux_crack_aircrack`):** `success` solo es `true` con clave real (`KEY FOUND!`/`KEYFILE`); cancelar o agotar la wordlist devuelve `success=false` con mensaje honesto.
+- **Spec:** `spec/05` actualizado en el contrato Tauri (incluye `wordlist` y semántica de `success`).
+- **Verificación:** `node -c src/app.js` OK, `npm run lint` OK (52 invokes, 15 onclicks, 85 handlers, 4/4), `npx vite build` OK, `cargo build --release` OK (2m 14s, 0 warnings). `config/uifipill.json` JSON válido. Sin commit/push/instalador.
+- **Pendiente:** E2E hardware (D-24); hashcat nativo en Linux (I-11) requiere decisión/instalación.
+
+## 2026-12-29 (cont.343) - versión 1.0.160: red con WPS conocido va directo a handshake (sin fase WPS) + commit/push
+
+- **JS (`src/app.js`, `simpleAttack`):** pedido usuario: al seleccionar una red con WPS, solo se ofrece el ataque handshake. Si el objetivo tiene WPS conocido activo (`wpsIsKnownActive(bssid)`), se salta la fase WPS/reaver/Pixie (`runWpsSequence`) y se va directo a captura handshake -> crack. Solo con PIN manual (`mx-pin`) se lanza la fase WPS; sin WPS medido también va directo.
+- **UI (`index.html`):** el selector de modo Normal/WPS queda oculto (`display:none`, ya era el caso en runtime); el botón sigue «⚡ Atacar handshake» en modo Normal.
+- **Versión:** bump 1.0.159 -> 1.0.160 en `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`.
+- **Otros cambios pendientes del árbol (previas a cont.343, ahora commiteadas):** `--exec` en todas las invocaciones WSL de `linux_engine.rs` (evita expansión `$!`/`$$` de `wsl.exe -d`); `strip_ansi` + parseo `KEY FOUND`/`aircrack-ng` para TUI; `linux_crack_aircrack` real E2E; backoff por antena (`mark_antenna_down`); `parse_iw_scan` respeta `BSS Load:` y conserva WPS/security; `scan_with_antenna(id, busid)` y `attach_and_iface(id, busid)` (antena por id, no busid — replug cambió busid); render TUI en `#live-cv` (no acumular líneas ANSI); temp `_tmp_parse*` borrados.
+- **Verificación:** `npm run lint` OK (52 invokes, 15 onclicks, 85 handlers, 4/4 policy); `npx vite build` OK; `cargo build --release` OK 0 warnings; `cargo test --lib --no-run` compila OK (runtime `0xc0000139` preexistente, cont.329b). Sin E2E al aire con esta build.
+- **Pendiente:** E2E con hardware (selección WPS -> handshake), commit/push (este paso), instalador NSIS (bump 1.0.160 sin instalador nuevo).

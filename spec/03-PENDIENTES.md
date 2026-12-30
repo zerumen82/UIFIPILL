@@ -1,7 +1,8 @@
 # spec/03 — PENDIENTES (deudas declaradas y riesgos)
 
 > Regla global: las deudas NO se ocultan — van aquí y se revisan en cada
-> historia. Última revisión: 2026-12-27 (1.0.150).
+> historia. Última revisión: 2026-12-29 (1.0.159). Integración UI/Linux:
+> `spec/05-INTEGRACION-UI-LINUX.md`.
 > Convención: «cerrada» = el texto de la fila dice CERRADA/CERRADO aunque la
 > fila no lleve tachado (el tachado histórico no es uniforme; v1.0.92).
 
@@ -9,6 +10,7 @@
 
 | # | Deuda | Riesgo | Siguiente paso |
 |---|---|---|---|
+| ~~I-02/I-03~~ | ~~Integración auto-caza~~ | — | **CERRADA 2026-12-29 (cont.334):** `pauseHunterForAttack` al clic; `finally` + `afterAttackPlan`; `maybeStartAutoHunt` solo tras fin del ataque. Ver `spec/05`. **I-01 cerrada cont.333.** |
 | ~~D-01~~ | ~~23 ficheros modificados + ~35 untracked SIN COMMITEAR~~ | ~~pérdida de ~1 semana~~ | **CERRADA 2026-10-06** con aprobación del usuario: commits `64bb5d0` (docs+spec), `d193a30` (ui), `33b2b6b` (usb_tx+backend); `git status` limpio; **push hecho** `a5fea89..a1b5ba3`. |
 | ~~D-02~~ | ~~Basura `1` (479 KB) y `yye` (697 KB) en la raíz~~ | ~~suciedad + datos de captura~~ | **CERRADA 2026-10-06**: borrados; logs de run y backups → `.gitignore` |
 | D-03 | E0-11/E0-12 (sniff sostenido + PMKID/handshake por RX cruda RT3070) | El pipeline Windows nativo no cierra captura=crack sin Npcap | **Registro histórico CERRADO 2026-11-19 + actualización 2026-12-06.** No se afirma E0-11/E0-12 PASS por este agente sin hardware. Estado `D-03` no contradice sí mismo: **cerrada la entrada administrativa / decisión; abierto el bloqueo hardware `REBOOT PENDIENTE`** (separado). No hay dato nuevo excluyendo el reboot; chip no verificado ahora. `power-cycle 15s -> restore_netr28ux -> switch WinUSB -> probe -> init -> scan -> ciclo dual RT73`. **NO reinicia `FIRMWARE(8)` sin confirmación explícita**; en RT3070/AIC `FIRMWARE(8)` prohibido; `rt73_init` kick RT73 es excepción medida. No repetir sin datos nuevos. E0-11 infra + E0-12 parcial `.22000`→`.cracked`; deuda de RX cruda RT3070 no se declara cerrada.
