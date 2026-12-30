@@ -2405,6 +2405,8 @@ function buildLinuxWpsAttempts(opts = {}) {
   const wps = (window._appConfig && window._appConfig.wps) || {};
   const pixieAuto = wps.pixieAuto !== false;
   const pbcFirst = wps.pbcFirst !== false;
+  // PINs comunes a probar cuando no hay PIN manual (lista de PINs frecuentemente usados)
+  const commonPinList = ['12345670', '0000', '1234', '5678', 'admin', 'default', '123456', '99999999', '12345678'];
   const reaverSecs = shortPhase
     ? linuxSeconds('autoReaverSeconds', linuxSeconds('pixiewpsSeconds', 120))
     : linuxSeconds('reaverSeconds', 300);
@@ -2421,19 +2423,17 @@ function buildLinuxWpsAttempts(opts = {}) {
       attempts.push({ tool: 'bully', pin: manualPin, pixie: false, seconds: bullySecs, label: `Bully PIN manual ${manualPin}` });
     }
   } else {
-    if (pixieAuto) {
-      attempts.push({
-        tool: 'reaver', pin: null, pixie: true, seconds: reaverSecs,
-        label: shortPhase ? 'Reaver Pixie (preflight autoReaver)' : 'Reaver Pixie Dust',
-      });
-    }
-    attempts.push({
-      tool: 'reaver', pin: null, pixie: false, seconds: reaverSecs,
-      label: shortPhase ? 'Reaver PIN (preflight autoReaver)' : 'Reaver PIN sin Pixie (2a pasada)',
+    // Sin PIN manual: probar PINs comunes (lista de PINs frecuentemente utilizados)
+    commonPinList.forEach(pin => {
+      if (window._simpleStop) return;
+      if (pixieAuto) {
+        attempts.push({ tool: 'reaver', pin: pin, pixie: true, seconds: reaverSecs, label: `Reaver PIN común ${pin} + Pixie` });
+      }
+      attempts.push({ tool: 'reaver', pin: pin, pixie: false, seconds: reaverSecs, label: `Reaver PIN común ${pin}` });
+      if (!shortPhase) {
+        attempts.push({ tool: 'bully', pin: pin, pixie: false, seconds: bullySecs, label: `Bully PIN común ${pin}` });
+      }
     });
-    if (!shortPhase) {
-      attempts.push({ tool: 'bully', pin: null, pixie: false, seconds: bullySecs, label: 'Bully online' });
-    }
   }
   return { attempts, pbcFirst, pixieAuto };
 }
