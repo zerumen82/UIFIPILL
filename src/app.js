@@ -2410,13 +2410,19 @@ function buildLinuxWpsAttempts(opts = {}) {
   const bruteSecs = shortPhase
     ? linuxSeconds('autoReaverSeconds', linuxSeconds('pixiewpsSeconds', 120))
     : linuxSeconds('wpsBruteforceSeconds', 3600);
+  const bullySecs = shortPhase
+    ? linuxSeconds('autoReaverSeconds', linuxSeconds('pixiewpsSeconds', 120))
+    : linuxSeconds('bullySeconds', 300);
   const attempts = [];
-  // Sin PIN hardcodeado: Pixie offline (opcional, sin -p) y luego reaver
-  // en brute force (sin -p), que recorre el keyspace de uno en uno.
+  // Sin PIN hardcodeado: Pixie offline (opcional, sin -p), reaver en
+  // brute force (sin -p) y bully online (sin -p).
   if (pixieAuto) {
     attempts.push({ tool: 'reaver', pin: null, pixie: true, seconds: reaverSecs, label: 'Reaver Pixie (sin PIN)' });
   }
   attempts.push({ tool: 'reaver', pin: null, pixie: false, seconds: bruteSecs, label: 'Reaver brute force (sin -p)' });
+  if (!shortPhase) {
+    attempts.push({ tool: 'bully', pin: null, pixie: false, seconds: bullySecs, label: 'Bully online' });
+  }
   return { attempts, pbcFirst, pixieAuto };
 }
 /**
@@ -3703,7 +3709,7 @@ window.syncAttackModeUi = function () {
   if (label) {
     if (effectiveWps) {
       label.dataset.base = label.dataset.base || label.textContent || '';
-      label.textContent = 'Red WPS: se atacará con reaver (Pixie sin PIN + brute force). El PIN de mx-pin se ignora.';
+      label.textContent = 'Red WPS: se atacará con reaver (Pixie sin PIN + brute force) y bully online (sin PIN). El PIN de mx-pin se ignora.';
     } else if (label.dataset.base) {
       label.textContent = label.dataset.base;
     }

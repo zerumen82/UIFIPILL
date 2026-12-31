@@ -9571,8 +9571,17 @@ NACK. D-04 sigue AP-side para ese PIN; necesita PIN
 ## 2026-12-31 (cont.346) - el PIN de mx-pin ya no se usa en Auto (se elimina el override manual)
 
 - **Síntoma (post cont.345):** el usuario probó la build y el reaver seguía con el mismo PIN (`12345670` en `mx-pin`), porque `buildLinuxWpsAttempts` y `simpleAttack` aún tenían la excepción de override manual (`if (manualPin)` / `else if (manualPin)`).
-- **Fix (`src/app.js`):** eliminada la rama manual en `buildLinuxWpsAttempts` (sin `manualPin`) y el bloque `else if (manualPin)` en `simpleAttack`. El flujo Auto es siempre: Pixie offline opcional (`pin:null, pixie:true`, sin `-p`) + reaver brute force (`pin:null, pixie:false`, sin `-p`). Si `mx-pin` tiene un valor, se loguea `[WPS] Se ignora el PIN de mx-pin en Auto (fase sin -p).`; el input `mx-pin` solo se muestra como visual y su valor se ignora.
+- **Fix (`src/app.js`):** eliminada la rama manual en `buildLinuxWpsAttempts` (sin `manualPin`) y el bloque `else if (manualPin)` en `simpleAttack`. El flujo Auto es siempre: Pixie offline opcional (`pin:null, pixie:true`, sin `-p`) + reaver brute force (`pin:null, pixie:false`, sin `-p`) + bully online (`pin:null, pixie:false`, sin `-p`, solo en la fase completa). Si `mx-pin` tiene un valor, se loguea `[WPS] Se ignora el PIN de mx-pin en Auto (fase sin -p).`; el input `mx-pin` solo se muestra como visual y su valor se ignora.
 - **UI:** el label del target WPS ya no dice "Puedes poner PIN manual"; el placeholder del input `mx-pin` pasa a "se ignora en Auto (sin -p)".
 - **Spec/test:** `spec/05` actualizado (ya no documenta el override manual); `scripts/attack-policy.test.js` añade aserción de que `app.js` no contiene `manualPin`.
 - **Versión:** bump 1.0.164 -> 1.0.165 en `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`.
 - **Verificación:** `node -c src/app.js` OK, `npm run lint` OK (7 tests; audit 52/15/85), `npx vite build` OK, `cargo build --release` OK (1.0.165, 0 warnings), `cargo test --lib --no-run` compila; `cargo test --lib` muere en el harness preexistente `0xc0000139` (no regresión). Sin E2E al aire; el PIN de `mx-pin` ya no se usa en Auto; instalador NSIS 1.0.165 generado (`UIFIPILL_1.0.165_x64-setup.exe`, 72.414.595 B), **no instalado**.
+
+## 2026-12-31 (cont.347) - bully online (sin -p) restaurado en la fase Auto de WPS
+
+- **Pedido:** el ataque Auto de WPS debe incluir bully (como en Kali), sin PIN explícito.
+- **Fix (`src/app.js`):** `buildLinuxWpsAttempts` vuelve a incluir el intento `{ tool: 'bully', pin: null, pixie: false, seconds: bullySecs, label: 'Bully online' }`, solo en la fase completa (`!shortPhase`), con `bullySecs` desde `linux.bullySeconds` (config). El resto no cambia: Pixie opcional (reaver `-K 1`) + reaver brute force (sin `-p`). `runLinuxWpsPhase` ya ejecuta los intentos bully (`linux_bully_auto`, sin `-p`, sin `-d`).
+- **UI:** el label del target WPS pasa a "Red WPS: se atacará con reaver (Pixie sin PIN + brute force) y bully online (sin PIN). El PIN de mx-pin se ignora."
+- **Spec/test:** `spec/05` y `scripts/attack-policy.test.js` actualizados (el test WPS exige `Bully online` y `tool: 'bully', pin: null`).
+- **Versión:** bump 1.0.165 -> 1.0.166 en `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`.
+- **Verificación:** `node scripts/attack-policy.test.js` OK (7 tests; el de WPS exige bully online sin PIN), `npm run lint` OK, `npx vite build` OK, `cargo build --release` OK 0 warnings, `cargo test --lib --no-run` compila; `cargo test --lib` muere en el harness preexistente `0xc0000139` (no regresión). Pendiente E2E al aire.

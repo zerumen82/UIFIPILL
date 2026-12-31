@@ -36,13 +36,15 @@ test('auto no lanza el bucle tras 3 intentos sin efecto', () => {
   assert.equal(afterAttackPlan({ ...base, noEffectCap: true, attackMode: 'auto' }), 'no-effect-cap');
 });
 
-test('WPS auto no usa PINs hardcodeados ni -p: Pixie sin PIN + reaver brute force', () => {
+test('WPS auto no usa PINs hardcodeados ni -p: Pixie sin PIN + reaver brute force + bully online', () => {
   const src = wpsBuilderSource();
   assert.equal(src.includes('commonPinList'), false);
   assert.equal(src.includes('manualPin'), false);
   assert.equal(/['"]\d{8}['"]/.test(src), false);
   assert.match(src, /pin: null/);
   assert.match(src, /Reaver brute force \(sin -p\)/);
+  assert.match(src, /Bully online/);
+  assert.match(src, /tool: 'bully', pin: null/);
 });
 
 test('app.js no define manualPin (el PIN de mx-pin se ignora en Auto)', () => {

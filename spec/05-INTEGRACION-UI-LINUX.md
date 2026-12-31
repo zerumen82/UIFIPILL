@@ -11,10 +11,11 @@ Atacar (1 botón, auto)
   -> si WPS activo/no LOCKED: 
      - Si la red tiene WPS conocido activo (`wpsIsKnownActive(bssid)`): fase WPS
        reaver SIN `-p` y sin PINs hardcodeados: Pixie offline opcional
-       (sin `-p`) y luego reaver brute force (sin `-p`), que recorre el
-       keyspace de uno en uno. Techo `linux.wpsBruteforceSeconds` (default
-       3600). El PIN de `mx-pin`, si lo escribe el usuario, se ignora en
-       Auto (fase sin `-p`).
+       (sin `-p`), luego reaver brute force (sin `-p`, recorre el
+       keyspace de uno en uno) y bully online (sin `-p`, solo en la fase
+       completa). Techo `linux.wpsBruteforceSeconds` (default 3600).
+       El PIN de `mx-pin`, si lo escribe el usuario, se ignora en
+        Auto (fase sin `-p`).
      - Sin WPS activo: directa a captura handshake.
        -> PSK encontrada -> wifi_connect -> fin
        -> sin PSK -> captura handshake + crack
@@ -28,9 +29,9 @@ Atacar (1 botón, auto)
 
 1. **Scan:** `doScan` -> `linux_scan_networks` (+ medición diferida clientes/WPS si checkbox activo).
 2. **Preflight:** `simpleAttack` exige `linux_engine_status.ready` antes de cualquier TX.
-3. **WPS:** secuencia desde `config/uifipill.json` (`wps.pixieAuto`, `wps.pbcFirst`, `linux.reaverSeconds` / `autoReaverSeconds` / `wpsBruteforceSeconds`; `bullySeconds` queda para otros flujos). PBC: mensaje honesto (reaver/bully Linux no hacen PBC). Salida completa: `logToolOutput` + `linux-output`.
-   - **Sin PINs hardcodeados:** la ruta auto no genera lista de PINs ni pasa `-p`: Pixie offline (opcional) y reaver brute force (sin `-p`). El PIN de `mx-pin` se ignora en Auto (fase sin `-p`, sin override). El techo `wpsBruteforceSeconds` (3600 s) evita cola indefinida; al agotarse sin PSK se pasa a handshake/crack y el log indica los intentos.
-4. **Auto (Kali-like):** sin selector Normal/WPS visible. Si la red tiene WPS conocido activo (`wpsIsKnownActive(bssid)`): fase WPS reaver sin `-p` y sin PINs hardcodeados (Pixie opcional + brute force, techo `linux.wpsBruteforceSeconds`). Sin PSK -> captura + crack. Sin WPS medido activo: intenta WPS primero cuando aplica; si no hay PSK -> captura + crack.
+3. **WPS:** secuencia desde `config/uifipill.json` (`wps.pixieAuto`, `wps.pbcFirst`, `linux.reaverSeconds` / `autoReaverSeconds` / `wpsBruteforceSeconds` / `bullySeconds`). PBC: mensaje honesto (reaver/bully Linux no hacen PBC). Salida completa: `logToolOutput` + `linux-output`.
+   - **Sin PINs hardcodeados:** la ruta auto no genera lista de PINs ni pasa `-p`: Pixie offline (opcional), reaver brute force (sin `-p`) y bully online (sin `-p`, solo en la fase completa). El PIN de `mx-pin` se ignora en Auto (fase sin `-p`, sin override). El techo `wpsBruteforceSeconds` (3600 s) evita cola indefinida; al agotarse sin PSK se pasa a handshake/crack y el log indica los intentos.
+4. **Auto (Kali-like):** sin selector Normal/WPS visible. Si la red tiene WPS conocido activo (`wpsIsKnownActive(bssid)`): fase WPS reaver sin `-p` y sin PINs hardcodeados (Pixie opcional + brute force + bully online, techo `linux.wpsBruteforceSeconds`). Sin PSK -> captura + crack. Sin WPS medido activo: intenta WPS primero cuando aplica; si no hay PSK -> captura + crack.
 5. **Crack:** `linux.crackEngine=auto` (default). Intenta `aircrack-ng` en WSL (`uifipill-wps`, ya instalado) contra el pcap; si no hay clave / no handshake / sin wordlist / PMKID -> fallback a `crack_plan_*` (hashcat Windows). No se instalan paquetes.
 6. **Logs:** evento `linux-output` + `logToolOutput` / export con `_lastToolOutput`.
 
