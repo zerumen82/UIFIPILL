@@ -61,6 +61,7 @@
     "reaverSeconds": 300,
     "bullySeconds": 300,
     "pixiewpsSeconds": 120,
+    "wpsBruteforceSeconds": 3600,
     "wpsSeconds": 30,
     "captureRoundSeconds": {
       "directed": 75,

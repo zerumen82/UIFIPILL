@@ -8,11 +8,16 @@
 ```text
 Atacar (1 botón, auto)
   -> preflight linux_engine_status (aborta si !ready)
-  -> si WPS activo/no LOCKED (o PIN manual): 
-     - Si la red tiene WPS conocido activo (`wpsIsKnownActive(bssid)`): **se va DIRECTO a captura handshake** (sin fase WPS/reaver/pixie).
-     - Si hay PIN manual (`mx-pin` no vacío): fase WPS corta (reaver/bully, config).
-     - Sin PIN manual y sin WPS medido: también directa a captura handshake.
+  -> si WPS activo/no LOCKED: 
+     - Si la red tiene WPS conocido activo (`wpsIsKnownActive(bssid)`): fase WPS
+       reaver SIN `-p` y sin PINs hardcodeados: Pixie offline opcional
+       (sin `-p`) y luego reaver brute force (sin `-p`), que recorre el
+       keyspace de uno en uno. Techo `linux.wpsBruteforceSeconds` (default
+       3600). El PIN de `mx-pin`, si lo escribe el usuario, se ignora en
+       Auto (fase sin `-p`).
+     - Sin WPS activo: directa a captura handshake.
        -> PSK encontrada -> wifi_connect -> fin
+       -> sin PSK -> captura handshake + crack
   -> captura handshake (linux_capture_pcap, rondas config)
   -> pcap_to_22000 (Windows/Rust)
   -> crack auto:
@@ -23,8 +28,9 @@ Atacar (1 botón, auto)
 
 1. **Scan:** `doScan` -> `linux_scan_networks` (+ medición diferida clientes/WPS si checkbox activo).
 2. **Preflight:** `simpleAttack` exige `linux_engine_status.ready` antes de cualquier TX.
-3. **WPS:** secuencia desde `config/uifipill.json` (`wps.pixieAuto`, `wps.pbcFirst`, `linux.reaverSeconds` / `bullySeconds` / `autoReaverSeconds`). PBC: mensaje honesto (reaver/bully Linux no hacen PBC). Salida completa: `logToolOutput` + `linux-output`.
-4. **Auto (Kali-like):** sin selector Normal/WPS visible. Si la red tiene WPS conocido activo (`wpsIsKnownActive(bssid)`): **se va DIRECTO a captura handshake** (sin fase WPS/reaver/pixie). Sin WPS medido activo: intenta WPS primero cuando aplica; si no hay PSK -> captura + crack.
+3. **WPS:** secuencia desde `config/uifipill.json` (`wps.pixieAuto`, `wps.pbcFirst`, `linux.reaverSeconds` / `autoReaverSeconds` / `wpsBruteforceSeconds`; `bullySeconds` queda para otros flujos). PBC: mensaje honesto (reaver/bully Linux no hacen PBC). Salida completa: `logToolOutput` + `linux-output`.
+   - **Sin PINs hardcodeados:** la ruta auto no genera lista de PINs ni pasa `-p`: Pixie offline (opcional) y reaver brute force (sin `-p`). El PIN de `mx-pin` se ignora en Auto (fase sin `-p`, sin override). El techo `wpsBruteforceSeconds` (3600 s) evita cola indefinida; al agotarse sin PSK se pasa a handshake/crack y el log indica los intentos.
+4. **Auto (Kali-like):** sin selector Normal/WPS visible. Si la red tiene WPS conocido activo (`wpsIsKnownActive(bssid)`): fase WPS reaver sin `-p` y sin PINs hardcodeados (Pixie opcional + brute force, techo `linux.wpsBruteforceSeconds`). Sin PSK -> captura + crack. Sin WPS medido activo: intenta WPS primero cuando aplica; si no hay PSK -> captura + crack.
 5. **Crack:** `linux.crackEngine=auto` (default). Intenta `aircrack-ng` en WSL (`uifipill-wps`, ya instalado) contra el pcap; si no hay clave / no handshake / sin wordlist / PMKID -> fallback a `crack_plan_*` (hashcat Windows). No se instalan paquetes.
 6. **Logs:** evento `linux-output` + `logToolOutput` / export con `_lastToolOutput`.
 
@@ -35,6 +41,7 @@ Atacar (1 botón, auto)
 | `linux.autoReaver` | Fase WPS automática antes de captura |
 | `linux.autoReaverSeconds` | Duración intentos WPS en preflight |
 | `linux.reaverSeconds` / `bullySeconds` | Tiempos WPS completos |
+| `linux.wpsBruteforceSeconds` | Techo del brute force WPS sin `-p` (default 3600 s) antes de pasar a handshake |
 | `linux.captureRoundSeconds.*` | Rondas `linux_capture_pcap` en `simpleAttack` |
 | `linux.crackEngine` | `auto` (aircrack-ng Linux -> fallback hashcat Windows) / `hashcat` |
 | `linux.crackSeconds` | Timeout aircrack-ng Linux |
@@ -66,6 +73,7 @@ Atacar (1 botón, auto)
 
 ## Verificación
 
-- `npm run lint` + `npx vite build`.
+- `npm run lint` + `npx vite build` (incluye el test de política WPS sin PINs hardcodeados/-p).
 - `cargo build --release` (0 warnings).
+- `cargo test --lib --no-run` compila; el harness runtime `0xc0000139` es preexistente (cont.329b), no regresión.
 - Manual: target WPS -> preflight WPS -> PSK o captura -> aircrack-ng -> fallback hashcat; Detener -> `linux_cancel`.

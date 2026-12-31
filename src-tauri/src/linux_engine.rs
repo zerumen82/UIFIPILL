@@ -1603,6 +1603,27 @@ fn choose_reaver_antenna(channel: u8) -> &'static str {
     if channel <= 14 { "148f:2573" } else { "a69c:8d83" }
 }
 
+fn clamp_reaver_secs(seconds: Option<u64>) -> u64 {
+    match seconds {
+        Some(s) => s.clamp(20, 3600),
+        None => linux_cfg_seconds("linux.reaverSeconds", 300),
+    }
+}
+
+#[cfg(test)]
+mod reaver_secs_tests {
+    use super::clamp_reaver_secs;
+
+    #[test]
+    fn reaver_secs_uses_passed_value_and_clamps() {
+        assert_eq!(clamp_reaver_secs(Some(300)), 300);
+        assert_eq!(clamp_reaver_secs(Some(3600)), 3600);
+        assert_eq!(clamp_reaver_secs(Some(10)), 20);
+        assert_eq!(clamp_reaver_secs(Some(0)), 20);
+        assert_eq!(clamp_reaver_secs(Some(3601)), 3600);
+    }
+}
+
 /// 1.0.148: como `linux_reaver` pero eligiendo RT73 en 2,4 y AIC en 5 GHz.
 #[command]
 pub async fn linux_reaver_auto(
@@ -1613,7 +1634,7 @@ pub async fn linux_reaver_auto(
     seconds: Option<u64>,
 ) -> LinuxReaverResult {
     let antenna = choose_reaver_antenna(channel);
-    let secs = linux_cfg_seconds("linux.reaverSeconds", seconds.unwrap_or(300));
+    let secs = clamp_reaver_secs(seconds);
     linux_reaver(bssid, channel, pin, Some(pixie.unwrap_or(true)), Some(secs), Some(antenna.to_string())).await
 }
 
@@ -1630,7 +1651,7 @@ pub async fn linux_reaver(
     antenna: Option<String>,
 ) -> LinuxReaverResult {
     let pixie = pixie.unwrap_or(true);
-    let secs = linux_cfg_seconds("linux.reaverSeconds", seconds.unwrap_or(300));
+    let secs = clamp_reaver_secs(seconds);
     let antenna_id = antenna.unwrap_or_else(active_antenna_id);
     tauri::async_runtime::spawn_blocking(move || reaver_blocking(bssid, channel, pin, pixie, secs, &antenna_id))
         .await
