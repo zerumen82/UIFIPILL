@@ -63,7 +63,7 @@ Atacar (1 botón, auto)
 | I-08 | Tiempos captura en config | P3 | **Corregido** Fase A cont.336 |
 | I-09 | RF solo `linux_engine` | P0 | **Corregido** cont.335 |
 | I-10 | Config WPS/autoReaver no leída en JS | P1 | **Corregido** Fase A cont.336 |
-| I-11 | Crack en Linux (Fase B) | P2 | **Parcial (mejorado):** `linux_crack_aircrack` (aircrack-ng, sin instalar) + `linux.crackEngine/wordlist/crackSeconds`; busca wordlists comunes en WSL y acepta ruta config; fallback hashcat Windows para PMKID/fallo. Hashcat en Linux queda pendiente (requiere decisión/instalación). |
+| I-11 | Crack en Linux (Fase B) | P2 | **Cerrada cont.342:** `linux_crack_hashcat` implementada en `src-tauri/src/linux_engine.rs` (función `#[command]` registrada en `lib.rs`). Prueba de compilación: `cargo build --release` 0 warnings; `npm run lint` + `npx vite build` OK. Ejecución real: `hashcat -m 22000` en WSL distro `uifipill-wps` contra pcap; `success=true` solo con clave real (`KEY FOUND!`/`KEYFILE`); fallback automático a `crack_plan_*` (hashcat Windows) si falla. No se instalan paquetes nuevos. |
 
 ## Contrato Tauri
 
