@@ -2416,12 +2416,15 @@ function buildLinuxWpsAttempts(opts = {}) {
   const attempts = [];
   // Sin PIN hardcodeado: Pixie offline (opcional, sin -p), reaver en
   // brute force (sin -p) y bully online (sin -p).
-  if (pixieAuto) {
-    attempts.push({ tool: 'reaver', pin: null, pixie: true, seconds: reaverSecs, label: 'Reaver Pixie (sin PIN)' });
-  }
+  // Orden: primero reaver brute force sin PIN, luego bully online y al final
+  // Pixie offline. Así el Auto ataca de forma continua en vez de quedarse
+  // en una única fase de Pixie.
   attempts.push({ tool: 'reaver', pin: null, pixie: false, seconds: bruteSecs, label: 'Reaver brute force (sin -p)' });
   if (!shortPhase) {
     attempts.push({ tool: 'bully', pin: null, pixie: false, seconds: bullySecs, label: 'Bully online' });
+  }
+  if (pixieAuto) {
+    attempts.push({ tool: 'reaver', pin: null, pixie: true, seconds: reaverSecs, label: 'Reaver Pixie (sin PIN)' });
   }
   return { attempts, pbcFirst, pixieAuto };
 }
