@@ -1724,7 +1724,7 @@ fn bully_blocking(bssid: String, channel: u8, pin: Option<String>, _pixie: bool,
     let (cancel_file, cancel_wsl) = linux_cancel_paths();
     let _ = std::fs::remove_file(&cancel_file);
     let script = format!(
-        "{}{}{}timeout {secs} bully -i \"$iface\" -b {bssid} {ch_arg}{pixie_arg}{pin_arg}-vvv 2>&1 & bpid=$!; \
+        "{}{}{}timeout {secs} bully -b {bssid} {ch_arg}{pixie_arg}{pin_arg}-v 3 \"$iface\" 2>&1 & bpid=$!; \
          while kill -0 $bpid 2>/dev/null; do \
            if [ -f '{cancel_wsl}' ]; then kill $bpid 2>/dev/null; echo BULLY_CANCELADO; break; fi; \
            sleep 1; \
